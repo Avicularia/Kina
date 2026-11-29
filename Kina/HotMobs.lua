@@ -109,6 +109,31 @@ end
 ------------------------------------------------------------------ the list
 local cache, cacheAt
 function H.Invalidate() cache = nil end
+-- 2.1.7 (Taylor, Nov 27: "hot mobs only needs to rebuild the list when a new scan appears,
+-- at most once every 15 minutes"): the list is kept until a new AH scan asks for a
+-- rebuild, and rebuilds at most once per 15 minutes; a scan inside that window is folded
+-- in when it ends. (H.Invalidate is the hard reset, for tests and first load.)
+H.REBUILD_MIN = 900
+-- 2.1.9 (Taylor: "can we make it only compile hot mobs while scanning the AH?"): the
+-- list is built only while a scan runs (the screen is already busy then) and once at
+-- login, inside the loading screen. A scan inside the 15 minutes is skipped; the next
+-- scan after that rebuilds. Nothing rebuilds it in the open world any more.
+function H.RequestRebuild()
+  if cache and C.Now() - (cacheAt or 0) < H.REBUILD_MIN then return end
+  cache = nil
+  pcall(H.List) -- now, during the scan, not on the next mouseover
+  if C.After then C.After(0.5, function() pcall(H.RefreshPlates) end) end
+end
+-- every item that makes a listed mob worth farming, so a scan can load those first
+function H.DropItems()
+  local out = {}
+  for _, r in ipairs(cache or {}) do
+    if r.tier or r.best then
+      for _, d in ipairs(r.det or {}) do if d.id then out[d.id] = true end end
+    end
+  end
+  return out
+end
 
 -- Wowhead mobs beyond the bundled snapshot (levels 36-44 so far)
 local function extraMobs()
@@ -204,7 +229,7 @@ local function streakOf(total, det)
 end
 
 function H.List()
-  if cache and cacheAt and C.Now() - cacheAt < 600 then return cache end
+  if cache then return cache end
   local S = C.DropSnapshot and C.DropSnapshot()
   local rows = {}
   local function add(npc, m)
@@ -249,14 +274,31 @@ function H.List()
     table.sort(list, function(a, b) return a.value > b.value end)
     for i, r in ipairs(list) do r.rank, r.zoneN = i, #list end
   end
-  for _, r in ipairs(rows) do
+  -- 2.1.6 (Taylor: the game hitches every so often): the level-band median and top 10%
+  -- are worked out once per level, not once per mob. With 2,000+ mobs the old way did
+  -- millions of comparisons on every rebuild of the list.
+  local byLvl, bands = {}, {}
+  for _, x in ipairs(rows) do
+    local k = (x.elite and "e" or "n") .. x.lvl
+    byLvl[k] = byLvl[k] or {}
+    table.insert(byLvl[k], x.value)
+  end
+  local function bandOf(elite, lvl)
+    local key = (elite and "e" or "n") .. lvl
+    local b = bands[key]
+    if b then return b[1], b[2] end
     local band = {}
-    for _, x in ipairs(rows) do
-      if x.elite == r.elite and math.abs(x.lvl - r.lvl) <= H.BAND then band[#band + 1] = x.value end
+    for l = lvl - H.BAND, lvl + H.BAND do
+      for _, v in ipairs(byLvl[(elite and "e" or "n") .. l] or {}) do band[#band + 1] = v end
     end
     table.sort(band)
     local med = band[math.max(1, math.ceil(#band / 2))] or 1
     local top = band[math.max(1, math.floor(0.9 * (#band - 1)) + 1)] or 1
+    bands[key] = { med, top }
+    return med, top
+  end
+  for _, r in ipairs(rows) do
+    local med, top = bandOf(r.elite, r.lvl)
     r.xMed = r.value / math.max(10, med)
     r.xTop = r.value / math.max(10, top)
     local zoneOK = (r.zoneN or 0) >= 4
@@ -436,20 +478,60 @@ function H.Info(npc)
 end
 function H.Tier(npc)
   local r = H.Info(npc)
+  if r and H.Shown and not H.Shown(r) then return nil end -- 2.1.7: the dungeon / elite toggles
   return r and r.tier, r and r.grey
 end
 
 -- Hot Farms tab: hot and kill-on-sight mobs near your level, best first; nil range =
 -- every level. 1.0.5 (questing): it leans ahead, from 2 below you to `range` above (the
 -- zones a guide sends you to next), since questers outlevel a zone fast.
+-- 2.1.6 (Taylor, Nov 27: "Every level zone needs mobs that are the best in that level
+-- range, even if they don't meet hot mobs"): besides the HOT and kill-on-sight standouts,
+-- the best open-world, non-elite mobs of each level are listed too (r.best), so no level
+-- range is ever empty. Standouts first, then by gold per kill.
+H.BEST_PER_LEVEL = 3
+-- 2.1.7 (Taylor, Nov 27: "dungeon mobs and elites need toggles"): dungeon and elite mobs
+-- are left off Hot Farms, the nameplate logo and the nearby line unless their toggle at
+-- the top of Hot Farms is on (both off by default). Bosses never show.
+function H.IsDungeon(r)
+  local z = r and r.area and C.ZoneInfo and C.ZoneInfo(r.area)
+  return (z and (z.inst or 0) > 0) and true or false
+end
+function H.Shown(r)
+  if not r then return false end
+  local st = C.settings or {}
+  if r.elite and not st.hotElites then return false end
+  if H.IsDungeon(r) and not st.hotDungeons then return false end
+  return true
+end
+local function farmable(r)
+  return (r.lvl or 0) > 0 and (r.value or 0) > 0
+end
 function H.Farms(range)
   local L = (UnitLevel and UnitLevel("player")) or 1
-  local out = {}
+  local out, byLvl = {}, {}
   for _, r in ipairs(H.List()) do
-    if r.tier and (not range or (r.lvl >= L - 2 and r.lvl <= L + range)) then out[#out + 1] = r end
+    local inRange = not range or (r.lvl >= L - 2 and r.lvl <= L + range)
+    -- 2.1.9: a mob our data has no name, zone or level for ("NPC 258042, ?, 0") isn't listed
+    local known = (r.lvl or 0) > 0 and r.zone and r.zone ~= "?" and not tostring(r.name or ""):find("^NPC %d")
+    if inRange and known and H.Shown(r) then
+      if r.tier then out[#out + 1] = r
+      elseif farmable(r) then
+        -- the best of each level, kept apart for open world, dungeons and elites, so
+        -- turning a toggle on adds those mobs without pushing the open-world ones out
+        local k = r.lvl .. (H.IsDungeon(r) and "d" or "") .. (r.elite and "e" or "")
+        byLvl[k] = byLvl[k] or {}; table.insert(byLvl[k], r)
+      end
+    end
   end
+  for _, list in pairs(byLvl) do
+    table.sort(list, function(a, b) return a.value > b.value end)
+    for i = 1, math.min(H.BEST_PER_LEVEL, #list) do list[i].best = true; out[#out + 1] = list[i] end
+  end
+  local rank = { hot = 3, kos = 2 }
   table.sort(out, function(a, b)
-    if (a.tier == "hot") ~= (b.tier == "hot") then return a.tier == "hot" end
+    local ra, rb = rank[a.tier] or 1, rank[b.tier] or 1
+    if ra ~= rb then return ra > rb end
     return a.value > b.value
   end)
   return out
@@ -515,7 +597,11 @@ driver:SetScript("OnUpdate", function(_, dt)
     for unit, f in pairs(active) do
       local plate = f:GetParent()
       local lost = not f:GetLeft() or (f.anchorFS and not visible(f.anchorFS))
-      if lost and plate and plate.IsShown and plate:IsShown() then
+      -- 2.1.6: lost for two checks in a row (half a second), not one: a nameplate addon
+      -- redraws its name on hover and the badge used to jump back and forth with it
+      f.lostN = lost and ((f.lostN or 0) + 1) or 0
+      if f.lostN >= 2 and plate and plate.IsShown and plate:IsShown() then
+        f.lostN = 0
         pcall(H.Anchor, f, plate, unit)
         if not f:GetLeft() then f:ClearAllPoints(); f:SetPoint("BOTTOM", plate, "TOP", 0, 2) end
       end
@@ -597,10 +683,14 @@ local function besideText(f, fs)
   else f:SetPoint("RIGHT", fs, "CENTER", -w / 2 - 2, 0) end
 end
 function H.Anchor(f, plate, unit)
-  f:ClearAllPoints(); f.anchorFS = nil
   local uf = plate.UnitFrame
   -- a nameplate addon's own name first: Blizzard's may be kept "visible" under it
   local nameFS, bar = findOnPlate(plate, uf, UnitName and UnitName(unit))
+  -- 2.1.6 (Taylor: the icon flickers on and off while hovering a mob): already beside that
+  -- same visible name and on screen, leave it be. Clearing and re-placing it on every
+  -- hover and every quarter second is what made it blink.
+  if nameFS and nameFS == f.anchorFS and visible(nameFS) and f:GetLeft() then return end
+  f:ClearAllPoints(); f.anchorFS = nil
   if nameFS then return besideText(f, nameFS) end
   if uf and visible(uf) and uf.name and visible(uf.name) then return besideText(f, uf.name) end
   if bar then return f:SetPoint("RIGHT", bar, "LEFT", -3, 0) end
@@ -661,7 +751,23 @@ C.On("UPDATE_MOUSEOVER_UNIT", function() if C.After then C.After(0.05, replace) 
 C.On("PLAYER_TARGET_CHANGED", function() if C.After then C.After(0.05, replace) end end)
 -- prices change after a scan, kill counts change as the guild farms
 C.On("INIT", function()
+  -- 2.1.9: built inside the loading screen (after every INIT has run), not on the first mouseover
+  if C.After then C.After(0.1, function() pcall(H.List) end) end
   if C_Timer and C_Timer.NewTicker then
-    C_Timer.NewTicker(600, function() H.Invalidate(); pcall(H.RefreshPlates) end)
+    -- 2.1.7: no timed rebuild any more (only a new scan rebuilds the list). Every 10
+    -- minutes only check whether one of your grey hot mobs reached 30 of your kills, so
+    -- its logo lights up without waiting for the next scan.
+    C_Timer.NewTicker(600, function()
+      for _, r in ipairs(cache or {}) do
+        if r.tier and r.grey then
+          local own = C.db.loot and C.db.loot[r.npc]
+          if type(own) == "table" and math.max(own.kills or 0, own.looted or 0) >= H.KINA_KILLS then
+            -- 2.1.9: lit in place, no rebuild
+            r.mine = math.max(own.kills or 0, own.looted or 0); r.grey = false
+            pcall(H.RefreshPlates)
+          end
+        end
+      end
+    end)
   end
 end)

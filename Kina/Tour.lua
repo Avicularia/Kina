@@ -308,7 +308,7 @@ function T.Reward()
   C.settings.tourRewarded = true
   C.Log("tour", "done")
   local R = C.Rep or {}
-  C.Print(string.format("|cffffc54aTour complete: +%d XP and +%d standing.|r Welcome to Kina!", R.TOUR_XP or 50, R.TOUR_REP or 20))
+  C.Print("|cffffc54aTour complete.|r Welcome to Kina!") -- 2.1.6: standing went with debts in 2.0
   if C.PlayCue then pcall(C.PlayCue, "settled") end
   if C.Refresh then pcall(C.Refresh) end
   if C.RefreshWidget then pcall(C.RefreshWidget) end

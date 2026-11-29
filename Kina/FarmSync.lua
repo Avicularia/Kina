@@ -252,6 +252,20 @@ function F.Observe(kind, data)
   node:Observe(kind, data)
 end
 function F.Active() local s = C.session; return s and s.sync and node and node.s == s.sync and true or false end
+-- 2.1.8 (Ben, Nov 27: "if the person that started the loot farm goes offline and doesn't
+-- stop the farm first, it keeps you in the farm no matter what you do. The stop farm
+-- button doesn't work"): Stop asks the leader to close the farm, so it can only work
+-- when the leader can hear us. Not grouped, the leader offline or out of the group, or
+-- nothing from the leader for 30 s: Stop leaves the farm on our own instead.
+function F.CanReachLeader()
+  if not F.Active() then return false end
+  local s = node.s
+  if s.leader == node:name() then return true end
+  if node.env.grouped and not node.env.grouped() then return false end
+  if node.env.leaderGone and node.env.leaderGone(s.leader) then return false end
+  if node:now() - (s.lastHB or 0) > 30 then return false end
+  return true
+end
 
 function F.Receive(from, payload)
   -- the leader is stopping: our batched uses go out first

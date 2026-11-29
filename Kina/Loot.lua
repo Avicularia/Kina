@@ -639,7 +639,17 @@ local function repairIdleStops()
   end
 end
 C.RepairIdleStops = repairIdleStops
-C.On("INIT", function() if C.After then C.After(12, function() pcall(repairIdleStops) end) end end)
+-- 2.1.8: farms already saved with a 0-second group view get their real length back
+local function repairZeroSecs()
+  for i = 1, math.min(50, #(C.db.sessions or {})) do
+    local s = C.db.sessions[i]
+    if s and s.gview and (s.gview.secs or 0) < 1 and s.stop and s.start then
+      local secs = math.floor(s.stop - s.start - (s.pausedSecs or 0))
+      if secs > 0 then s.gview.secs = secs end
+    end
+  end
+end
+C.On("INIT", function() if C.After then C.After(12, function() pcall(repairIdleStops); pcall(repairZeroSecs) end) end end)
 function C.PlayCue(which)
   if C.Volume() == 0 or not PlaySoundFile then return end
   if cueHandle and StopSound then pcall(StopSound, cueHandle, 200) end
@@ -893,6 +903,16 @@ function C.StopSession(at, why, silent, fromParty)
   if not s then return end
   -- shared farm: ask the leader to close the log; everyone's farm ends when it does
   if s.sync and not s.sync.closed and not fromParty and C.FarmSync and C.FarmSync.Active() then
+    -- 2.1.8: the leader can't hear us (offline, left the group, or we did), or Stop was
+    -- already pressed 10+ s ago and the farm still hasn't closed: leave it on our own
+    -- (only for a Stop you pressed: Kina's own idle stop keeps going through the leader)
+    local waited = s.stopAskedAt and C.Now() - s.stopAskedAt >= 10
+    if why == nil and (not C.FarmSync.CanReachLeader() or waited) then
+      s.sync.leftAlone = true
+      C.Print(waited and "|cffffc54aThe farm leader didn't close the farm,|r so you left it. Your split uses the farm log as your Kina has it."
+        or "|cffffc54aThe farm leader can't be reached|r (offline or out of your group), so you left the farm. Your split uses the farm log as your Kina has it.")
+      return C.StopSession(at, why, silent, true)
+    end
     -- 1.1.1: apart most of the farm (different zones)? ask before splitting
     local apart, together = s.apartTicks or 0, s.togetherTicks or 0
     local noSplitYet = not (C.FarmSync.Totals(s.sync) or {}).noSplit
@@ -913,6 +933,7 @@ function C.StopSession(at, why, silent, fromParty)
     end
     if C.FlushUse then pcall(C.FlushUse, true) end
     C.FarmSync.Observe("S", why == "no kills for an hour" and "idle" or nil)
+    if why == nil then s.stopAskedAt = s.stopAskedAt or C.Now() end
     C.Print("stopping the group farm: filing the last loot (about 8 seconds)...")
     return
   end
@@ -999,6 +1020,11 @@ function C.StopSession(at, why, silent, fromParty)
   local okSum, sum = pcall(C.SessionSummary, s)
   if not okSum then C.Print("farm stop: summary failed (" .. tostring(sum) .. "). Tell Claude."); sum = { secs = 0, total = 0, perHour = 0, kills = s.kills or 0, cash = 0, items = 0 } end
   s.result = sum
+  -- 2.1.8 (Taylor, Nov 27: "false numbers on the kina widget after logging in"): a group
+  -- farm that ended while everyone was offline is stopped at login before its log is
+  -- back in sync, so its group view had 0 seconds (the widget showed 2g in "0 min" as
+  -- 9,222g an hour). The farm's own start and stop times fill in.
+  if s.gview and (s.gview.secs or 0) < 1 and (sum.secs or 0) > 0 then s.gview.secs = sum.secs end
   table.insert(C.db.sessions, 1, s)
   while #C.db.sessions > 50 do table.remove(C.db.sessions) end
   C.session = nil

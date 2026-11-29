@@ -1,3 +1,22 @@
+# Kina 2.1.9
+
+**Hot Farms**
+- Every level now has something to farm. When no mob stands out as HOT, Hot Farms lists the 3 best mobs for each level, tagged "best."
+- New **Dungeons** and **Elites** toggles at the top of Hot Farms. Both are off by default, so dungeon bosses and elites no longer crowd the list. Turn them on to see those mobs, tagged "(dungeon)" or "(elite)." The nameplate logo follows the same toggles.
+- Fixed: the game hitched every few minutes while the hot list rebuilt. The list now rebuilds once, right after an AH scan completes, and once during the loading screen. It never rebuilds while you're out in the world.
+- Fixed: the hot logo flickered on and off when you hovered a mob with some nameplate add-ons.
+- Mobs with no name or zone in the data are no longer listed.
+
+**Group farms**
+- Fixed: if the farm leader logged off or left the group without stopping the farm, nobody else could stop it. Stop farm now always works. If the leader can't be reached, you leave the farm on your own, and your split uses the farm log as your Kina has it.
+- Fixed: a group farm that ended while everyone was offline showed a false gold per hour after login, like 2g in "0 min" becoming 9,222g an hour. It now keeps its real length. Farms already saved with this bug are repaired the next time you log in.
+- The widget shows "--" instead of a gold per hour for a farm under a minute.
+
+**Other**
+- Search forgives small typos: "warg" finds Twilight Worg, and "jagaur" finds Swamp Jaguar.
+- Fixed: text overlapped on the Farm Complete window. The bonus line now lists only the bonuses you got and fits in two lines.
+- Wording: "Kina level" is now "Renown" everywhere, and the tour and season guide no longer mention standing rings, which were removed in 2.0.
+
 # Kina 2.1.4
 
 - Fixed: since Nov 20 WoW Forever reports a blank realm name, which split your Kina data and showed 0 Renown. Kina now finds your realm and folds that data back in.

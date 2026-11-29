@@ -98,7 +98,7 @@ function N.Nearest()
   local L = (UnitLevel and UnitLevel("player")) or 1
   local best, bd
   for _, r in ipairs(H.List()) do
-    if r.tier and r.lvl >= L - 3 and r.lvl <= L + 3 and not hidden[r.npc] then
+    if r.tier and r.lvl >= L - 3 and r.lvl <= L + 3 and not hidden[r.npc] and H.Shown(r) then
       local s = H.Spot(r.npc)
       if s and s.map == map and s.x then
         local d = yardsBetween(map, px, py, s.x, s.y)

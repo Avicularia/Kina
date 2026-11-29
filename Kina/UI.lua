@@ -24,6 +24,36 @@ local function plain(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", "")
 -- Loose search: case, punctuation and word order don't matter; every word you type
 -- must appear somewhere ("fang druid", "gloves fang", "druidofthefang" all work).
 local function norm(s) return (plain(s):lower():gsub("[^%w]+", " ")) end
+-- 2.1.9 (Taylor searched "twilight warg" for Twilight Worg and got nothing): a word of 4+
+-- letters also matches a word one letter off (a swapped, missing or extra letter)
+local function oneOff(a, b)
+  local la, lb = #a, #b
+  if math.abs(la - lb) > 1 then return false end
+  if la == lb then
+    local d1, d2, n = nil, nil, 0
+    for i = 1, la do
+      if a:sub(i, i) ~= b:sub(i, i) then n = n + 1; if n == 1 then d1 = i elseif n == 2 then d2 = i else return false end end
+    end
+    if n < 2 then return true end
+    -- two letters swapped side by side ("jagaur" / "jaguar")
+    return d2 == d1 + 1 and a:sub(d1, d1) == b:sub(d2, d2) and a:sub(d2, d2) == b:sub(d1, d1)
+  end
+  if la > lb then a, b, la, lb = b, a, lb, la end
+  local i, j, skipped = 1, 1, false
+  while i <= la and j <= lb do
+    if a:sub(i, i) == b:sub(j, j) then i = i + 1; j = j + 1
+    elseif skipped then return false
+    else skipped = true; j = j + 1 end
+  end
+  return true
+end
+function C.NearWord(word, hay)
+  if #word < 4 then return false end
+  for w in hay:gmatch("%S+") do
+    if oneOff(word, w) or (#w > #word and oneOff(word, w:sub(1, #word))) then return true end
+  end
+  return false
+end
 function C.LooseMatch(query, hay)
   local q = norm(query or "")
   if not q:find("%S") then return true end
@@ -31,7 +61,7 @@ function C.LooseMatch(query, hay)
   local squashedH, squashedQ = h:gsub("%s", ""), q:gsub("%s", "")
   if squashedH:find(squashedQ, 1, true) then return true end
   for word in q:gmatch("%S+") do
-    if not h:find(word, 1, true) then return false end
+    if not h:find(word, 1, true) and not C.NearWord(word, h) then return false end
   end
   return true
 end
@@ -226,8 +256,11 @@ tabs["Hot Farms"] = function()
         break
       elseif d.kind == "coin" and d.value > 0 then why = "coin" end
     end
-    local icon = r.tier == "hot" and (r.grey and "|cff9d9d9dHOT|r" or "|cffff7a1aHOT|r") or (r.grey and "|cff9d9d9dkill|r" or "|cffffc54akill|r")
+    local icon = r.tier == "hot" and (r.grey and "|cff9d9d9dHOT|r" or "|cffff7a1aHOT|r")
+      or r.tier and (r.grey and "|cff9d9d9dkill|r" or "|cffffc54akill|r")
+      or "|cff9d9d9dbest|r" -- 2.1.6: the best of its level, not a standout
     local name = (r.grey and "|cff9d9d9d" or "|cffffffff") .. r.name .. "|r" .. (r.elite and " |cffffc54a(elite)|r" or "")
+      .. (H.IsDungeon(r) and " |cff9d9d9d(dungeon)|r" or "") -- 2.1.7
     if not (q and q:find("%S")) or C.LooseMatch(q, r.name) or C.LooseMatch(q, r.zone or "") then
       local per = r.hideValue and "|cff9d9d9d?|r" or C.Money(math.floor(r.value + 0.5))
       if r.hideValue then why = string.format("|cff9d9d9dyour kills: %d / %d|r", math.min(r.kinaKills or 0, C.Hot.KINA_KILLS), C.Hot.KINA_KILLS) end
@@ -243,7 +276,8 @@ tabs["Hot Farms"] = function()
       or string.format("No hot mobs from level %d to %d. Press All levels to see the rest.", math.max(1, L - 2), L + 4)
   else
     -- 2.0.11: short enough to fit beside the Gathering / All levels / Archive buttons
-    head = string.format("%s, gold per kill. |cffff7a1aHOT|r = best in its zone, or a drop on a price streak.",
+    -- 2.1.7: shorter, to make room for the Dungeons / Elites toggles (Help explains HOT)
+    head = string.format("%s, gold per kill.",
       all and "Every level" or string.format("Levels %d to %d", math.max(1, L - 2), L + 4))
       .. (C.HotNudge and C.HotNudge.TodayText() and ("   " .. C.HotNudge.TodayText()) or "")
   end
@@ -2939,10 +2973,10 @@ local function buildSettings(f)
   toggle("Share AH prices with every Kina", function() return not st.netPricesOff end, function(v) st.netPricesOff = not v; if C.NetPrices then C.NetPrices.Invalidate() end; if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end end,
     "Your scans help every Kina on the realm, and theirs keep your prices fresh. A price only counts where several Kinas agree.")
   toggle("Share drop data and auction prices", function() return C.ShareData() end, function(v) C.SetShareData(v) end,
-    "Kina collects which mobs drop what and the auction prices you see, and shares them with other Kina users. You don't see this data yet: it builds the farm and price features of a future Kina. Your Kina level only grows while this is on. Nothing about you, your chat or other players is collected.")
-  note(function() return C.ShareData() and "on: your Kina level can grow" or "|cffff8040off: your Kina level is paused|r" end)
+    "Kina collects which mobs drop what and the auction prices you see, and shares them with other Kina users. It's what fills Hot Farms and shared prices for everyone. Nothing about you, your chat or other players is collected.")
+  note(function() return C.ShareData() and "on: thanks for helping every Kina" or "|cffff8040off: your kills and scans stay on this PC|r" end)
   toggle("Also share with my guild", function() return C.Share.DB().opts.guild end, function(v) C.Share.DB().opts.guild = v; C.Share.DB().opts.guildOptOut = true end,
-    "Guild members who run Kina also see your Kina level and get your shared data.")
+    "Guild members who run Kina also get your shared data.")
   action("Network log", function() if C.NetLogUI then C.NetLogUI.Toggle() end end)
   y = y + 4
   header("Check Kina")
@@ -3607,6 +3641,18 @@ local function build()
     ui.tab = "Hot Farms"; C.Refresh() end)
   gatB:Hide()
   ui.hotGatButton = gatB
+  -- 2.1.7 (Taylor: "Make sure the toggles are on the hot farms page itself"): dungeon and
+  -- elite mobs, off until turned on here
+  local function hotToggle(key, label)
+    local b = button(f, label, 100, function(self)
+      C.settings[key] = not C.settings[key] or nil
+      if C.Hot then pcall(C.Hot.RefreshPlates) end
+      ui.tab = "Hot Farms"; C.Refresh() end)
+    b.key, b.label = key, label
+    b:Hide()
+    return b
+  end
+  ui.hotToggles = { hotToggle("hotDungeons", "Dungeons"), hotToggle("hotElites", "Elites") }
   ui.ledgerDaysButton = days
   ui.scanBar = buildScanBar(f)
   -- Public Kina: no scan button, scan bar or farm-advice buttons (those tabs are hidden);
@@ -4181,6 +4227,7 @@ function C.Refresh()
   if ui.hotButton then ui.hotButton:SetShown(tab == "Hot Farms" and not ui.hotArchive and not ui.hotGather) end
   if ui.hotGatButton then ui.hotGatButton:SetShown(tab == "Hot Farms") end
   if ui.hotArcButton then ui.hotArcButton:SetShown(tab == "Hot Farms") end
+  for _, b in ipairs(ui.hotToggles or {}) do b:SetShown(tab == "Hot Farms" and not ui.hotArchive and not ui.hotGather) end
   -- 1.0.8 (Taylor: they sat on top of the scan bar): the Hot Farms buttons go up in the
   -- header row, at the right, like the Ledger's
   if ui.hotButton and ui.hotArcButton and tab == "Hot Farms" then
@@ -4191,7 +4238,14 @@ function C.Refresh()
       ui.hotGatButton:ClearAllPoints(); ui.hotGatButton:SetHeight(24)
       ui.hotGatButton:SetPoint("RIGHT", ui.hotGather and ui.hotArcButton or ui.hotButton, "LEFT", -8, 0)
     end
-    if ui.head then ui.head:SetWidth(math.max(200, ui.w - 360)) end
+    local prev = ui.hotGatButton or ui.hotButton
+    for _, b in ipairs(ui.hotToggles or {}) do
+      b:ClearAllPoints(); b:SetHeight(24)
+      b:SetPoint("RIGHT", prev, "LEFT", -8, 0)
+      b:SetText(b.label .. ": " .. (C.settings[b.key] and "|cff7CFC00on|r" or "|cff9d9d9doff|r"))
+      prev = b
+    end
+    if ui.head then ui.head:SetWidth(math.max(200, ui.w - 580)) end
   end
   if C.PUBLIC and ui.ledgerDaysButton then
     if tab == "Ledger" and not ui.bookOf then ui.ledgerDaysButton:Show() else ui.ledgerDaysButton:Hide() end

@@ -635,7 +635,7 @@ local function buildRecap()
   -- one Farm complete window: what you earned (gold, XP, Renown and the three season
   -- tracks), who commended you, and the commend cards for your partners, with one Done
   local f = CreateFrame("Frame", "KinaFarmRecap", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  f:SetSize(640, 330); f:SetPoint("CENTER", 0, 120)
+  f:SetSize(640, 340); f:SetPoint("CENTER", 0, 120)
   f:SetFrameStrata("FULLSCREEN_DIALOG"); f:SetFrameLevel(120); f:SetClampedToScreen(true)
   f:EnableMouse(true); f:SetMovable(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
@@ -662,7 +662,7 @@ local function buildRecap()
     return p
   end
   -- what you earned
-  f.earn = panel(14, -54, 384, 262, "What you earned")
+  f.earn = panel(14, -54, 384, 272, "What you earned")
   f.rows = {}
   for i = 1, 4 do
     local y = -28 - (i - 1) * 24
@@ -672,10 +672,12 @@ local function buildRecap()
     f.rows[i] = { l, r, ic }
   end
   f.why = f.earn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.why:SetPoint("TOPLEFT", 34, -122); f.why:SetPoint("RIGHT", -10, 0); f.why:SetJustifyH("LEFT")
-  local sep = f.earn:CreateTexture(nil, "ARTWORK"); sep:SetColorTexture(0.55, 0.4, 0.15, 0.6); sep:SetHeight(1); sep:SetPoint("TOPLEFT", 10, -140); sep:SetPoint("TOPRIGHT", -10, -140)
+  -- 2.1.5: two lines at most (a third ran into the Renown bar)
+  if f.why.SetMaxLines then f.why:SetMaxLines(2) end
+  local sep = f.earn:CreateTexture(nil, "ARTWORK"); sep:SetColorTexture(0.55, 0.4, 0.15, 0.6); sep:SetHeight(1); sep:SetPoint("TOPLEFT", 10, -150); sep:SetPoint("TOPRIGHT", -10, -150)
   f.tracks = {}
   for i = 1, 3 do
-    local y = -148 - (i - 1) * 37
+    local y = -158 - (i - 1) * 37
     local l = f.earn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l:SetPoint("TOPLEFT", 10, y); l:SetJustifyH("LEFT")
     local r = f.earn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r:SetPoint("TOPRIGHT", -10, y); r:SetJustifyH("RIGHT")
     local bg = f.earn:CreateTexture(nil, "ARTWORK"); bg:SetColorTexture(0, 0, 0, 0.9); bg:SetPoint("TOPLEFT", 10, y - 15); bg:SetPoint("TOPRIGHT", -10, y - 15); bg:SetHeight(8)
@@ -684,12 +686,12 @@ local function buildRecap()
     f.tracks[i] = { l = l, r = r, bg = bg, fill = fill, n = n }
   end
   -- who commended you
-  f.got = panel(410, -54, 216, 262, "You were commended")
+  f.got = panel(410, -54, 216, 272, "You were commended")
   f.gotText = f.got:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.gotText:SetPoint("TOPLEFT", 10, -30); f.gotText:SetPoint("RIGHT", -10, 0)
   f.gotText:SetJustifyH("LEFT"); f.gotText:SetJustifyV("TOP"); f.gotText:SetSpacing(4)
   f.gotLines = {}
   -- the commend cards dock under both panels (Vouch.lua)
-  f.slot = CreateFrame("Frame", nil, f); f.slot:SetPoint("TOPLEFT", 14, -322); f.slot:SetPoint("TOPRIGHT", -14, -322); f.slot:SetHeight(1)
+  f.slot = CreateFrame("Frame", nil, f); f.slot:SetPoint("TOPLEFT", 14, -332); f.slot:SetPoint("TOPRIGHT", -14, -332); f.slot:SetHeight(1)
   f.banner = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f.banner:SetPoint("TOP", f.sub, "BOTTOM", 0, -2)
   local ok = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); ok:SetSize(130, 26); ok:SetPoint("BOTTOM", 0, 12); ok:SetText("Done")
   if C.Skin then C.Skin.Button(ok) end
@@ -706,7 +708,7 @@ local function buildRecap()
 end
 local function relayoutRecap(f)
   local extra = f.docked and (f.docked:GetHeight() + 8) or 0
-  f:SetHeight(330 + extra + (f.docked and 18 or 22))
+  f:SetHeight(340 + extra + (f.docked and 18 or 22))
   f.doneNote:SetText(f.docked and "Done locks your commendations for this farm." or "")
 end
 -- a commendation for you, while the window is open: listed in it instead of a toast
@@ -767,8 +769,13 @@ function C.FarmRecap(s, sc)
     { GREYC .. "Quest gold (not counted)|r", GREYC .. (quest > 0 and money(quest) or "-") .. "|r" },
   }
   for i, row in ipairs(f.rows) do row[1]:SetText(rows[i][1]); row[2]:SetText(rows[i][2]); row[3]:SetTexture(ICON[i]) end
-  f.why:SetText(string.format("%d active min x pace %.1f, bonuses %s (party %s, streak %s, campfire %s, bond %s, tracks %s). Each commendation adds 10%%.",
-    sc.mins, sc.pace, pct(sc.bonus), pct(p.party), pct(p.streak), pct(p.campfire), pct(p.bond), pct(p.tracks)))
+  -- 2.1.5: only the bonuses you got, so it fits in two lines
+  local got = {}
+  for _, b in ipairs({ { "party", p.party }, { "streak", p.streak }, { "campfire", p.campfire }, { "bond", p.bond }, { "tracks", p.tracks } }) do
+    if (b[2] or 0) > 0 then got[#got + 1] = b[1] .. " " .. pct(b[2]) end
+  end
+  f.why:SetText(string.format("%d active min x pace %.1f · bonuses %s%s · +10%% per commendation",
+    sc.mins, sc.pace, pct(sc.bonus), #got > 0 and (" (" .. table.concat(got, ", ") .. ")") or ""))
   -- the three tracks, after this farm
   local st = P.State()
   local function setTrack(i, label, fillFrac, right, note, r, g, b)

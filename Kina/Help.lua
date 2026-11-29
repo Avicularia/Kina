@@ -14,13 +14,18 @@ local TOPICS = {
     .. "every item at its best price, with AH prices shared by every Kina on the realm.\n\n"
     .. G .. "Farming with friends.|r Kina users who join a farm share one log, and everyone gets credit for the whole "
     .. "group's loot. Kina shows each player's fair share.\n\n"
-    .. G .. "Your name.|r Your " .. G .. "Kina level|r (I to XX) and " .. G .. "Renown|r rank grow as you farm with other "
-    .. "Kinas. Both are on your profile, with your title and the cosmetics you've earned.\n\n"
+    .. G .. "Your name.|r Your " .. G .. "Renown|r and rank grow as you farm with other "
+    .. "Kinas. They're on your profile, with your title and the cosmetics you've earned.\n\n"
     .. GR .. "Kina is free. It never asks for money and never sells anything.|r" },
 
   { "Hot mobs",
     H("The list") .. "Hot mobs are chosen by the Kina team and change as often as the market does. Hot Farms shows "
     .. "where each spawns; click one for a waypoint to the thickest spot.\n"
+    .. H("HOT, kill and best") .. "|cffff7a1aHOT|r: the best mob in its zone by a wide margin, or one whose drop is on a price streak. "
+    .. "|cffffc54akill|r: one of the top 3 in its zone, well above its level. |cff9d9d9dbest|r: the best open-world mobs of each level, "
+    .. "so every level range has something to farm even when nothing stands out. Only HOT and kill mobs get the nameplate logo.\n"
+    .. H("Dungeons and elites") .. "Dungeon and elite mobs are hidden until you turn on |cffffc54aDungeons|r or |cffffc54aElites|r "
+    .. "at the top of Hot Farms. They're tagged (dungeon) or (elite) in the list, and the nameplate logo follows the same toggles.\n"
     .. H("Lighting one up") .. "A hot mob's logo stays grey until you've killed it " .. G .. "30 times|r. Then it lights up, "
     .. "with your own gold per kill on its nameplate.\n"
     .. H("The archive") .. "Mobs that come off the list wait in Hot Farms > Archive with your kills, gold per kill, "
@@ -43,14 +48,15 @@ local TOPICS = {
     .. "without clicking Join. A roster shows who's in, who said no and who hasn't answered. Everyone who joins shares one "
     .. "farm log, so every widget shows the same numbers. Anyone in the farm can end it for everyone.\n"
     .. "- Said no? Your widget doesn't track the group's farm, and you can't start your own until it ends.\n"
-    .. H("What counts") .. "- A farm counts for Kina level and Renown after " .. G .. "15 minutes|r. Paused time doesn't count.\n"
+    .. H("What counts") .. "- A farm counts for Renown after " .. G .. "15 minutes|r. Paused time doesn't count.\n"
     .. "- If anyone in the farm is " .. R .. "under level 10|r at any point, the farm gives no progression. The split still works.\n"
     .. "- A solo farm runs until you press Stop (time logged off doesn't count). A group farm stops itself "
     .. G .. "an hour after its last kill|r, and counts as ending at that kill.\n"
     .. H("Leaving and coming back") .. "Leave the group, reload, or disconnect mid-farm and you stay in the farm. Back in the group, "
     .. "your widget shows " .. G .. "SYNCING|r while it catches up, then the same numbers as everyone else. What you looted while "
     .. "out counts once. If you were away " .. G .. "2+ minutes|r, loot from that time isn't shared either way. If whoever started "
-    .. "the farm leaves, the next player takes over and nothing is lost.\n"
+    .. "the farm leaves, the next player takes over and nothing is lost. If they log off or leave and you press "
+    .. G .. "Stop farm|r, you leave the farm on your own and your split uses the log as your Kina has it.\n"
     .. H("Fixing the log") .. "Right-click a partner's item on the Session page to leave it out, or to dispute its price "
     .. "(it then counts at its vendor price for everyone; disputes are logged). You can't leave out your own loot: a partner can." },
 
@@ -111,7 +117,7 @@ local TOPICS = {
     .. "and your farming record. Commendations and Farm stats show who you farm with most.\n\n"
     .. "Click a party portrait under the widget, or any name, for that player's profile: the same layout, with "
     .. "what their Kina last told yours.\n\n"
-    .. H("One profile per realm") .. "Each realm is its own community, so each has its own Kina profile: Kina level, Renown "
+    .. H("One profile per realm") .. "Each realm is its own community, so each has its own Kina profile: Renown, rank "
     .. "and record. All your characters on a realm share it. On a new realm you start fresh; your other realm's profile "
     .. "is kept and comes back when you play there.\n"
     .. H("Installs shared") .. "When a new player installs Kina because of you, it counts on your profile and earns you a "
@@ -130,7 +136,7 @@ local TOPICS = {
     .. "The bond grows with the " .. G .. "gold you farm together|r (scaled to your level, longer farms count a bit extra), up to " .. G .. "+20%|r. Your partner's portrait shows a bond crest: Uncommon, Rare, Epic, then Legendary, with 1 to 5 gems for the level (20 levels, +0.5% each). Your bond with each person is "
     .. "kept, so going back to an old partner picks up where you left off. Kina asks when a Kina user joins your party and you have "
     .. "no partner; end it from their profile or " .. G .. "/kina partner end|r.\n\n"
-    .. GR .. "Other players' Renown is what their Kina reports. If someone's Kina level ever goes DOWN, their record was "
+    .. GR .. "Other players' Renown is what their Kina reports. If someone's Renown ever goes DOWN, their record was "
     .. "wiped or swapped, and their profile says so.|r" },
 
   { "Your record",
@@ -235,7 +241,7 @@ local TOPICS = {
     .. "- Only the farm leader can re-price a farm.\n"
     .. "- A farm only earns Renown when another Kina confirmed it.\n"
     .. "- Shared auction prices that are far from your own scan are ignored.\n"
-    .. "- An edited or damaged Kina file shows Kina level I.\n\n"
+    .. "- An edited or damaged Kina file starts back at the first rank.\n\n"
     .. GR .. "No add-on can be completely cheat-proof. Renown on other players' profiles is what their Kina reports.|r" },
 
   { "Commands",

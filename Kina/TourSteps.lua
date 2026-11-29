@@ -32,7 +32,7 @@ local STEPS = {
     body = "Kina is your gold companion for WoW Forever.\n\n"
       .. "It finds the " .. G .. "hot mobs|r worth farming, tracks your " .. G .. "gold per hour|r live, and when you farm with "
       .. "other Kina users, every Kina keeps the " .. G .. "same record|r of the loot and shows each player's fair share.\n\n"
-      .. "Farm with other Kinas and your " .. G .. "Kina level|r and " .. G .. "Renown|r grow, with titles and cosmetics for everyone to see.\n\n"
+      .. "Farm with other Kinas and your " .. G .. "Renown|r and rank grow, with titles and cosmetics for everyone to see.\n\n"
       .. GR .. "This tour shows you every part of Kina. It takes about two minutes.|r" },
 
   { id = "minimap", title = "Your Kina button",
@@ -49,7 +49,7 @@ local STEPS = {
     body = "Press " .. G .. "Start|r when you begin farming. If other Kina users are in your group, they get an invite, "
       .. "and everyone who joins shares " .. G .. "one farm log|r: every widget shows the same numbers.\n\n"
       .. "Press " .. G .. "Stop|r when you're done. It stops the farm for everyone.",
-    rules = "- A farm counts for Kina level and Renown after " .. G .. "15 minutes|r (paused time doesn't count).\n"
+    rules = "- A farm counts for Renown after " .. G .. "15 minutes|r (paused time doesn't count).\n"
       .. "- If anyone in the farm is " .. R .. "under level 10|r, the farm gives no progression. The split still works.\n"
       .. "- A solo farm runs until you press Stop. A group farm stops itself " .. G .. "an hour after its last kill|r.",
     target = widget("go") },
@@ -69,7 +69,7 @@ local STEPS = {
     target = widget("snd") },
 
   { id = "party", title = "Your party",
-    body = "In a group, your party shows under the widget: each portrait in its owner's ring, with their Kina level.\n\n"
+    body = "In a group, your party shows under the widget: each portrait in its owner's ring, with their rank.\n\n"
       .. "Click a portrait to open that player's Kina profile.",
     target = function()
       local s = C.Widget and C.Widget.Part and C.Widget.Part("strip")

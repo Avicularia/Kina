@@ -130,7 +130,9 @@ local function build(parent, w)
   local cw = w / cols
   local y = -6
   local n = G.Numbers()
-  -- standing rings
+  -- 2.1.6: standing rings and dishonour went with debts in 2.0; the page starts at mentor
+  -- stars (your ring follows your Renown rank, on your profile)
+  if false then
   y = header(f, y, "Standing rings", "The ring around your portrait. Pay what you owe (sooner is better) and farm in groups to climb.", w)
   local function ringCell(i, st, pts, bad, yRow)
     local col = (i - 1) % cols
@@ -160,6 +162,7 @@ local function build(parent, w)
   y = y - 22
   for i, r in ipairs(BAD) do ringCell(i, r[1], r[2], true, y - math.floor((i - 1) / cols) * 150) end
   y = y - math.ceil(#BAD / cols) * 150 - 6
+  end
   -- mentor stars
   y = header(f, y, "Mentor stars", "The star on your portrait: players who started using Kina because of you.", w)
   local how = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(how) end

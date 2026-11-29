@@ -153,12 +153,33 @@ local function commit(acc, rows)
   while #C.db.scanLog > 10 do table.remove(C.db.scanLog) end
   local function f(v) return v and string.format("%.0fs", v) or "?" end
   C.Print(string.format("prices ready (the AH answered in %s, reading %s). /kina opens the window.", f(entry.answer), f(entry.read)))
+  -- 2.1.7 (Taylor: "new scans might want to start with the hot mobs data"): the items that
+  -- make a hot mob worth farming load first. 2.1.9: the hot list rebuilds once, right
+  -- when the scan completes (askHot in the done callback)
+  local Hm = C.Hot
+  local hotIds = Hm and Hm.DropItems and Hm.DropItems() or {}
+  local nHot = 0
+  for _, id in ipairs(ids) do if hotIds[id] then nHot = nHot + 1 end end
+  if nHot > 0 then
+    table.sort(ids, function(x, y)
+      local hx, hy = hotIds[x] and 1 or 0, hotIds[y] and 1 or 0
+      if hx ~= hy then return hx > hy end
+      return x < y
+    end)
+  end
+  local hotAsked = false
+  local function askHot()
+    if hotAsked then return end
+    hotAsked = true
+    if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end -- (today's prices first)
+    if Hm and Hm.RequestRebuild then pcall(Hm.RequestRebuild) end
+  end
   C.LoadItems(ids, function()
     entry.info = secs(ready, GetTime and GetTime() or 0)
     if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end
-    if C.Hot and C.Hot.Invalidate then pcall(C.Hot.Invalidate) end
+    askHot()
     if C.Refresh then pcall(C.Refresh) end
-  end, function(i) C.scan.done = i end)
+  end, function(i) C.scan.done = i end) -- 2.1.9 (Taylor: "right when the scan completes"): no mid-scan rebuild
 end
 
 local function readAll()

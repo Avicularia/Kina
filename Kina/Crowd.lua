@@ -233,9 +233,12 @@ local function start()
   if C.After then C.After(90, function() pcall(CR.Round) end) end
   if C_Timer and C_Timer.NewTicker then
     C_Timer.NewTicker(SEND_EVERY, function() pcall(CR.Round) end)
-    -- the hot list rebuilds with what arrived
-    C_Timer.NewTicker(120, function()
-      if CR.dirty then CR.dirty = nil; if C.Hot and C.Hot.Invalidate then pcall(C.Hot.Invalidate) end end
+    -- the hot list rebuilds with what arrived (2.1.6: every 10 minutes, not 2: a rebuild
+    -- over 2,000+ mobs is a noticeable hitch, and drop chances don't move that fast)
+    C_Timer.NewTicker(600, function()
+      -- 2.1.7: what arrived is folded in at the next scan's rebuild (Taylor: only a new
+      -- scan rebuilds the hot list)
+      if CR.dirty then CR.dirty = nil end
     end)
   end
 end

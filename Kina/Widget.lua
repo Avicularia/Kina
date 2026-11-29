@@ -434,7 +434,8 @@ function C.RefreshWidget()
     local net = g and ((type(g.net) == "number" and g.net) or g.total) or 0
     local secs = g and math.max(1, g.secs or 1) or 1
     if g then
-      setRate("|cffbbbbbb" .. C.Money(net * 3600 / secs) .. "|r", true)
+      -- 2.1.8: a farm under a minute has no meaningful hourly rate
+      setRate(secs >= 60 and ("|cffbbbbbb" .. C.Money(net * 3600 / secs) .. "|r") or "|cff9d9d9d--|r", secs >= 60)
       setSub("last farm  |cff9d9d9d" .. ((last.label or "?"):sub(1, 18)) .. ", " .. (last.why or "stopped") .. "|r")
       setGained(w.tNet, last, net)
       setTile(w.tLoot, C.Money((last.gview and last.gview.items) or (last.result and last.result.items) or 0), "")
