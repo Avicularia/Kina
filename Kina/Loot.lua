@@ -499,15 +499,25 @@ function C.FileLootCoin(s, v)
   end
 end
 
--- Opened junkboxes: per box type, how many opened, coin and items found.
+-- 2.1.13: remember the last junkbox or lockbox you opened from your bags
+local function noteUse(bag, slot)
+  local id = C_Container and C_Container.GetContainerItemID and C_Container.GetContainerItemID(bag, slot)
+    or (GetContainerItemID and GetContainerItemID(bag, slot))
+  if id and C.BoxInfo and C.BoxInfo(id) then C.lastBoxUse = { id = id, t = GetTime() } end
+end
+if hooksecurefunc then
+  if C_Container and C_Container.UseContainerItem then pcall(hooksecurefunc, C_Container, "UseContainerItem", noteUse) end
+  if UseContainerItem then pcall(hooksecurefunc, "UseContainerItem", noteUse) end
+end
+-- Opened junkboxes and lockboxes: per box type, how many opened, coin and items found.
 local boxSeen = {}
 function C.NoteBoxLoot(guid, key, kind, id, qty)
   local boxID
   if C_Item and C_Item.GetItemIDByGUID then local ok, v = pcall(C_Item.GetItemIDByGUID, guid); if ok then boxID = v end end
+  -- 2.1.13: Forever may not have that call: the box you just opened from your bags instead
+  if not boxID and C.lastBoxUse and (GetTime() - C.lastBoxUse.t) < 10 then boxID = C.lastBoxUse.id end
   if not boxID then return end
-  local isBox = false
-  for _, j in ipairs(C.Data.junkboxes or {}) do if j.id == boxID then isBox = true end end
-  if not isBox then return end
+  if not (C.BoxInfo and C.BoxInfo(boxID)) then return end
   C.db.boxes = C.db.boxes or {}
   local b = C.db.boxes[boxID] or { n = 0, coin = 0, items = {} }
   C.db.boxes[boxID] = b

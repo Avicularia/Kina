@@ -420,6 +420,16 @@ end
 -- credit one finished farm (once). Returns the score, or nil and why it didn't count.
 function P.Credit(s, quiet)
   if not s or s.progCredited then return nil, "done" end
+  -- 2.1.10 (Taylor): out of date: the farm's Renown and Kina XP are kept, not added, and
+  -- added as soon as this Kina is the newest version (P.CreditHeld)
+  if C.Rules and C.Rules.Outdated and C.Rules.Outdated() and not s.rescore then
+    if not s.progHeld then
+      s.progHeld = true
+      local _, v = C.Rules.Newest()
+      C.Print(string.format("|cffffc54aThis farm's Renown and Kina XP are saved.|r Kina %s is out: update and they're added right away.", tostring(v or "")))
+    end
+    return nil, "held"
+  end
   -- scored at the level you farmed it (2.0.6), not the level you are now
   local sc, why = P.Score(s, s.maxLvl or s.lvl)
   s.progCredited = true
@@ -461,6 +471,27 @@ function P.Credit(s, quiet)
     end
   end
   return sc
+end
+
+-- 2.1.10: every farm held while this Kina was out of date, scored now (oldest first)
+function P.CreditHeld()
+  if C.Rules and C.Rules.Outdated and C.Rules.Outdated() then return 0 end
+  local list = {}
+  for _, s in ipairs(C.db.sessions or {}) do
+    if s.progHeld and not s.progCredited and s ~= C.session then list[#list + 1] = s end
+  end
+  if #list == 0 then return 0 end
+  table.sort(list, function(a, b) return (a.start or 0) < (b.start or 0) end)
+  local total = 0
+  for _, s in ipairs(list) do
+    s.progHeld = nil
+    local ok, sc = pcall(P.Credit, s, true)
+    if ok and sc then total = total + (sc.earned or 0) end
+  end
+  C.Print(string.format("|cff6ee678Kina is up to date:|r +%d Renown and Kina XP from %d farm%s you did while it was out of date.",
+    total, #list, #list == 1 and "" or "s"))
+  if C.Refresh then pcall(C.Refresh) end
+  return total, #list
 end
 
 -- a commendation for one of your farms: +10% of that farm's base
@@ -880,6 +911,6 @@ function P.Rescore()
   return n, total
 end
 if C.On then C.On("PLAYER_LOGIN", function()
-  local function go() pcall(P.CarryOldLevel); pcall(P.Rescore); pcall(P.BackfillBanner); pcall(P.HistBackfill) end
+  local function go() pcall(P.CarryOldLevel); pcall(P.Rescore); pcall(P.BackfillBanner); pcall(P.HistBackfill); pcall(P.CreditHeld) end
   if C.After then C.After(3, go) else go() end
 end) end

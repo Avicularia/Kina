@@ -320,6 +320,13 @@ local function sendOne(item)
       return "wait"
     end
     if ok and N.Relay and N.Relay.IsRelay() then N.Relay.Lift(N.MeFull(), item.msg) end
+  elseif item.kind == "GROUP" then
+    -- 2.1.13: straight to your party or raid (works even when the network channel doesn't)
+    local where = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+    if not where then return true end
+    ok, res = pcall(C_ChatInfo.SendAddonMessage, N.PREFIX, item.msg, where)
+    if ok and THROTTLED and res == THROTTLED then return false end
+    return true
   elseif item.kind == "RELAY" then
     local rid = rawId(N.RELAY)
     if not rid or disabled(N.RELAY) then return true end
@@ -368,6 +375,10 @@ local function push(item)
   sender:Show()
 end
 function N.Broadcast(msg) if N.Enabled() then push({ kind = "CHANNEL", msg = msg, urgent = true }) end end
+-- 2.1.13: to your party or raid only
+function N.ToGroup(msg)
+  if N.Enabled() and IsInGroup and IsInGroup() then push({ kind = "GROUP", msg = msg, urgent = true }) end
+end
 -- big transfers (a price scan): behind the small notes
 function N.BroadcastBulk(msg) if N.Enabled() and #msg <= 255 then push({ kind = "CHANNEL", msg = msg }) end end
 -- to one character: only someone heard from in the last few minutes (never "No player named")
@@ -395,7 +406,7 @@ function N.Gone(name)
   end
 end
 function N.Tell(to, msg, bulk)
-  if not (N.Enabled() and to and N.Heard(to)) then return false end
+  if not (N.Enabled() and to and (N.Heard(to) or (C.InGroupName and C.InGroupName(to)))) then return false end
   if #msg > 255 then return false end
   push({ kind = "WHISPER", to = to, msg = msg, urgent = not bulk })
   return true
@@ -568,8 +579,22 @@ N.devSeen = nil      -- when the developer was last heard online
 N.devName = nil      -- which of their characters
 N.devShown = false   -- the chat line: once a session, never repeated (Taylor)
 N.devLook = nil      -- their earned cosmetics: { standing, level, recruits, bond, class }
+-- 2.1.13 (Taylor: "I've been grouped with her for an hour ... I never got it"): a
+-- developer in your party or raid is online, whatever the network channel heard
+function N.DevInGroup()
+  if not (IsInGroup and IsInGroup() and UnitName) then return nil end
+  local raid = IsInRaid and IsInRaid()
+  local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+  for i = 1, raid and n or math.max(0, n - 1) do
+    local nm = UnitName((raid and "raid" or "party") .. i)
+    if nm and N.IsDeveloper(nm) and not (UnitIsConnected and not UnitIsConnected((raid and "raid" or "party") .. i)) then return short(nm) end
+  end
+  return nil
+end
 function N.DevOnline()
   if N.IAmDeveloper() then return true, N.Me() end
+  local g = N.DevInGroup()
+  if g then return true, g end
   return N.devSeen ~= nil and (C.Now() - N.devSeen) < N.ONLINE_HOLD, N.devName
 end
 N.On("O", function(from, f)
@@ -598,10 +623,22 @@ end
 local function announce()
   if not (N.IAmDeveloper() and N.Enabled()) then return end
   local l = N.MyLook()
-  N.Broadcast(string.format("O|%s|%s|%d|%d|%s|%s", tostring(C.version), l.standing, l.level, l.recruits,
-    l.bond and tostring(math.floor(l.bond)) or "", l.class or ""))
+  local msg = string.format("O|%s|%s|%d|%d|%s|%s", tostring(C.version), l.standing, l.level, l.recruits,
+    l.bond and tostring(math.floor(l.bond)) or "", l.class or "")
+  N.Broadcast(msg)
+  -- 2.1.13 (Taylor: Scàrlet's feedback from yesterday never arrived): if the network
+  -- channel isn't reaching someone, a Kina in your group still hears you're online
+  N.ToGroup(msg)
 end
 N.Announce = announce
+-- 2.1.10: a player's Kina asks "is the developer here?" when they press Send; the
+-- developer's Kina answers right away (at most once every 15 seconds)
+local lastAnswer = 0
+N.On("Q", function()
+  if not N.IAmDeveloper() then return end
+  if C.Now() - lastAnswer < 15 then return end
+  lastAnswer = C.Now(); announce()
+end)
 
 ------------------------------------------------------------------ presence
 -- 1.0.9: every Kina on the network says it's here every 5 minutes (P|version), so Kinas
@@ -632,6 +669,13 @@ if C_Timer and C_Timer.NewTicker then
   C_Timer.NewTicker(N.PRESENCE_EVERY, function() pcall(N.Presence) end)
 end
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(N.ANNOUNCE_EVERY, function() pcall(announce) end) end
+-- 2.1.13: joining a group with the developer tells that group's Kinas right away
+local lastGroupHello = 0
+C.On("GROUP_ROSTER_UPDATE", function()
+  if not N.IAmDeveloper() or C.Now() - lastGroupHello < 30 then return end
+  lastGroupHello = C.Now()
+  if C.After then C.After(3, function() pcall(announce) end) end
+end)
 C.On("CHANNEL_UI_UPDATE", function() if channelId() then hideFromChat() end end)
 
 ------------------------------------------------------------------ the developer's badge
@@ -673,11 +717,37 @@ local function buildBadge()
   b:Hide()
   return b
 end
+-- 2.1.10 (Taylor: "a large red notification bubble on top of the profile photo ... that
+-- gives us both indication that there's a message waiting"): the badge carries a big red
+-- bubble with the number of unread messages (the developer: feedback waiting; a player:
+-- answers waiting). It pulses, and stays up while a player has an answer to read even
+-- when the developer has gone offline.
+local function bubble(b)
+  if b.bub then return b.bub end
+  local f = CreateFrame("Frame", nil, b); f:SetSize(26, 26); f:SetPoint("CENTER", b, "TOPRIGHT", -4, -4)
+  f:SetFrameLevel(b:GetFrameLevel() + 20)
+  local glow = f:CreateTexture(nil, "BACKGROUND"); glow:SetPoint("CENTER"); glow:SetSize(52, 52)
+  glow:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\fx_round"); glow:SetBlendMode("ADD"); glow:SetVertexColor(1, 0.15, 0.1, 0.8)
+  local disc = f:CreateTexture(nil, "ARTWORK"); disc:SetAllPoints()
+  disc:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\fx_disc"); disc:SetVertexColor(0.85, 0.05, 0.05, 1)
+  if not disc:GetTexture() then disc:SetColorTexture(0.85, 0.05, 0.05, 1) end
+  f.n = f:CreateFontString(nil, "OVERLAY"); f.n:SetFont(STANDARD_TEXT_FONT, 15, "THICKOUTLINE"); f.n:SetPoint("CENTER", 0, 0)
+  local t = 0
+  f:SetScript("OnUpdate", function(_, dt) t = t + dt; glow:SetAlpha(0.45 + 0.55 * math.abs(math.sin(t * math.pi))) end)
+  b.bub = f
+  return f
+end
 function N.UpdateBadge()
   local on = N.DevOnline()
-  if not on or not N.Enabled() then if badge then badge:Hide() end; return end
+  local unread = (C.Feedback and C.Feedback.Unread and C.Feedback.Unread()) or 0
+  if (not on and unread == 0) or not N.Enabled() then if badge then badge:Hide() end; return end
   badge = badge or buildBadge()
   if not badge then return end
+  local bb = bubble(badge)
+  bb.n:SetText(unread > 9 and "9+" or tostring(unread)); bb:SetShown(unread > 0)
+  badge.blip:SetShown(on and true or false)
+  badge.label:SetText(on and (N.IAmDeveloper() and (unread > 0 and "|cffff5040feedback waiting|r" or "|cff3fd03fyou're online|r")
+    or (unread > 0 and "|cffff5040answer waiting|r" or "|cff3fd03fdev online|r")) or "|cffff5040answer waiting|r")
   local look = N.IAmDeveloper() and N.MyLook() or N.devLook or {}
   if badge.cos and C.Cos.UpdatePortrait then
     pcall(C.Cos.UpdatePortrait, badge.cos, look.standing or "Unproven", look.level or 1, look.recruits or 0)

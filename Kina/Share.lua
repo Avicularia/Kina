@@ -824,6 +824,7 @@ local function onHello(from, rest, channel)
   a.dev = isDev or nil
   if b and not isDev and inMyGroup(from) and b <= (C.BUILD or 0) + BUILD_JUMP and b > (S.newestBuild or C.BUILD or 0) then
     S.newestBuild = b; S.newestVer = a.ver
+    if C.db then C.db.newestSeen = { b = b, v = a.ver } end -- 2.1.10: remembered across reloads
   end
   -- 0.9.20: say so when a Kina user in my group is (or stops being) tracker only
   local wasT = type(a.flags) == "string" and a.flags:find("t", 1, true) ~= nil

@@ -175,6 +175,15 @@ end
 H.SPIKE = 1.5        -- today's price this many times its two-week median = a hot streak
 H.SPIKE_SHARE = 0.3  -- ...and that item is at least this share of the mob's gold per kill
 
+-- 2.1.13: the Skinning toggle (nil = follow the profession)
+function H.SkinsOn()
+  local s = C.settings and C.settings.hotSkins
+  if s == nil then
+    local p = C.char and C.char.prof
+    return (p and tonumber(p.Skinning)) and true or false
+  end
+  return s and true or false
+end
 -- your skinning skill (nil without the profession)
 local function skinSkill()
   local p = C.char and C.char.prof
@@ -207,11 +216,30 @@ local function evaluate(npc, m, rec)
     local isRecipe = (m.rc and m.rc[id]) or (C.Item and C.Item(id) or {}).cls == 9
     item(id, c / m.loots, isRecipe and "recipe" or "item", c)
   end
-  -- 2.0.6: skins count the same way (a drop rate per kill) once you can skin it
+  -- 2.0.6: skins count the same way (a drop rate per kill) once you can skin it.
+  -- 2.1.13 (Taylor: "make sure a skinning toggle allows the hot list to also factor in
+  -- skins"): the Skinning toggle on Hot Farms decides it (default: on when this character
+  -- has Skinning). On: your own skinning record (5+ skins); without one, a beast counts
+  -- the usual leather for its level (est.). Too low a skill for the mob: no skins.
   rec = rec or (C.LootRecord and C.LootRecord(npc))
-  local sk = skinSkill()
-  if rec and rec.skinItems and (rec.skins or 0) >= 5 and sk and C.SkinSkillNeeded and sk >= C.SkinSkillNeeded(m.lvl or 1) then
-    for id, c in pairs(rec.skinItems) do item(id, c / rec.skins, "skin", c) end
+  if H.SkinsOn() then
+    local sk = skinSkill()
+    local canSkin = not sk or not C.SkinSkillNeeded or sk >= C.SkinSkillNeeded(m.lvl or 1)
+    if canSkin then
+      if rec and rec.skinItems and (rec.skins or 0) >= 5 then
+        for id, c in pairs(rec.skinItems) do item(id, c / rec.skins, "skin", c) end
+      elseif m.type == 1 and C.Data and C.Data.skinTable then
+        local L = m.lvl or 1
+        for _, t in ipairs(C.Data.skinTable) do
+          if L >= t[1] and L <= t[2] then
+            local n0 = #det
+            item(t[3], t[4], "skin"); item(t[5], t[6], "skin")
+            for i = n0 + 1, #det do det[i].est = true end
+            break
+          end
+        end
+      end
+    end
   end
   table.sort(det, function(a, b) return a.value > b.value end)
   return total, det
@@ -581,6 +609,18 @@ local pool, active = {}, {}
 local FRAMES, FPS = 16, 16
 local visible -- (defined with the anchoring code below)
 local driver = CreateFrame("Frame")
+-- 2.1.11 (Taylor's Lua error, Nov 29: "Frame:GetLeft(): Action(FrameMeasurement) failed
+-- because (Can't measure restricted regions)", 1,038 times): the game now refuses to
+-- measure some nameplates (restricted plates, e.g. in combat). Every measurement of a
+-- plate or of something on it goes through here: refused = nil, never an error.
+local function measure(obj, method)
+  if not obj or not obj[method] then return nil end
+  local ok, v = pcall(obj[method], obj)
+  if ok then return v end
+  return nil
+end
+H.Measure = measure
+H._driver = driver
 local clock = 0
 driver:Hide()
 local watch = 0
@@ -596,14 +636,14 @@ driver:SetScript("OnUpdate", function(_, dt)
     watch = 0
     for unit, f in pairs(active) do
       local plate = f:GetParent()
-      local lost = not f:GetLeft() or (f.anchorFS and not visible(f.anchorFS))
+      local lost = not measure(f, "GetLeft") or (f.anchorFS and not visible(f.anchorFS))
       -- 2.1.6: lost for two checks in a row (half a second), not one: a nameplate addon
       -- redraws its name on hover and the badge used to jump back and forth with it
       f.lostN = lost and ((f.lostN or 0) + 1) or 0
       if f.lostN >= 2 and plate and plate.IsShown and plate:IsShown() then
         f.lostN = 0
         pcall(H.Anchor, f, plate, unit)
-        if not f:GetLeft() then f:ClearAllPoints(); f:SetPoint("BOTTOM", plate, "TOP", 0, 2) end
+        if not measure(f, "GetLeft") then f:ClearAllPoints(); f:SetPoint("BOTTOM", plate, "TOP", 0, 2) end
       end
       if not f:IsShown() then f:Show() end
       if plate and plate.GetFrameLevel and f:GetFrameLevel() <= (plate:GetFrameLevel() or 0) + 40 then f:SetFrameLevel(math.min(9000, (plate:GetFrameLevel() or 0) + 50)) end
@@ -613,6 +653,41 @@ driver:SetScript("OnUpdate", function(_, dt)
   local u, v = (k % 4) / 4, math.floor(k / 4) / 4
   for _, f in pairs(active) do if f.fire:IsShown() then f.fire:SetTexCoord(u, u + 0.25, v, v + 0.25) end end
 end)
+-- 2.1.10 (Taylor: "When the hot mobs tab is open, I want the Kina hot mobs graphic to
+-- animate above the Kina logo plate ... also put it next to the hot farms button"): the
+-- same burning logo as on the nameplates, as a badge any frame can carry. It animates
+-- only while shown.
+function H.FireBadge(parent, size, fireRatio)
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(size, size)
+  local fs = size * (fireRatio or (58 / 22))
+  f.fire = f:CreateTexture(nil, "ARTWORK"); f.fire:SetTexture(FIRE); f.fire:SetBlendMode("ADD"); f.fire:SetSize(fs, fs)
+  f.logo = f:CreateTexture(nil, "OVERLAY"); f.logo:SetTexture(LOGO); f.logo:SetAllPoints()
+  f.fire:SetPoint("CENTER", f.logo, "CENTER", 0, fs * (0.725 - 0.5))
+  local t = 0
+  f:SetScript("OnUpdate", function(_, dt)
+    t = t + dt
+    local k = math.floor(t * FPS) % FRAMES
+    local u, v = (k % 4) / 4, math.floor(k / 4) / 4
+    f.fire:SetTexCoord(u, u + 0.25, v, v + 0.25)
+  end)
+  f.fire:SetTexCoord(0, 0.25, 0, 0.25)
+  -- 2.1.10 (Taylor: in the Hot Farms list, "greyed out and not animated for mobs that don't
+  -- have 30 kills, animated and colored when the mob has 30 kills")
+  local anim = f:GetScript("OnUpdate")
+  function f.SetLit(lit)
+    if f.lit == lit then return end
+    f.lit = lit
+    if f.logo.SetDesaturated then f.logo:SetDesaturated(not lit) end
+    if f.fire.SetDesaturated then f.fire:SetDesaturated(not lit) end
+    f.logo:SetVertexColor(lit and 1 or 0.65, lit and 1 or 0.65, lit and 1 or 0.65)
+    f.fire:SetAlpha(lit and 1 or 0.3)
+    if lit then f:SetScript("OnUpdate", anim) else f:SetScript("OnUpdate", nil); f.fire:SetTexCoord(0, 0.25, 0, 0.25) end
+  end
+  f.lit = true
+  f:Hide()
+  return f
+end
 local function acquire()
   local f = table.remove(pool)
   if f then return f end
@@ -648,9 +723,9 @@ end
 -- hidden but still there): that addon's name text, found by the mob's name; failing that,
 -- just left of its health bar.
 visible = function(r)
-  if not (r and r.IsVisible and r:IsVisible()) then return false end
-  local a = (r.GetEffectiveAlpha and r:GetEffectiveAlpha()) or (r.GetAlpha and r:GetAlpha()) or 1
-  return a > 0.05
+  if not measure(r, "IsVisible") then return false end
+  local a = measure(r, "GetEffectiveAlpha") or measure(r, "GetAlpha") or 1
+  return type(a) == "number" and a > 0.05
 end
 local function findOnPlate(plate, uf, want)
   local best, bestW, nameFS
@@ -658,14 +733,14 @@ local function findOnPlate(plate, uf, want)
     if depth > 5 or fr == uf or not visible(fr) then return end
     if fr.GetRegions then
       for _, r in ipairs({ fr:GetRegions() }) do
-        if r.GetObjectType and r:GetObjectType() == "FontString" and visible(r) and want and r:GetText() == want then
+        if r.GetObjectType and r:GetObjectType() == "FontString" and visible(r) and want and measure(r, "GetText") == want then
           -- several: the highest on screen (the name above the bar, not one inside it)
-          if not nameFS or ((r.GetTop and r:GetTop() or 0) > (nameFS.GetTop and nameFS:GetTop() or 0)) then nameFS = r end
+          if not nameFS or ((measure(r, "GetTop") or 0) > (measure(nameFS, "GetTop") or 0)) then nameFS = r end
         end
       end
     end
     if fr.GetObjectType and fr:GetObjectType() == "StatusBar" then
-      local w = fr.GetWidth and fr:GetWidth() or 0
+      local w = measure(fr, "GetWidth") or 0
       if w > (bestW or 0) then best, bestW = fr, w end
     end
     if fr.GetChildren then for _, ch in ipairs({ fr:GetChildren() }) do walk(ch, depth + 1) end end
@@ -676,8 +751,8 @@ end
 -- the badge's right edge just left of where a font string's text starts
 local function besideText(f, fs)
   f.anchorFS = fs
-  local w = fs.GetStringWidth and fs:GetStringWidth() or 0
-  local j = fs.GetJustifyH and fs:GetJustifyH() or "CENTER"
+  local w = measure(fs, "GetStringWidth") or 0
+  local j = measure(fs, "GetJustifyH") or "CENTER"
   if j == "LEFT" then f:SetPoint("RIGHT", fs, "LEFT", -2, 0)
   elseif j == "RIGHT" then f:SetPoint("RIGHT", fs, "RIGHT", -w - 2, 0)
   else f:SetPoint("RIGHT", fs, "CENTER", -w / 2 - 2, 0) end
@@ -689,7 +764,7 @@ function H.Anchor(f, plate, unit)
   -- 2.1.6 (Taylor: the icon flickers on and off while hovering a mob): already beside that
   -- same visible name and on screen, leave it be. Clearing and re-placing it on every
   -- hover and every quarter second is what made it blink.
-  if nameFS and nameFS == f.anchorFS and visible(nameFS) and f:GetLeft() then return end
+  if nameFS and nameFS == f.anchorFS and visible(nameFS) and measure(f, "GetLeft") then return end
   f:ClearAllPoints(); f.anchorFS = nil
   if nameFS then return besideText(f, nameFS) end
   if uf and visible(uf) and uf.name and visible(uf.name) then return besideText(f, uf.name) end
@@ -714,7 +789,7 @@ local function show(unit)
     f:SetParent(plate)
     -- (2.0.19: well above the plate's own parts, which an addon may raise on mouseover)
     f:SetFrameLevel(math.min(9000, (plate:GetFrameLevel() or 0) + 50))
-    H.Anchor(f, plate, unit)
+    pcall(H.Anchor, f, plate, unit) -- 2.1.11: a refused measurement never breaks the logo
   end)
   -- (a nameplate addon may build or name its plate just after this: place it again)
   if ok and C.After then C.After(0.2, function() if active[unit] == f then pcall(H.Anchor, f, plate, unit) end end) end

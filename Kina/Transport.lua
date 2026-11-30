@@ -29,13 +29,43 @@ local function b36(n) return C.Share and C.Share._b36 and C.Share._b36(n) or tos
 local function n36(s, max) return C.Share and C.Share._n36 and C.Share._n36(s, max) or tonumber(s) end
 
 ------------------------------------------------------------------ where am I
+-- 2.1.13 (Taylor: "ive been scanning sw, if, booty bay and gadget", yet Kina had no
+-- cross-faction prices: every scan was filed as Stormwind's): the zone names alone missed
+-- Forever's neutral houses. Now, in order: the auctioneer you're talking to (a neutral
+-- goblin has no faction), the zone names, and the map (the faction houses are in the six
+-- capitals; anywhere else is a neutral house).
+local CAPITALS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
 function T.AtNeutral()
+  if UnitExists and UnitExists("npc") and UnitFactionGroup then
+    local ok, f = pcall(UnitFactionGroup, "npc")
+    if ok then
+      if f == "Alliance" or f == "Horde" then return false end
+      if f == nil or f == "Neutral" then return true end
+    end
+  end
   for _, fn in ipairs({ GetSubZoneText, GetMinimapZoneText, GetZoneText, GetRealZoneText }) do
     if fn then local ok, z = pcall(fn); if ok and z and NEUTRAL[z] then return true end end
   end
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if map and C_Map.GetMapInfo then
+    -- climb to the zone (a city's building can be its own small map)
+    local info = C_Map.GetMapInfo(map)
+    for _ = 1, 4 do
+      if not info or CAPITALS[info.mapID] then break end
+      if info.mapType and info.mapType <= 3 then break end
+      info = info.parentMapID and C_Map.GetMapInfo(info.parentMapID)
+    end
+    if info and CAPITALS[info.mapID] then return false end
+    if info and info.mapID then return true end
+  end
   return false
 end
-C.On("AUCTION_HOUSE_SHOW", function() C.ahNeutral = T.AtNeutral() or nil end)
+C.On("AUCTION_HOUSE_SHOW", function()
+  C.ahNeutral = T.AtNeutral() or nil
+  -- say which book a scan here goes into
+  C.Print(C.ahNeutral and "|cffffc54aCross-faction auction house:|r scans here go to the cross-faction prices."
+    or ("|cffffc54a" .. T.HomeName() .. " auction house|r (your faction's)."))
+end)
 C.On("AUCTION_HOUSE_CLOSED", function() C.ahNeutral = nil end)
 
 -- the names on the screen: your faction's capital, and Booty Bay

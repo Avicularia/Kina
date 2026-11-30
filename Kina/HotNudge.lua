@@ -54,7 +54,7 @@ end
 function N.TodayText()
   local k, g = N.Today()
   if k == 0 then return nil end
-  return string.format("Hot mobs today: %d kill%s, %s", k, k == 1 and "" or "s", C.Money(math.floor(g + 0.5)))
+  return string.format("Today: %d kill%s, %s", k, k == 1 and "" or "s", C.Money(math.floor(g + 0.5)))
 end
 
 ------------------------------------------------------------------ where

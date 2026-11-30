@@ -26,6 +26,8 @@ local TOPICS = {
     .. "so every level range has something to farm even when nothing stands out. Only HOT and kill mobs get the nameplate logo.\n"
     .. H("Dungeons and elites") .. "Dungeon and elite mobs are hidden until you turn on |cffffc54aDungeons|r or |cffffc54aElites|r "
     .. "at the top of Hot Farms. They're tagged (dungeon) or (elite) in the list, and the nameplate logo follows the same toggles.\n"
+    .. H("Skinning") .. "With |cffffc54aSkinning|r on (it starts on if you have the profession), skins count toward a mob's worth: "
+    .. "your own skinning results once you've skinned it 5 times, otherwise the usual leather for its level (marked est.).\n"
     .. H("Lighting one up") .. "A hot mob's logo stays grey until you've killed it " .. G .. "30 times|r. Then it lights up, "
     .. "with your own gold per kill on its nameplate.\n"
     .. H("The archive") .. "Mobs that come off the list wait in Hot Farms > Archive with your kills, gold per kill, "
@@ -41,7 +43,10 @@ local TOPICS = {
     .. "- A realm-wide price only counts when " .. G .. "several Kinas agree|r, so one bad scan can't move it.\n"
     .. "- Scan by opening the AH and clicking the bar at the bottom of Kina. The game allows one scan every 15 minutes.\n"
     .. "- Hover the bar to see whose scans Kina has and what's syncing.\n"
-    .. "- Turn off sharing in Settings: \"Share AH prices with every Kina\"." },
+    .. "- Turn off sharing in Settings: \"Share AH prices with every Kina\".\n"
+    .. "- The tooltip shows the exact cheapest listing; what you keep after the AH's cut is underneath.\n"
+    .. "- " .. G .. "Lockboxes and junkboxes|r: open a few and the tooltip shows what one holds on average and a fair tip "
+    .. "(10%) for the rogue who opens it." },
 
   { "Farming together",
     H("Starting") .. "Press Start on the widget. Kina users in your group get an invite: Join or No thanks. Nobody is put in a farm "
@@ -164,6 +169,8 @@ local TOPICS = {
   { "Leaderboard",
     "You > " .. G .. "Leaderboard|r lists every Kina player any Kina has heard of, with the last numbers seen for them: "
     .. "Renown, gold per hour and gold farmed this season.\n"
+    .. H("Kina logo in chat") .. "A small Kina logo starts the messages of players Kina has seen running Kina in the last 30 days, "
+    .. "in say, guild, party, raid, whispers and channels. Settings > |cffffc54aKina logo in chat|r turns it off.\n"
     .. H("How it fills in") .. "Every Kina says its own numbers on the Kina network every 10 minutes, and passes on a few "
     .. "it knows about others. So players you've never met still show up, and the newest numbers always win.\n"
     .. H("Who said it") .. "\"Numbers from\" says how old they are and where they came from: " .. G .. "their Kina|r (first-hand) "
@@ -300,17 +307,36 @@ C.RegisterPanel("help", function(p)
     end
     if sf.SetVerticalScroll then sf:SetVerticalScroll(0) end
   end
+  -- 2.1.10 (Taylor: "the tabs go off the window"): the topics scroll inside their column,
+  -- above What's new and Replay the tour, with the mouse wheel
+  local list = CreateFrame("ScrollFrame", nil, nav)
+  list:SetPoint("TOPLEFT", 0, -36); list:SetPoint("BOTTOMRIGHT", 0, 80)
+  local inner = CreateFrame("Frame", nil, list); inner:SetSize(190, #TOPICS * 26 + 8); list:SetScrollChild(inner)
+  local more = K.text(nav, "GameFontDisableSmall"); more:SetPoint("BOTTOM", list, "BOTTOM", 0, -12)
+  local function moreHint()
+    local maxS = math.max(0, inner:GetHeight() - (list:GetHeight() or 0))
+    local at = list:GetVerticalScroll() or 0
+    more:SetText(maxS > 1 and (at < maxS - 1 and "scroll for more  v" or "^  top") or "")
+  end
+  list:EnableMouseWheel(true)
+  list:SetScript("OnMouseWheel", function(self, d)
+    local maxS = math.max(0, inner:GetHeight() - (self:GetHeight() or 0))
+    self:SetVerticalScroll(math.max(0, math.min(maxS, (self:GetVerticalScroll() or 0) - d * 52)))
+    moreHint()
+  end)
+  list:SetScript("OnSizeChanged", function() moreHint() end)
   for i, t in ipairs(TOPICS) do
-    local b = CreateFrame("Button", nil, nav, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(b) end
-    b:SetSize(162, 22); b:SetPoint("TOPLEFT", 14, -40 - (i - 1) * 26); b:SetText(t[1])
+    local b = CreateFrame("Button", nil, inner, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(b) end
+    b:SetSize(162, 22); b:SetPoint("TOPLEFT", 14, -4 - (i - 1) * 26); b:SetText(t[1])
+    b:EnableMouseWheel(true); b:SetScript("OnMouseWheel", function(_, d) list:GetScript("OnMouseWheel")(list, d) end)
     b:SetScript("OnClick", function() show(i) end)
     btns[i] = b
     if t.guide then
       -- 1.0.8 (Taylor: the same glow the Exalted ring has): a warm gold halo that breathes
       local P = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Cos\\"
-      local h1 = nav:CreateTexture(nil, "BACKGROUND"); h1:SetTexture(P .. "fx_halo"); h1:SetBlendMode("ADD")
+      local h1 = inner:CreateTexture(nil, "BACKGROUND"); h1:SetTexture(P .. "fx_halo"); h1:SetBlendMode("ADD")
       h1:SetVertexColor(1, 0.76, 0.30, 0.75); h1:SetPoint("CENTER", b, "CENTER"); h1:SetSize(162 * 1.35, 22 * 2.6)
-      local h2 = nav:CreateTexture(nil, "BACKGROUND"); h2:SetTexture(P .. "fx_halo2"); h2:SetBlendMode("ADD")
+      local h2 = inner:CreateTexture(nil, "BACKGROUND"); h2:SetTexture(P .. "fx_halo2"); h2:SetBlendMode("ADD")
       h2:SetVertexColor(1, 0.95, 0.78, 0.5); h2:SetPoint("CENTER", b, "CENTER"); h2:SetSize(162 * 1.15, 22 * 1.7)
       local tk = 0
       b:HookScript("OnUpdate", function(_, el)

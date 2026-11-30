@@ -96,6 +96,7 @@ C.On("PLAYER_LOGIN", function() pcall(claimKP); if C.After then C.After(5, funct
 
 SLASH_KINA1 = "/kina"
 SLASH_KINA2 = "/ksc" -- old name, still works
+SLASH_KINA3 = "/k" -- 2.1.12 (Taylor: "why doesn't /k open kina")
 SlashCmdList.KINA = function(msg)
   msg = msg or ""
   local cmd, rest = msg:match("^%s*(%S*)%s*(.-)%s*$")
@@ -155,6 +156,21 @@ SlashCmdList.KINA = function(msg)
     -- 0.9.20: /kina tracker [on | off]
     local a = rest:lower()
     if a == "on" then C.SetTrackOnly(true) elseif a == "off" then C.SetTrackOnly(false) else C.SetTrackOnly(not C.TrackOnly()) end
+  elseif cmd == "bond" then
+    -- 2.1.12: /kina bond 14  (the developer only): set your current partner's bond to that
+    -- bonus, to repair a bond lost to a partner mix-up
+    local pct = tonumber(rest)
+    if not (C.Net and C.Net.IAmDeveloper and C.Net.IAmDeveloper()) then C.Print("Only the developer can set a bond.")
+    elseif not (C.Pair and C.Pair.Partner()) then C.Print("You have no Kina Partner right now.")
+    elseif not pct or pct < 10 or pct > 20 then C.Print("Usage: /kina bond 14   (a bonus from 10 to 20%)")
+    else
+      local uid = C.Pair.Partner()
+      C.Log("bondset", uid, C.Rep.BondForBonus(pct))
+      if C.Rep.Invalidate then pcall(C.Rep.Invalidate) end
+      C.Print(string.format("Your bond with %s is now %s (+%d%%).", tostring(C.Pair.PartnerName() or "your partner"),
+        C.Rep.BondText(C.Rep.BondOf(uid)), math.floor(C.Rep.PairBonus(C.Rep.BondOf(uid)) * 100 + 0.5)))
+      if C.Refresh then pcall(C.Refresh) end
+    end
   elseif cmd == "partner" then
     -- 0.9.18: /kina partner [name | end | ask on | ask off]
     local P = C.Pair

@@ -102,6 +102,13 @@ local function level(e) return (e.r and (e.r.rl or 0)) or 0 end
 local function qual(e) return (e.r and e.r.q) or -1 end
 local function name(e) return (e.r and e.r.name) or ("item " .. e.id) end
 
+-- 2.1.13 (Taylor: "kina prices should let me see what a Dense Stone sells for on the
+-- Faction vs. Cross-Faction auction houses"): the cheapest listing at the neutral house
+-- (Booty Bay, Gadgetzan, Everlook), from your or the network's newest cross-faction scan
+local function crossLow(e)
+  local b = C.Transport and C.Transport.NeutralItem and C.Transport.NeutralItem(e.id)
+  return (b and b.m) or 0
+end
 local SORTS = {
   name = function(a, b) return name(a):lower() < name(b):lower() end,
   lvl = function(a, b) return level(a) < level(b) end,
@@ -109,6 +116,7 @@ local SORTS = {
   low = function(a, b) return lowest(a) < lowest(b) end,
   typ = function(a, b) return typical(a) < typical(b) end,
   vend = function(a, b) return vendor(a) < vendor(b) end,
+  cross = function(a, b) return crossLow(a) < crossLow(b) end,
 }
 
 function P.List()
@@ -233,12 +241,13 @@ local function build()
 
   -- column headers (click to sort; again to reverse)
   local COLS = {
-    { key = "name", label = "Item", x = 182, w = 270 },
-    { key = "lvl", label = "Lvl", x = 456, w = 40 },
-    { key = "qty", label = "Available", x = 500, w = 70 },
-    { key = "low", label = "Lowest", x = 574, w = 92 },
-    { key = "typ", label = "Typical", x = 670, w = 92 },
-    { key = "vend", label = "Vendor", x = 766, w = 80 },
+    { key = "name", label = "Item", x = 182, w = 236 },
+    { key = "lvl", label = "Lvl", x = 420, w = 32 },
+    { key = "qty", label = "Available", x = 456, w = 64 },
+    { key = "low", label = "Faction", x = 524, w = 84 },
+    { key = "typ", label = "Typical", x = 612, w = 80 },
+    { key = "cross", label = "Cross-faction", x = 696, w = 86 },
+    { key = "vend", label = "Vendor", x = 786, w = 60 },
   }
   P.COLS = COLS
   f.heads = {}
@@ -382,7 +391,12 @@ function P.Draw()
       r.cells[3]:SetText(tostring(e.mi.q or 0))
       r.cells[4]:SetText(money(lowest(e)))
       r.cells[5]:SetText(money(typical(e)))
-      r.cells[6]:SetText(money(vendor(e)))
+      local cl = crossLow(e)
+      -- the cheaper house in green
+      local lo = lowest(e)
+      r.cells[6]:SetText(cl > 0 and ((lo > 0 and cl < lo) and ("|cff6ee678" .. money(cl) .. "|r") or money(cl)) or "|cff9d9d9d-|r")
+      if lo > 0 and cl > 0 and lo < cl then r.cells[4]:SetText("|cff6ee678" .. money(lo) .. "|r") end
+      r.cells[7]:SetText(money(vendor(e)))
       if state.sel == e.id then r.hl:Show() else r.hl:Hide() end
       r:Show()
     else r:Hide() end
@@ -406,6 +420,26 @@ function P.Draw()
       GOLD .. "Available:|r " .. (mi.q or 0) .. " in " .. (mi.n or 0) .. " listings   " .. GOLD .. "Lowest:|r " .. money(lowest(sel))
         .. "   " .. GOLD .. "Typical:|r " .. money(typical(sel)) .. "   " .. GOLD .. "Vendor:|r " .. money(vendor(sel))
         .. ((type(de) == "number" and de > 0) and ("   " .. GOLD .. "Disenchant:|r " .. C.Money(de)) or ""),
+      -- 2.1.13: both houses side by side, the price and what a sale keeps after each one's cut
+      (function()
+        local Tr = C.Transport
+        if not Tr then return "" end
+        local b = Tr.NeutralItem and Tr.NeutralItem(sel.id)
+        local _, bt, bwho = Tr.Neutral()
+        local homeN, bbN = Tr.HomeNet and Tr.HomeNet(sel.id), Tr.BBNet and Tr.BBNet(sel.id)
+        local home = GOLD .. Tr.HomeName() .. " (faction):|r " .. money(lowest(sel)) .. (homeN and (GREY .. " (keep " .. C.Money(homeN) .. ", 5% cut)|r") or "")
+        local cross
+        if b and b.m then
+          cross = GOLD .. "Booty Bay (cross-faction):|r " .. C.Money(b.m) .. " (" .. (b.q or b.n or 0) .. " listed)"
+            .. (bbN and (GREY .. " (keep " .. C.Money(bbN) .. ", 15% cut)|r") or "")
+            .. GREY .. "  " .. (bwho and (bwho .. "'s scan, ") or "your scan, ") .. ago(bt) .. "|r"
+        elseif bt then
+          cross = GOLD .. "Booty Bay (cross-faction):|r " .. GREY .. "not listed in the last scan (" .. ago(bt) .. ")|r"
+        else
+          cross = GOLD .. "Booty Bay (cross-faction):|r " .. GREY .. "no scan yet: scan the Booty Bay, Gadgetzan or Everlook AH|r"
+        end
+        return home .. "     " .. cross
+      end)(),
     }, "\n"))
   else
     f.detail:SetText(GREY .. "Pick an item to see its cheapest listings and where its price came from.|r")

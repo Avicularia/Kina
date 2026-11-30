@@ -95,6 +95,48 @@ C.Data.junkboxes = {
   { id = 16885, name = "Heavy Junkbox", skill = 250, lo = 50, hi = 60 },
 }
 
+-- 2.1.13 (Taylor: "rogues always open them but like tips. I want kina to find out how
+-- much to tip based on the average net profit per box"): the lockboxes that drop from
+-- mobs and chests, with the Lockpicking each needs (Classic values; names checked in game)
+C.Data.lockboxes = {
+  { id = 4632, name = "Ornate Bronze Lockbox", skill = 1 },
+  { id = 4633, name = "Heavy Bronze Lockbox", skill = 25 },
+  { id = 4634, name = "Iron Lockbox", skill = 70 },
+  { id = 4636, name = "Strong Iron Lockbox", skill = 125 },
+  { id = 4637, name = "Steel Lockbox", skill = 175 },
+  { id = 4638, name = "Reinforced Steel Lockbox", skill = 225 },
+  { id = 5758, name = "Mithril Lockbox", skill = 225 },
+  { id = 5759, name = "Thorium Lockbox", skill = 225 },
+  { id = 5760, name = "Eternium Lockbox", skill = 225 },
+}
+function C.BoxInfo(id)
+  for _, x in ipairs(C.Data.junkboxes or {}) do if x.id == id then return x, "junk" end end
+  for _, x in ipairs(C.Data.lockboxes or {}) do if x.id == id then return x, "lock" end end
+end
+-- the average a box holds, from the boxes you've opened: coin plus each item at its best
+-- price. Returns value, boxes opened (nil before any).
+function C.BoxAverage(id)
+  local b = C.db.boxes and C.db.boxes[id]
+  if not b or (b.n or 0) < 1 then return nil, 0 end
+  local v = b.coin or 0
+  for item, n in pairs(b.items or {}) do
+    local _, u = C.BestRoute(item, 1)
+    if not u or u <= 0 then u = C.VendorPrice(item) or 0 end
+    v = v + (u or 0) * n
+  end
+  return v / b.n, b.n
+end
+C.TIP_SHARE = 0.10 -- the suggested tip: 10% of what a box holds on average (Settings: tipPct)
+function C.BoxTip(id)
+  local avg, n = C.BoxAverage(id)
+  if not avg then return nil end
+  local pct = (C.settings.tipPct or (C.TIP_SHARE * 100)) / 100
+  local tip = avg * pct
+  -- round to something you'd actually hand over: whole silver above 1s, 10c below
+  if tip >= 100 then tip = math.floor(tip / 100 + 0.5) * 100 else tip = math.max(10, math.floor(tip / 10 + 0.5) * 10) end
+  return tip, avg, n, pct
+end
+
 -- What a junkbox is worth to YOU: opened (if your Lockpicking can open it) at what
 -- you have found inside them, otherwise what it sells for. Returns value, how.
 function C.JunkboxValue(id)

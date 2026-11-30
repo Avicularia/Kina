@@ -496,3 +496,44 @@ C.On("GROUP_ROSTER_UPDATE", function()
   end
   if C.Refresh then C.Refresh() end
 end)
+
+------------------------------------------------------------------ Kina logo in chat
+-- 2.1.13 (Taylor: "put a kina logo in chat next to someones name who has kina ... in the
+-- wild, guild or party"): a small Kina logo starts the message of anyone Kina knows runs
+-- Kina (heard on the network or in your group in the last 30 days). It goes at the start
+-- of their message, right after their name, so chat addons that restyle names keep
+-- working. Settings > "Kina logo in chat".
+do
+  local LOGO = "|TInterface\\AddOns\\Kina\\Media\\KinaLogo:0:0:0:0|t "
+  local cache = {}
+  local function hasKina(sender)
+    if type(sender) ~= "string" or sender == "" then return false end
+    local k = (sender:match("^[^%-]+") or sender):lower()
+    local c = cache[k]
+    local now = C.Now()
+    if c and now - c.t < 120 then return c.v end
+    local v = false
+    if UnitName and k == (UnitName("player") or ""):lower() then v = true
+    else
+      local pr = C.Share and C.Share.ProfileOf and C.Share.ProfileOf(sender)
+      v = (pr and type(pr.seen) == "number" and now - pr.seen < 30 * 86400) and true or false
+    end
+    cache[k] = { t = now, v = v }
+    return v
+  end
+  C.HasKina = hasKina
+  function C.ChatLogoOn() return not (C.settings and C.settings.chatLogo == false) end
+  local function filter(_, _, msg, sender, ...)
+    if not C.ChatLogoOn() or type(msg) ~= "string" then return false end
+    local ok, yes = pcall(hasKina, sender)
+    if ok and yes then return false, LOGO .. msg, sender, ... end
+    return false
+  end
+  if ChatFrame_AddMessageEventFilter then
+    for _, ev in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY",
+      "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",
+      "CHAT_MSG_CHANNEL", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" }) do
+      ChatFrame_AddMessageEventFilter(ev, filter)
+    end
+  end
+end

@@ -83,7 +83,7 @@ for _, k in ipairs({ "ahCut", "depositFloor", "vendorMargin", "killsPerHour", "l
   "minConfidence", "minProfit", "minimapAngle", "partnerLevel", "postDuration", "priorKills", "rareRate", "tripMinutes", "widgetScale",
   "kinaScale", "dataNoticeSeen", "welcomed", "lastKinaLv" }) do SETTINGS[k] = N end
 for _, k in ipairs({ "hudShown", "autoScan", "farmSound", "tooltip", "worthOnly", "assumeSkinning", "autoOpen", "deMine", "hotAlerts",
-  "matLowest", "farmNoSplit", "text115", "minimapHide", "plateKills", "shareData", "shareEnchanters", "showEnemy", "showUnique", "dockAH", "craftMine", "groupAd", "leaveCloth", "deTip", "themeMusic", "hotDungeons", "hotElites" }) do SETTINGS[k] = B end
+  "matLowest", "farmNoSplit", "text115", "minimapHide", "plateKills", "shareData", "shareEnchanters", "showEnemy", "showUnique", "dockAH", "craftMine", "groupAd", "leaveCloth", "deTip", "themeMusic", "hotDungeons", "hotElites", "chatLogo" }) do SETTINGS[k] = B end
 for _, k in ipairs({ "pos", "farmAutoJoin", "hotHide", "partnerProfs", "partnerSlots", "lowLevelSeen", "forgiven" }) do SETTINGS[k] = T end
 SETTINGS.partnerClass = S
 SETTINGS.look = S
@@ -134,6 +134,7 @@ local DB = { t = T, f = { blocked = list({ t = T, f = { t = N, ev = S, fn = S, v
   lastReplicate = N, lastSnapshotSeen = N, profileRealm = S, realms = map(T),
   farmHist = map(T), streak = T, lastRealm = S, sendLog = list(T), board = map(T), -- 2.0.19 / 2.0.20
   surnames = map(S), meFull = map(S), -- 2.1.2
+  newestSeen = { t = T, f = { b = N, v = S } }, -- 2.1.10
   pair = { t = T, f = { snooze = NUMMAP } },
   mentor = { t = T, f = { eligible = B, born = N, named = S, target = S, targetUid = S, pickDismissed = N, pickShown = N, qualified = N, done = N, asked = N, recruits = map({ t = T, f = { name = S, t = N } }) } },
   vouch = { t = T, f = { given = list({ t = T, f = { who = S, kind = N, t = N, ref = S } }), got = list({ t = T, f = { who = S, kind = N, t = N, ref = S, rep = N } }), closed = NUMMAP } },

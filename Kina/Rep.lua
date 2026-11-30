@@ -170,6 +170,13 @@ function R.BondFrac(cu) return math.min(1, ((cu or 0) / 100) / R.BOND_FULL) ^ R.
 -- 20 bond levels (Taylor, Nov 14): 4 tiers of 5, each level +0.5% (+10.5% ... +20%)
 function R.BondLevel(cu) return math.max(0, math.min(20, math.floor(R.BondFrac(cu) * 20 + 1e-9))) end
 function R.PairBonus(cu) return R.PAIR_BASE + 0.005 * R.BondLevel(cu) end
+-- 2.1.12: the bond units for a bonus (the smallest bond that gives it)
+function R.BondForBonus(pct)
+  local lvl = math.max(0, math.min(20, math.floor(((pct or 0) / 100 - R.PAIR_BASE) / 0.005 + 0.5)))
+  if lvl == 0 then return 0 end
+  local frac = lvl / 20
+  return math.ceil(R.BOND_FULL * 100 * frac ^ (1 / R.BOND_CURVE)) + 1
+end
 function R.BondTier(cu) return math.max(1, math.ceil(R.BondLevel(cu) / 5)) end
 function R.BondGems(cu) local l = R.BondLevel(cu); if l == 0 then return 0 end; return l - (R.BondTier(cu) - 1) * 5 end
 R.BOND_TIERS = { "Uncommon", "Rare", "Epic", "Legendary" }
@@ -217,8 +224,11 @@ function R.Replay(lines, st, gains)
     end
   end
   local lapsedRefs = {}
+  -- 2.1.10: gains while out of date are held, and added when the "frozen off" line comes
+  local held = { rep = 0, xp = 0 }
   local function gainRep(x, t)
-    if st.frozen or st.track or x <= 0 then return 0 end
+    if st.track or x <= 0 then return 0 end
+    if st.frozen then held.rep = held.rep + math.floor(x * R.Mult(st) + 0.5); return 0 end
     local g = math.floor(x * R.Mult(st) + 0.5)
     st.rep = st.rep + g; after(t); return g
   end
@@ -228,7 +238,8 @@ function R.Replay(lines, st, gains)
     st.rep = st.rep - x; after(t); fell(before, t); return -x
   end
   local function gainXP(x)
-    if st.frozen or st.track or not st.share or x <= 0 then return 0 end
+    if st.track or not st.share or x <= 0 then return 0 end
+    if st.frozen then held.xp = held.xp + math.floor(x * R.Mult(st) + 0.5); return 0 end
     local g = math.floor(x * R.Mult(st) + 0.5)
     st.xp = st.xp + g; return g
   end
@@ -250,6 +261,12 @@ function R.Replay(lines, st, gains)
         st.partner = uid
         if f[5] and f[5] ~= "" then st.partnerName = f[5]; st.pchars = R.AddChar(st.pchars, uid, f[5]) end
       elseif f[3] == "off" and uid and st.partner == uid then st.partner, st.partnerName = nil, nil end
+    elseif kind == "bondset" then
+      -- 2.1.12 (Taylor: "set my scarlet bond back up to 14%"): bondset|uid|units, written by
+      -- the developer's repair (a bond filed under the wrong account when partners switched)
+      local uid = f[3] and #f[3] == 12 and f[3]:match("^%x+$")
+      local v = tonumber(f[4] or "")
+      if uid and v and v >= 0 then st.bonds = bondSet(st.bonds, uid, math.floor(v)) end
     elseif kind == "pairchar" then
       -- another character of a partner's account: pairchar|uid|Name
       local uid = f[3] and #f[3] == 12 and f[3]:match("^%x+$")
@@ -257,7 +274,11 @@ function R.Replay(lines, st, gains)
         st.pchars = R.AddChar(st.pchars, uid, f[4])
         if st.partner == uid then st.partnerName = f[4] end
       end
-    elseif kind == "frozen" then st.frozen = (f[3] == "on") or nil
+    elseif kind == "frozen" then
+      st.frozen = (f[3] == "on") or nil
+      if not st.frozen and (held.rep > 0 or held.xp > 0) then
+        st.rep = st.rep + held.rep; st.xp = st.xp + held.xp; held.rep, held.xp = 0, 0
+      end
     elseif kind == "jail" then
       -- the one-time pardon: back to 1, x3 until the best ever
       if not st.jailUsed and st.rep < 0 then

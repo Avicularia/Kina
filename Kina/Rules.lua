@@ -131,7 +131,17 @@ end
 ------------------------------------------------------------------ out of date
 -- someone's Kina told mine it is a newer version: no XP or standing can be gained or
 -- lost here until I update (a /reload checks again). Never during a farm.
-function U.Outdated() return (C.Share and C.Share.newestBuild and C.Share.newestBuild > (C.BUILD or 0)) or false end
+-- 2.1.10 (Taylor: "exp and renown need to still be collected but not allocated if the
+-- version is out of date, and as soon as it reloads to the newest version, it allocates
+-- all that"): nothing is lost any more. Farms finished while out of date are held, and
+-- the newest version seen is remembered across reloads, so updating is what releases them.
+function U.Newest()
+  local b, v = C.Share and C.Share.newestBuild, C.Share and C.Share.newestVer
+  local seen = C.db and C.db.newestSeen
+  if type(seen) == "table" and (seen.b or 0) > (b or 0) then b, v = seen.b, seen.v end
+  return b, v
+end
+function U.Outdated() local b = U.Newest(); return (b and b > (C.BUILD or 0)) or false end
 function U.FreezeCheck()
   if not (C.Rep and C.Log) then return end
   local ok, m = pcall(C.Rep.Mine)
@@ -139,10 +149,16 @@ function U.FreezeCheck()
   local out = U.Outdated()
   if out and not m.frozen and not C.session then
     C.Log("frozen", "on")
-    C.Print(RED .. "A newer Kina (" .. tostring(C.Share.newestVer or "?") .. ") is out: update Kina to keep earning XP and standing.|r")
+    local _, v = U.Newest()
+    C.Print(RED .. "A newer Kina (" .. tostring(v or "?") .. ") is out.|r Your Renown and Kina XP are saved and added the moment you update.")
     if C.Refresh then pcall(C.Refresh) end
   elseif not out and m.frozen then
     C.Log("frozen", "off")
+  end
+  -- 2.1.10: up to date: forget the old "newest", and release any held farms
+  if not out then
+    if C.db and type(C.db.newestSeen) == "table" and (C.db.newestSeen.b or 0) <= (C.BUILD or 0) then C.db.newestSeen = nil end
+    if C.Progress and C.Progress.CreditHeld then pcall(C.Progress.CreditHeld) end
   end
 end
 

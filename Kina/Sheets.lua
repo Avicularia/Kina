@@ -423,7 +423,11 @@ local function youPage(p, them)
       -- 2.0.12: measured against the newest build people can download, not this beta
       local newest = math.max((C.Share and C.Share.newestBuild) or 0, (not C.BETA) and (C.BUILD or 0) or 0)
       local old = pr and pr.ver and ((pr.build or 0) < newest)
-      C.Rules.Cover(p, old and true or false, "THEIR KINA IS OUT OF DATE\n\n|cffffffffThey earn no XP or standing until they update.|r")
+      -- 2.1.10 (Taylor: "This dialogue box needs to say what version he's on")
+      local newestV = (C.Rules.Newest and select(2, C.Rules.Newest())) or nil
+      if not newestV or ((C.Share and C.Share.newestBuild) or 0) < (C.BUILD or 0) then newestV = C.version end
+      C.Rules.Cover(p, old and true or false, string.format("THEIR KINA IS OUT OF DATE\n\n|cffffffffThey're on Kina %s. The newest is %s.\nThey need to update to keep earning Renown and Kina XP.|r",
+        tostring(pr and pr.ver or "?"), tostring(newestV or "?")))
     end
     -- 2.0.15: their season on the card (banner, hoard, plates) and in the three tracks
     local SC = C.Showcase
@@ -561,7 +565,7 @@ local function youPage(p, them)
     setProfs(me.profs, true)
     if C.Rules then
       C.Rules.Cover(portraitBox, m.black and true or false)
-      C.Rules.Cover(p, (m.frozen and not C.session) and true or false, "ADDON OUT OF DATE\n\n|cffffffffUpdate Kina to continue earning XP and standing.|r")
+      C.Rules.Cover(p, (m.frozen and not C.session) and true or false, "ADDON OUT OF DATE\n\n|cffffffffYour Renown and Kina XP are saved. Update Kina and they're added right away.|r")
     end
     local mult = nil and m.mult and m.mult ~= 1 and (m.mult < 1 and (ORANGE .. "gains x" .. m.mult .. "|r") or (GREEN .. "gains x" .. m.mult .. " until " .. (m.recoverTo or m.best or 0) .. "|r")) or nil
     local r = C.YouRecord and C.YouRecord() or {}

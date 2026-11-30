@@ -81,7 +81,12 @@ end
 local function begin(uid)
   local cur = P.Partner()
   if cur == uid then return end
-  if cur then C.Log("partner", "off", cur) end
+  if cur then
+    C.Log("partner", "off", cur)
+    -- 2.1.10: your old partner's Kina is told, so it stops counting you as its partner
+    -- (it used to keep thinking you were); both bonds are kept for going back
+    send("end", cur)
+  end
   C.Log("partner", "on", uid, nameOf(uid) or "?")
   local b = P.Bonus()
   C.Print(string.format("%s%s is your Kina Partner|r (every character on their account). Farms and payments together earn +%d%% XP and standing; the bond grows the longer you stay partners (up to +%d%%).",
@@ -98,8 +103,77 @@ end
 
 ------------------------------------------------------------------ asking
 local pending = {} -- [Kina ID] = GetTime() I asked them
-function P.Ask(name)
+
+-- 2.1.10 (Taylor: "when selecting a new partner that ends a partnership, pop up one more
+-- dialogue box with flashing large red text that says 'this will end your partnership
+-- with z'"): one last check before a new partner replaces the one you have
+local confirmF
+function P.ConfirmEnd(newName, onYes)
+  local curName = P.PartnerName() or "your partner"
+  if not confirmF then
+    local f = CreateFrame("Frame", "KinaPartnerEndConfirm", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(460, 210); f:SetPoint("CENTER", 0, 120); f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
+    f:EnableMouse(true)
+    if f.SetBackdrop then
+      f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 } })
+    end
+    if C.Skin and C.Skin.Panel then pcall(C.Skin.Panel, f) end
+    f.warn = f:CreateFontString(nil, "OVERLAY"); f.warn:SetFont(STANDARD_TEXT_FONT, 22, "THICKOUTLINE")
+    f.warn:SetPoint("TOP", 0, -30); f.warn:SetWidth(420); f.warn:SetJustifyH("CENTER"); f.warn:SetTextColor(1, 0.15, 0.1)
+    f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); f.sub:SetPoint("TOP", f.warn, "BOTTOM", 0, -14); f.sub:SetWidth(400)
+    f.yes = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); f.yes:SetSize(190, 26); f.yes:SetPoint("BOTTOMLEFT", 26, 20)
+    f.no = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); f.no:SetSize(190, 26); f.no:SetPoint("BOTTOMRIGHT", -26, 20)
+    if C.Skin and C.Skin.Button then pcall(C.Skin.Button, f.yes); pcall(C.Skin.Button, f.no) end
+    f.no:SetScript("OnClick", function() f:Hide() end)
+    local t = 0
+    f:SetScript("OnUpdate", function(_, dt)
+      t = t + dt
+      f.warn:SetAlpha(0.35 + 0.65 * math.abs(math.sin(t * math.pi * 1.4))) -- flashing
+    end)
+    if UISpecialFrames then table.insert(UISpecialFrames, "KinaPartnerEndConfirm") end
+    confirmF = f
+  end
+  local f = confirmF
+  f.warn:SetText(string.format("This will end your partnership with %s", curName))
+  f.sub:SetText(string.format("%s becomes your Kina Partner instead. Your bond with %s is kept if you partner up again.", tostring(newName or "They"), curName))
+  f.yes:SetText("End it, partner " .. tostring(newName or "up")); f.no:SetText("Keep " .. curName)
+  f.yes:SetScript("OnClick", function() f:Hide(); onYes() end)
+  f:Show()
+  if C.Sound then pcall(C.Sound, "warn") end
+end
+-- 2.1.12 (Taylor: "please set my scarlet bond back up to 14%"): one repair, once, on the
+-- developer's account: the bond with Scàrlet that a partner mix-up filed under another
+-- account comes back at +14% (Rare, 3 gems). Never lowers a bond; never runs twice.
+local SCARLET = "0f38a2b4796e"
+C.On("INIT", function()
+  if not C.After then return end
+  C.After(10, function()
+    if C.db.bondFix2112 then return end
+    if not (C.Net and C.Net.IAmDeveloper and C.Net.IAmDeveloper()) then return end
+    if P.Partner() ~= SCARLET or not (C.Rep and C.Rep.BondForBonus) then return end
+    local want = C.Rep.BondForBonus(14)
+    C.db.bondFix2112 = true
+    if (C.Rep.BondOf(SCARLET) or 0) >= want then return end
+    C.Log("bondset", SCARLET, want)
+    if C.Rep.Invalidate then pcall(C.Rep.Invalidate) end
+    C.Print(string.format("|cff6ee678Your bond with Scàrlet is restored:|r %s, +%d%%.", C.Rep.BondText(C.Rep.BondOf(SCARLET)),
+      math.floor(C.Rep.PairBonus(C.Rep.BondOf(SCARLET)) * 100 + 0.5)))
+    if C.Refresh then pcall(C.Refresh) end
+  end)
+end)
+
+local function replacing(uid)
+  local cur = P.Partner()
+  return cur and cur ~= uid
+end
+
+function P.Ask(name, confirmed)
   local uid = uidOf(name)
+  if uid and not confirmed and replacing(uid) and not (C.IsMyChar and C.IsMyChar(name)) and P.Partner() ~= uid then
+    P.ConfirmEnd(first(name) or name, function() P.Ask(name, true) end)
+    return false
+  end
   if not uid or uid == myID() or (C.IsMyChar and C.IsMyChar(name)) then
     if uid ~= myID() and not (C.IsMyChar and C.IsMyChar(name)) then C.Print("no Kina heard from " .. tostring(first(name) or name) .. " yet.") end
     return false
@@ -154,7 +228,11 @@ local function popups()
     text = "%s wants you as their Kina Partner.\n\n" .. why .. "%s",
     button1 = "Accept", button2 = "No thanks",
     timeout = 120, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    OnAccept = function(_, d) if d then send("yes", d.uid); begin(d.uid) end end,
+    OnAccept = function(_, d)
+      if not d then return end
+      local function yes() send("yes", d.uid); begin(d.uid) end
+      if replacing(d.uid) then P.ConfirmEnd(d.name, yes) else yes() end -- 2.1.10
+    end,
     OnCancel = function(_, d) if d then send("no", d.uid); C.Print(string.format("you said no thanks to %s. They've been told.", d.name or "them")) end end,
   }
 end

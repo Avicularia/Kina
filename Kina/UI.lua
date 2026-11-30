@@ -66,6 +66,9 @@ function C.LooseMatch(query, hay)
   return true
 end
 local function itemCell(id, extra) return qualityColor(id) .. itemName(id) .. "|r" .. (extra or "") end
+-- 2.1.13 (Taylor: "make the item drops a light blue for easier reading"): Hot Farms drops
+local DROPC = "|cff8fd3ff"
+local function dropCell(id) return DROPC .. itemName(id) .. "|r" end
 
 ------------------------------------------------------------------ tab builders
 -- Each returns: header text, column titles, column x positions, rows.
@@ -247,24 +250,32 @@ tabs["Hot Farms"] = function()
   for _, r in ipairs(list) do
     local why = ""
     if r.streak then
-      why = string.format("|cffff7a1a%s +%d%% this week|r", itemName(r.streak.id), math.floor((r.streak.ratio - 1) * 100 + 0.5))
+      -- 2.1.12 (Taylor): "today", refreshed with every AH scan (the list rebuilds then)
+      why = string.format("|cffff7a1a%s +%d%% today|r", itemName(r.streak.id), math.floor((r.streak.ratio - 1) * 100 + 0.5))
     end
     for _, d in ipairs(why == "" and r.det or {}) do
       if d.kind == "item" or d.kind == "skin" then
-        why = string.format("%s%s: %s drop chance%s", d.kind == "recipe" and "|cffffc54arecipe|r " or "", itemName(d.id), C.Pct(d.rate), -- 2.0.19 (Taylor)
-          d.how == "AH" and string.format(" |cff9d9d9d(sells ~%d/hr)|r", math.floor((d.sold or 0) + 0.5)) or " |cff9d9d9d(vendor)|r")
+        -- 2.1.13 (Taylor: text "just disappears into ..."): shorter, so it fits on its row
+        why = string.format("%s%s %s %s%s", d.kind == "skin" and "|cffc8a165skinned|r " or "", dropCell(d.id), C.Pct(d.rate), -- 2.0.19 (Taylor)
+          d.kind == "skin" and (d.est and "per kill |cff9d9d9d(est.)|r" or "per kill") or "drop",
+          d.how == "AH" and string.format("|cff9d9d9d, sells ~%d/h|r", math.floor((d.sold or 0) + 0.5)) or "|cff9d9d9d, vendor|r")
         break
       elseif d.kind == "coin" and d.value > 0 then why = "coin" end
     end
-    local icon = r.tier == "hot" and (r.grey and "|cff9d9d9dHOT|r" or "|cffff7a1aHOT|r")
-      or r.tier and (r.grey and "|cff9d9d9dkill|r" or "|cffffc54akill|r")
-      or "|cff9d9d9dbest|r" -- 2.1.6: the best of its level, not a standout
+    -- 2.1.10: a HOT mob shows the burning Kina logo instead of the word (row.hotIcon)
+    -- 2.1.12 (Taylor: "No more kill / best, just the kina burning logo"): every row carries
+    -- the burning logo; lit and animated once you have 30 kills of that mob, grey before
+    local icon = ""
+    local own = C.db.loot and C.db.loot[r.npc]
+    local mineK = r.mine or (type(own) == "table" and math.max(own.kills or 0, own.looted or 0)) or 0
+    local lit = mineK >= (H.KINA_KILLS or 30)
     local name = (r.grey and "|cff9d9d9d" or "|cffffffff") .. r.name .. "|r" .. (r.elite and " |cffffc54a(elite)|r" or "")
       .. (H.IsDungeon(r) and " |cff9d9d9d(dungeon)|r" or "") -- 2.1.7
     if not (q and q:find("%S")) or C.LooseMatch(q, r.name) or C.LooseMatch(q, r.zone or "") then
       local per = r.hideValue and "|cff9d9d9d?|r" or C.Money(math.floor(r.value + 0.5))
       if r.hideValue then why = string.format("|cff9d9d9dyour kills: %d / %d|r", math.min(r.kinaKills or 0, C.Hot.KINA_KILLS), C.Hot.KINA_KILLS) end
-      out[#out + 1] = { npc = r.npc, hot = true, cols = { icon, name, r.zone or "?", tostring(r.lvl), per, why },
+      out[#out + 1] = { npc = r.npc, hot = true, hotIcon = { lit = lit },
+        cols = { icon, name, r.zone or "?", tostring(r.lvl), per, why },
         sort = { r.tier == "hot" and 2 or 1, r.name, r.zone or "", r.lvl, r.value, why } }
     end
     if not all and #out >= 10 then break end
@@ -277,8 +288,8 @@ tabs["Hot Farms"] = function()
   else
     -- 2.0.11: short enough to fit beside the Gathering / All levels / Archive buttons
     -- 2.1.7: shorter, to make room for the Dungeons / Elites toggles (Help explains HOT)
-    head = string.format("%s, gold per kill.",
-      all and "Every level" or string.format("Levels %d to %d", math.max(1, L - 2), L + 4))
+    -- 2.1.13 (Taylor: the header ran into "..."): short, so today's line fits
+    head = (all and "Every level" or string.format("Levels %d-%d", math.max(1, L - 2), L + 4))
       .. (C.HotNudge and C.HotNudge.TodayText() and ("   " .. C.HotNudge.TodayText()) or "")
   end
   return head, { "", "Mob", "Zone", "Lvl", "Per kill", "Why it's hot" }, { 0, 44, 270, 420, 460, 560 }, out
@@ -1765,10 +1776,15 @@ local function setLines(lines)
     local fs = detail.lines[i]
     if not fs then
       fs = detail:CreateFontString(nil, "OVERLAY", i == 1 and "GameFontNormalLarge" or "GameFontHighlightSmall")
-      fs:SetPoint("TOPLEFT", 18, -32 - (i - 1) * 16); fs:SetWidth(344); fs:SetJustifyH("LEFT"); fs:SetWordWrap(false)
+      -- 2.1.13 (Taylor: lines "disappear into ..."): long lines wrap, and the next line
+      -- starts below them
+      if i == 1 then fs:SetPoint("TOPLEFT", 18, -32)
+      else fs:SetPoint("TOPLEFT", detail.lines[i - 1], "BOTTOMLEFT", 0, -4) end
+      fs:SetWidth(344); fs:SetJustifyH("LEFT"); fs:SetWordWrap(true)
+      if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
       detail.lines[i] = fs
     end
-    fs:SetText(text); fs:Show()
+    fs:SetText(text == "" and " " or text); fs:Show()
   end
   for i = #lines + 1, #detail.lines do detail.lines[i]:Hide() end
 end
@@ -2117,7 +2133,7 @@ function C.ShowHotMob(npc)
     if d.kind ~= "coin" and shown < 5 then
       shown = shown + 1
       local streak = (d.spike and d.spike >= H.SPIKE and d.how == "AH") and string.format(" |cffff7a1a%.1fx usual|r", d.spike) or ""
-      lines[#lines + 1] = string.format("   %s%s  %s drop chance x %s = %s%s", d.kind == "skin" and "skin: " or (d.kind == "recipe" and "|cffffc54arecipe:|r " or ""), itemCell(d.id), C.Pct and C.Pct(d.rate) or (math.floor(d.rate * 100 + 0.5) .. "%"),
+      lines[#lines + 1] = string.format("   %s%s  %s drop chance x %s = %s%s", d.kind == "skin" and "skin: " or (d.kind == "recipe" and "|cffffc54arecipe:|r " or ""), dropCell(d.id), C.Pct and C.Pct(d.rate) or (math.floor(d.rate * 100 + 0.5) .. "%"),
         C.Money(math.floor(d.price + 0.5)), C.Money(math.floor(d.value + 0.5)), streak)
     end
   end
@@ -2147,9 +2163,10 @@ function C.ShowHotMob(npc)
   if top then
     local sold, listed = top.sold or 0, top.listed or 0
     local hrs = sold > 0 and listed / sold or nil
-    local state = not hrs and "|cff9d9d9dno sales measured|r" or (hrs > 24 and "|cffff8060flooded|r"
-      or (hrs < 4 and "|cff7CFC00tight|r" or "|cffffc54ahealthy|r"))
-    lines[#lines + 1] = string.format("|cffffc54aMarket:|r %s %d listed, ~%d sell/h, %s", itemName(top.id), listed, math.floor(sold + 0.5), state)
+    -- 2.1.13 (Taylor: "what does tight mean"): say it plainly
+    local state = not hrs and "|cff9d9d9dno sales measured yet|r" or (hrs > 24 and "|cffff8060flooded: over a day's sales already listed|r"
+      or (hrs < 4 and "|cff7CFC00sells fast: under 4 hours' sales listed|r" or "|cffffc54ahealthy|r"))
+    lines[#lines + 1] = string.format("|cffffc54aMarket:|r %s %d listed, ~%d sell/h, %s", dropCell(top.id), listed, math.floor(sold + 0.5), state)
   end
   -- how sure
   local n = r.loots or 0
@@ -2174,7 +2191,11 @@ function C.ShowHotMob(npc)
     lines[#lines + 1] = "   no spawn points known yet: once Kina users kill it, it shows where"
   end
   lines[#lines + 1] = ""
-  lines[#lines + 1] = string.format("Your kills: %d%s", r.mine or 0, r.grey and string.format(" |cff9d9d9d(the logo lights up at %d)|r", H.KINA_KILLS) or "  |cff7CFC00lit|r")
+  -- 2.1.13 (Taylor: "what does lit mean"): it said "lit" at 0 kills; go by your own kills
+  local mine = r.mine or 0
+  lines[#lines + 1] = string.format("Your kills: %d%s", mine, mine < H.KINA_KILLS
+    and string.format("  |cff9d9d9d(the logo lights up at %d: %d to go)|r", H.KINA_KILLS, H.KINA_KILLS - mine)
+    or "  |cff7CFC00(logo lit: 30+ kills)|r")
   setLines(lines)
   detail.graph:Hide()
   setButtons({
@@ -3163,6 +3184,8 @@ local function buildSettings(f)
   action("Put every Kina window back", function() C.ResetWindows() end)
   toggle("Keep Kina on top of other windows", function() return C.KeepOnTop() end, function(v) C.settings.keepOnTop = v and nil or false; if C.ApplyKeepOnTop then C.ApplyKeepOnTop() end end,
     "Kina's window and farm widget stay above other addons' windows. Off: Kina steps back when you click another window.")
+  toggle("Kina logo in chat", function() return C.ChatLogoOn and C.ChatLogoOn() end, function(v) C.settings.chatLogo = v and nil or false end,
+    "A small Kina logo starts the chat messages of players who run Kina: say, yell, guild, party, raid, whispers and channels.")
   toggle("Controller in Kina's windows", function() return not st.padOff end, function(v) st.padOff = not v end,
     "With gamepad mode on: D-pad moves, A presses, B goes back, X shows info, Y is right-click, LB / RB change tabs.")
   toggle("Kina iron look (after /reload)", function() return st.look ~= "classic" end, function(v) st.look = (not v) and "classic" or nil
@@ -3644,7 +3667,7 @@ local function build()
   -- 2.1.7 (Taylor: "Make sure the toggles are on the hot farms page itself"): dungeon and
   -- elite mobs, off until turned on here
   local function hotToggle(key, label)
-    local b = button(f, label, 100, function(self)
+    local b = button(f, label, 92, function(self)
       C.settings[key] = not C.settings[key] or nil
       if C.Hot then pcall(C.Hot.RefreshPlates) end
       ui.tab = "Hot Farms"; C.Refresh() end)
@@ -3652,7 +3675,14 @@ local function build()
     b:Hide()
     return b
   end
-  ui.hotToggles = { hotToggle("hotDungeons", "Dungeons"), hotToggle("hotElites", "Elites") }
+  -- 2.1.13: Skinning (default: on with the profession); changes the values, so the list
+  -- is built again right away (only on the click)
+  local skB = button(f, "Skinning", 92, function()
+    C.settings.hotSkins = not (C.Hot and C.Hot.SkinsOn())
+    if C.Hot then C.Hot.Invalidate(); pcall(C.Hot.List); pcall(C.Hot.RefreshPlates) end
+    ui.tab = "Hot Farms"; C.Refresh() end)
+  skB.label = "Skinning"; skB.isOn = function() return C.Hot and C.Hot.SkinsOn() end; skB:Hide()
+  ui.hotToggles = { hotToggle("hotDungeons", "Dungeons"), hotToggle("hotElites", "Elites"), skB }
   ui.ledgerDaysButton = days
   ui.scanBar = buildScanBar(f)
   -- Public Kina: no scan button, scan bar or farm-advice buttons (those tabs are hidden);
@@ -3918,6 +3948,10 @@ local function build()
     local hl = row:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.7, 0.23, 0.09)
     -- 1.5.5: every other row a touch lighter, so long tables read across
     row.zebra = row:CreateTexture(nil, "BACKGROUND"); row.zebra:SetAllPoints(); row.zebra:SetColorTexture(1, 0.8, 0.51, 0.035); row.zebra:Hide()
+    if C.Hot and C.Hot.FireBadge then
+      local okI, ic = pcall(C.Hot.FireBadge, row, 15, 1.9)
+      if okI then row.hotIcon = ic; ic:SetFrameLevel(row:GetFrameLevel() + 5) end
+    end
     row.cells = {}
     for i = 1, 10 do
       local t = C.Text(row, "OVERLAY", "GameFontHighlightSmall")
@@ -4112,6 +4146,13 @@ function C.Draw()
     if d and shown > 0 and used + h > avail then d, full = nil, true end
     row.data = d
     if d then row:SetHeight(h); row:Show(); used = used + h; shown = shown + 1 else row:Hide() end
+    if row.hotIcon then
+      if d and d.hotIcon then
+        -- centred on the first line, where the word HOT used to be
+        row.hotIcon:ClearAllPoints(); row.hotIcon:SetPoint("CENTER", row.cells[1], "TOPLEFT", 14, -7)
+        row.hotIcon.SetLit(d.hotIcon.lit and true or false); row.hotIcon:Show()
+      else row.hotIcon:Hide() end
+    end
   end
   ui.visible = math.max(1, shown)
   if ui.scroll and ui.scroll.KinaSet then ui.scroll:KinaSet((ui.count or 0) - ui.visible, ui.offset or 0) end
@@ -4242,10 +4283,11 @@ function C.Refresh()
     for _, b in ipairs(ui.hotToggles or {}) do
       b:ClearAllPoints(); b:SetHeight(24)
       b:SetPoint("RIGHT", prev, "LEFT", -8, 0)
-      b:SetText(b.label .. ": " .. (C.settings[b.key] and "|cff7CFC00on|r" or "|cff9d9d9doff|r"))
+      local on = b.isOn and b.isOn() or (b.key and C.settings[b.key])
+      b:SetText(b.label .. ": " .. (on and "|cff7CFC00on|r" or "|cff9d9d9doff|r"))
       prev = b
     end
-    if ui.head then ui.head:SetWidth(math.max(200, ui.w - 580)) end
+    if ui.head then ui.head:SetWidth(math.max(160, ui.w - 660)) end
   end
   if C.PUBLIC and ui.ledgerDaysButton then
     if tab == "Ledger" and not ui.bookOf then ui.ledgerDaysButton:Show() else ui.ledgerDaysButton:Hide() end
@@ -4367,6 +4409,23 @@ function C.Refresh()
       else ui.searchBox:Hide(); ui.searchLabel:Hide() end
     end
   end
+  -- 2.1.10: the burning Kina logo above the plate and on the Hot Farms tab, while it's open
+  if C.Hot and C.Hot.FireBadge and ui.frame and not ui.hotBadges then
+    ui.hotBadges = {}
+    local okB, top = pcall(C.Hot.FireBadge, ui.frame, 30)
+    if okB and top then
+      top:SetPoint("BOTTOM", ui.nameplate or ui.frame, "TOP", 0, ui.nameplate and -14 or -6)
+      top:SetFrameLevel(ui.frame:GetFrameLevel() + 60); ui.hotBadges[1] = top
+    end
+    local hb = ui.tabButtons and ui.tabButtons["Hot Farms"]
+    local okT, tb = false, nil
+    if hb then okT, tb = pcall(C.Hot.FireBadge, hb, 16) end
+    if okT and tb then
+      tb:SetPoint("CENTER", hb, "TOPRIGHT", -3, -3)
+      tb:SetFrameLevel(hb:GetFrameLevel() + 10); ui.hotBadges[2] = tb
+    end
+  end
+  for _, bd in ipairs(ui.hotBadges or {}) do bd:SetShown(tab == "Hot Farms") end
   for name, b in pairs(ui.tabButtons) do
     if name == tab then b:LockHighlight() else b:UnlockHighlight() end
     if ui.tabLook and ui.tabArt and ui.tabArt[b] then ui.tabLook(b, name == tab)

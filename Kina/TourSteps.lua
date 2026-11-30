@@ -45,19 +45,27 @@ local STEPS = {
       .. "Drag it by the iron bar to put it anywhere. Hide or show it in Settings, or with " .. G .. "/kina widget|r.",
     target = widget("frame"), side = "RIGHT" },
 
+  -- 2.1.10 (Taylor: "I want the widget minimizes in there too")
+  { id = "compact", title = "Make it smaller",
+    body = "The " .. G .. "minimize button|r beside the X shrinks the widget to just the rate, the timer and the two boxes. "
+      .. "Press it again to bring everything back.\n\n"
+      .. "While it's small, " .. G .. "right-click|r the widget for Start, Pause, Log and Kina.",
+    target = widget("miniBtn") },
+
   { id = "start", title = "Start and stop a farm",
     body = "Press " .. G .. "Start|r when you begin farming. If other Kina users are in your group, they get an invite, "
       .. "and everyone who joins shares " .. G .. "one farm log|r: every widget shows the same numbers.\n\n"
-      .. "Press " .. G .. "Stop|r when you're done. It stops the farm for everyone.",
+      .. "Press " .. G .. "Stop|r when you're done. It stops the farm for everyone. If whoever started it has logged off, "
+      .. "Stop takes you out of the farm on your own.",
     rules = "- A farm counts for Renown after " .. G .. "15 minutes|r (paused time doesn't count).\n"
       .. "- If anyone in the farm is " .. R .. "under level 10|r, the farm gives no progression. The split still works.\n"
       .. "- A solo farm runs until you press Stop. A group farm stops itself " .. G .. "an hour after its last kill|r.",
     target = widget("go") },
 
   { id = "tiles", title = "The numbers",
-    body = G .. "NET|r  everything the group made.\n"
-      .. G .. "COIN|r  gold looted (the game already splits coin).\n"
-      .. G .. "LOOT|r  items, each at its best price: auction house, vendor or disenchant.\n"
+    -- 2.1.10: the two boxes of the 2.0 widget
+    body = G .. "NET LOOTED|r  everything the group made: loot, coin and quests, minus what you used. Items count at "
+      .. "their best price: auction house, vendor or disenchant.\n"
       .. G .. "XP / HOUR|r  your character's experience per hour, with the kills underneath (kills at max level).\n\n"
       .. "Everyone in the farm sees the same numbers, from the same log.",
     target = widget("tNet", "tKills") },
@@ -99,6 +107,18 @@ local STEPS = {
     end,
     close = function() if _G.KinaCommend then _G.KinaCommend:Hide() end end },
 
+  -- 2.1.10: Hot Farms, Kina's first page
+  { id = "hot", title = "Hot Farms",
+    body = "Where to farm right now. Every mob near your level, with its " .. G .. "gold per kill|r and " .. G .. "why|r: the drop "
+      .. "that makes it worth it and how often it drops.\n\n"
+      .. "|cffff7a1aHOT|r mobs stand out in their zone or drop something on a price streak; " .. GR .. "best|r is the top of each level. "
+      .. "Hot mobs carry the burning Kina logo on their nameplate.\n\n"
+      .. "Turn on " .. G .. "Dungeons|r or " .. G .. "Elites|r at the top to add those mobs. " .. G .. "All levels|r shows every level, and "
+      .. G .. "Gathering|r lists the nodes you can gather.",
+    rules = "- The list updates right after an AH scan, so scan now and then to keep it fresh.\n"
+      .. "- A HOT mob's logo lights up after 30 of your own kills.",
+    open = mainTab("Hot Farms"), target = mainFrame, close = hideMain },
+
   { id = "session", title = "The Session page",
     body = "Your farm in detail: every kill and item in the shared log, who looted it, and what it's worth.\n\n"
       .. "Right-click a partner's item to " .. G .. "leave it out|r of the farm, or " .. G .. "dispute|r its price.",
@@ -131,8 +151,8 @@ local STEPS = {
   { id = "settings", title = "Settings",
     body = "Switches for everything: data sharing with your group, farm options (the AH scan question, farm stats posted to party chat), "
       .. "sounds, the widget, and item tooltips.",
-    rules = "- Keep Kina up to date. When someone in your group runs a newer Kina, yours stops earning XP and Renown "
-      .. "until you update and /reload. It never happens in the middle of a farm.",
+    rules = "- Keep Kina up to date. When someone in your group runs a newer Kina, your Renown and Kina XP are saved "
+      .. "instead of added, and added the moment you update. Nothing is lost.",
     open = mainTab("Settings"), target = mainFrame, close = hideMain },
 
   { id = "tooltip", title = "Item tooltips",

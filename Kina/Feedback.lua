@@ -80,7 +80,7 @@ function FB.Flush()
     for seq, m in ipairs(t.msgs) do
       if m.mine and not m.got and (not m.lastTry or C.Now() - m.lastTry > 120) then
         if dev then
-          if t.with and Nt.Heard(t.with) then deliver("R", t, seq, m, t.with) end
+          if t.with and (Nt.Heard(t.with) or (C.InGroupName and C.InGroupName(t.with))) then deliver("R", t, seq, m, t.with) end
         else
           local on, name = Nt.DevOnline()
           if on and name then deliver("F", t, seq, m, name) end
@@ -101,8 +101,23 @@ function FB.Write(text, t)
   end
   table.insert(t.msgs, { mine = true, t = C.Now(), text = text })
   FB.Flush()
+  -- 2.1.10 (Taylor: "when the send button is pressed, the network needs to immediately
+  -- send out the message to me if it can find me on the network"): not heard from the
+  -- developer lately: ask the network now (Q). The developer's Kina answers at once with
+  -- "online" (O), and the message goes the moment that arrives (OnDevOnline -> Flush).
+  local Nt = N()
+  if Nt and not Nt.IAmDeveloper() and not Nt.DevOnline() and Nt.Broadcast then
+    Nt.Broadcast("Q|1")
+    if Nt.ToGroup then Nt.ToGroup("Q|1") end -- 2.1.13: and your group, in case the channel can't reach
+  end
   return t
 end
+-- 2.1.10: a message arriving plays the whisper sound
+local function ding()
+  if C.Volume and C.Volume() == 0 then return end
+  if PlaySound and SOUNDKIT then pcall(PlaySound, SOUNDKIT.TELL_MESSAGE or 3081, "Master") end
+end
+FB.Ding = ding
 
 ------------------------------------------------------------------ muting
 -- 1.0.7 (Taylor): the developer can mute someone misusing feedback for 7 or 30 days, or
@@ -186,6 +201,7 @@ local function receive(from, f, kind)
     table.insert(t.msgs, { mine = false, t = C.Now(), text = text, from = from })
     t.unread = (t.unread or 0) + 1
     t.done = nil
+    ding()
     if C.Toast and C.Toast.Notice then
       if kind == "R" then C.Toast.Notice("The developer answered your feedback", "Help > Feedback")
       else C.Toast.Notice("New feedback from " .. from, "Help > Feedback") end

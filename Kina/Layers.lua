@@ -33,7 +33,11 @@ local function isKina(f)
   local depth = 0
   while f and depth < 30 do
     if mine[f] then return true end
-    f = f.GetParent and f:GetParent() or nil
+    -- 2.1.13 (Taylor's Lua error clicking the trade window's money box): Blizzard's protected
+    -- frames refuse addons; they're never Kina's
+    if f.IsForbidden and f:IsForbidden() then return false end
+    local ok, p = pcall(function() return f.GetParent and f:GetParent() or nil end)
+    f = ok and p or nil
     depth = depth + 1
   end
   return false

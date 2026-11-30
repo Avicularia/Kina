@@ -300,6 +300,12 @@ local function partyStrip()
   local cw = (w:GetWidth() or 324) / 4
   local hidden = C.settings.stripHidden
   local sc = math.max(0.6, math.min(1.2, C.settings.stripScale or 1))
+  -- 2.1.10 (Taylor: "the widget when full party is in has problems with overlap"): a full
+  -- party never gets bigger than fits: each portrait (ring and laurel about 86 wide) gets
+  -- its own room, and the size shrinks to fit instead of overlapping
+  local Wd = (w:GetWidth() or 324) - 8
+  local VIS = 86
+  if #mates > 0 then sc = math.min(sc, (Wd / #mates) / VIS) end
   strip.head:SetText("Party (" .. #mates .. ")")
   strip.tog:SetText(hidden and "Show" or "Hide")
   strip.smaller:SetShown(not hidden); strip.bigger:SetShown(not hidden)
@@ -310,7 +316,7 @@ local function partyStrip()
     elseif m then
       -- (offsets in the cell's own scale)
       c:SetScale(sc)
-      local slot = cw * sc
+      local slot = math.min(Wd / #mates, math.max(cw * sc, VIS * sc))
       local x0 = ((w:GetWidth() or 324) - slot * #mates) / 2
       c:ClearAllPoints(); c:SetPoint("TOP", strip, "TOPLEFT", (x0 + slot * (i - 0.5)) / sc, -26 / sc)
       c.who = m.name

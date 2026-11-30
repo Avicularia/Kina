@@ -161,6 +161,7 @@ local function addLines(tip, id)
   end
 
   -- Auction
+  local exactAH -- 2.1.13: the exact listing price, for the Best line
   local mi, who, scanT = C.MarketItem(id)
   if r.bind == 1 or r.bind == 4 then
     tip:AddDoubleLine("Auction", "soulbound: can't auction", LABEL[1], LABEL[2], LABEL[3], WARN[1], WARN[2], WARN[3])
@@ -172,10 +173,14 @@ local function addLines(tip, id)
     local Tr = C.Transport
     local hname = Tr and Tr.HouseName(house) or "auction house"
     if net then
-      tip:AddDoubleLine("Auction price (" .. hname .. ")", C.Money(net), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
+      -- 2.1.13 (Taylor: "auctionator prices were the correct ones, kina should always show
+      -- the exact price"): the line shows the exact cheapest listing, what the auction house
+      -- itself shows; what a sale keeps after the cut sits under it
+      tip:AddDoubleLine("Auction price (" .. hname .. ")", C.Money(price or net), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
       local listed = (house == "bb") and Tr.NeutralItem(id) or mi
-      tip:AddLine(string.format("   %s listed (%d), - %s cut - %s deposit risk", C.Money(price), (listed and (listed.q or listed.n)) or 0,
-        C.Money(cut or 0), C.Money(risk or 0)), DIM[1], DIM[2], DIM[3])
+      tip:AddLine(string.format("   %d listed  ·  you keep about %s after the AH's cut and deposit", (listed and (listed.q or listed.n)) or 0,
+        C.Money(net)), DIM[1], DIM[2], DIM[3])
+      exactAH = price or net
       -- the other house, when both count
       if Tr and Tr.NeutralFresh() then
         local other = (house == "bb") and Tr.HomeNet(id) or Tr.BBNet(id)
@@ -198,15 +203,52 @@ local function addLines(tip, id)
   local d = C.DECall and C.DECall(id)
   if d then
     local name = (d.call == "disenchant" and "Disenchant") or (d.call == "auction" and "Auction house") or "Vendor"
-    tip:AddDoubleLine("Best: " .. name, C.Money(d.best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
+    tip:AddDoubleLine("Best: " .. name, C.Money((d.call == "auction" and exactAH) or d.best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
   else
     local route, best, det = C.BestRoute(id, 1)
     if route and route ~= "KEEP" then
       local why = ""
       local nm = (route == "AUCTION" and "Auction house") or (route == "DISENCHANT" and "Disenchant") or "Vendor"
       if route == "VENDOR" and v and v > 0 then best = v end
+      -- 2.1.13 (Taylor, batch): your whole stack against how fast it sells. More than a
+      -- day's sales (or a market thousands deep with no sales data) and a vendor price
+      -- close to the AH's: the vendor is the better call for the lot
+      local note
+      if route == "AUCTION" and v and v > 0 then
+        local have = (GetItemCount and GetItemCount(id, true)) or 0
+        local vel = C.market and C.market.vel and C.market.vel[id]
+        local perHour = vel and (vel.n or 0) >= 3 and vel.v or nil
+        local q = mi and (mi.q or mi.n) or 0
+        local glut = have > 1 and ((perHour and have > perHour * 24) or (not perHour and q >= 1000 and have >= 100))
+        if glut and v >= (best or 0) * 0.75 then
+          route, nm, best = "VENDOR", "Vendor", v
+          note = perHour and string.format("   for all %d: the AH sells about %d a day, so a vendor gets them gone", have, math.floor(perHour * 24 + 0.5))
+            or string.format("   for all %d: %d are already listed, so a vendor gets them gone", have, q)
+        end
+      end
+      if route == "AUCTION" and exactAH then best = exactAH end
+      -- 2.1.13: a box is worth what's inside it once opened
+      if C.BoxAverage then
+        local avg = C.BoxAverage(id)
+        if avg and avg > (best or 0) then nm, best, note = "Open it", math.floor(avg + 0.5), nil end
+      end
       tip:AddDoubleLine("Best: " .. nm .. why, C.Money(best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
+      if note then tip:AddLine(note, DIM[1], DIM[2], DIM[3]) end
     end
+  end
+
+  -- 2.1.13 (Taylor): a junkbox or lockbox: what's inside on average, and a fair tip for the
+  -- rogue who opens it (10% of that)
+  local bx, bkind = C.BoxInfo and C.BoxInfo(id)
+  if bx then
+    local tipV, avg, n, pct = C.BoxTip(id)
+    if tipV then
+      tip:AddDoubleLine(string.format("Inside, on average (%d opened)", n), C.Money(math.floor(avg + 0.5)), LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+      tip:AddDoubleLine(string.format("Fair tip to open it (%d%%)", math.floor(pct * 100 + 0.5)), C.Money(tipV), LABEL[1], LABEL[2], LABEL[3], GOLD[1], GOLD[2], GOLD[3])
+    else
+      tip:AddLine("   Open a few and Kina learns what's inside, and a fair tip for opening it.", DIM[1], DIM[2], DIM[3])
+    end
+    tip:AddLine(string.format("   Lockpicking %d to open%s", bx.skill or 1, bkind == "junk" and " (soulbound: open or vendor)" or ""), DIM[1], DIM[2], DIM[3])
   end
 
   if mi and scanT then
