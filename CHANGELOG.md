@@ -1,3 +1,41 @@
+# Kina 2.1.13
+
+**Hot Farms**
+- The burning Kina logo now replaces the HOT, kill and best text on every row, next to the mob's name. It's grey and still until you have 30 kills of that mob, then it lights up and animates.
+- While the Hot Farms tab is open, the logo burns above the KINA plate and next to the Hot Farms tab.
+- New **Skinning** toggle next to Dungeons and Elites. With it on, a mob's value includes its skins: your own skinning records once you have 5, otherwise an estimate for beasts. It's on by default if you have Skinning.
+- Price streaks now say "today" instead of "this week" and update with every AH scan.
+- Easier to read: item drops are light blue, the "why" text is shorter so it fits on its row, and long lines on a mob's page wrap instead of ending in "...".
+- A mob's page explains its market in plain words ("sells fast: under 4 hours' sales listed") and how many kills until its logo lights up. Fixed: it said "lit" at 0 kills.
+
+**Prices**
+- Tooltips show the exact auction price, the same as Auctionator. A grey line underneath shows what you keep after the AH cut.
+- Best looks at the whole stack. When the market already has more than a day's sales listed and the vendor pays nearly as much, Best says Vendor and explains why.
+- **Lockboxes:** the tooltip shows the average value inside, the Lockpicking skill needed, and a fair tip for the rogue (10% of the average). Best says "Open it" when the contents are worth more than the box.
+- Kina Prices has a new **Cross-faction** column next to your faction's price, with the cheaper house in green. Click an item to compare both houses, including what you keep after each house's cut.
+- Fixed: Booty Bay and Gadgetzan scans were filed as your faction's prices. Kina now recognizes the cross-faction auction houses, and it says in chat which house you're scanning when you open the AH.
+
+**Partners**
+- Picking a new partner while you have one now shows a big flashing red warning first: "This will end your partnership with [name]."
+- Fixed: a bond could reset after an accidental partner switch.
+
+**Feedback**
+- Feedback sent from Kina reaches the developer right away when they're online. If the Kina network can't connect you, it still goes through while you're grouped with the developer.
+- When a message arrives for the developer, a red bubble with the unread count shows on the developer portrait, and a sound plays.
+
+**Out-of-date Kina**
+- An out-of-date Kina still records your XP and Renown, and credits all of it once you update.
+- The out-of-date notice shows your version and the newest version.
+
+**Other**
+- New: a small Kina logo starts the chat messages of players who run Kina, in say, guild, party, raid, whispers and channels. Settings > "Kina logo in chat" turns it off.
+- `/k` opens Kina.
+- The widget no longer overlaps when your whole party is in the farm.
+- The help topic list scrolls instead of running off the window.
+- The tour is updated, including how to minimize the widget and the Hot Farms changes.
+- Fixed: a flood of Lua errors from nameplates on some setups.
+- Fixed: a Lua error when clicking the trade window's money boxes.
+
 # Kina 2.1.9
 
 **Hot Farms**
