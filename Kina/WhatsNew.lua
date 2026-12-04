@@ -52,6 +52,12 @@ W.MAJOR = {
     { "A smaller widget", "The - button by the widget's X shrinks it to the rate, timer and four boxes (right-click it for Start, Pause, Log, Kina). The party portraits can be hidden or resized." },
     { "A stronger network", "When the Kina channel is too busy to let you in, Kina moves to a backup channel, and relays pass news between the channels, so every Kina still hears every other. /kina net shows which channel you're on." },
   } },
+  { ver = "2.2.0", pages = {
+    { "The Farms tab", "Where you make the most gold an hour right now: every priced mob from your level down to 6 below, ranked by mobs, greens and the ore and herbs around their camp, at your own measured pace. Below it, Kina Discoveries: vendor flips, crafts and more, with their steps." },
+    { "Kina Route", "Right-click a farm, or press Start route on its page: an arrow points the way and a dotted line on the minimap leads there (to the entrance for a dungeon). It ends when you arrive, go in, right-click it or start another." },
+    { "Hot mob cards", "Every mob that's been hot has a card under You > Cards. Kills while it's hot level it up: Common at 30, then Uncommon, Rare, Epic and Legendary at 1000. Others see your cards on your profile." },
+    { "Accounts and guilds", "The Leaderboard now shows accounts and their guilds, and a profile lists the characters on that account." },
+  } },
 }
 
 local function verNum(v) local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.?(%d*)"); return a and (tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)) or 0 end

@@ -109,6 +109,10 @@ function H.MovedOn()
   end
 end
 function H.Begin(s)
+  -- 2.1.14 (Taylor: "why are we still getting this popup after a farm?"): nobody owes
+  -- anything since debts went away (2.0), so there's nothing to hold for a fresh scan.
+  -- The farm keeps the prices it has. (Kept for older Kinas' messages; never shown.)
+  if true then return end
   if C.settings and C.settings.askScan == false then return end
   if s.noSplit or not (s.split and s.split.transfers and #s.split.transfers > 0) then return end
   -- 1.0.2b (Taylor): an AH scan from the last 15 minutes (yours or one a groupmate shared)

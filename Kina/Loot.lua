@@ -85,6 +85,7 @@ local function countKill(guid, fromParty)
     -- 1.0.5: your kills feed "your last 20 kills" and today's hot-mob tally (farm or not)
     if C.HotNudge then pcall(C.HotNudge.NoteKill, id) end
     if C.Hot and C.Hot.CountKill then pcall(C.Hot.CountKill, id) end
+    if C.FarmWorth then pcall(C.FarmWorth.NoteKill, id) end -- 2.1.14: your pace on this mob
   end
   if tagged[key] then return end
   tagged[key] = true

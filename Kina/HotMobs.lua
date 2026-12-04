@@ -389,10 +389,9 @@ function H.List()
       now[r.npc] = true
       local s = hs[r.npc] or {}
       s.nm, s.lvl, s.area, s.tier, s.elite, s.type = r.name, r.lvl, r.area, r.tier, r.elite, r.type
-      if not s.first then
-        local own = C.db.loot and C.db.loot[r.npc]
-        s.first, s.hk = C.Now(), type(own) == "table" and math.max(own.kills or 0, own.looted or 0) or 0
-      end
+      -- 2.1.14 (Taylor, Dec 3: "Card kills are only while they are hot"): a new card starts
+      -- at 0, not with the kills made before the mob was hot
+      if not s.first then s.first, s.hk = C.Now(), 0 end
       s.removed, s.frozenG = nil, nil
       hs[r.npc] = s
     end
@@ -406,13 +405,15 @@ function H.List()
   cache, cacheAt = rows, C.Now()
   H.byNpc = {}
   for _, r in ipairs(rows) do H.byNpc[r.npc] = r end
+  H.bestMarked = nil -- (2.1.14: the best-per-level marks are redone for the new list)
   return rows
 end
 
 -- 1.0.6: card tiers by your kills (the card cosmetics read this when they arrive)
-H.CARDS = { { key = "diamond", name = "Diamond", at = 5000 }, { key = "platinum", name = "Platinum", at = 1500 },
-  { key = "gold", name = "Gold", at = 500 }, { key = "silver", name = "Silver", at = 100 },
-  { key = "copper", name = "Copper", at = 15 }, { key = "base", name = "Base", at = 1 } }
+-- 2.1.14: the card rarities (Cards.lua): Common 30, Uncommon 100, Rare 250, Epic 500, Legendary 1,000
+H.CARDS = { { key = "legendary", name = "|cffff8000Legendary|r", at = 1000 }, { key = "epic", name = "|cffa335eeEpic|r", at = 500 },
+  { key = "rare", name = "|cff0070ddRare|r", at = 250 }, { key = "uncommon", name = "|cff1eff00Uncommon|r", at = 100 },
+  { key = "common", name = "Common", at = 30 } }
 function H.CardTier(kills)
   for _, c in ipairs(H.CARDS) do if (kills or 0) >= c.at then return c.key, c.name end end
   return nil
@@ -430,7 +431,10 @@ end
 function H.CountKill(npc)
   local HL = C.Data and C.Data.hotList
   local s = C.db.hotSeen and C.db.hotSeen[npc]
-  if s and not s.removed and HL and HL.mobs and HL.mobs[npc] then s.hk = (s.hk or 0) + 1 end
+  -- 2.1.14: "hot" is the live list now (hotSeen marks what's on it), not the shipped list,
+  -- which missed every mob that turned hot from today's prices
+  local _ = HL
+  if s and not s.removed then s.hk = (s.hk or 0) + 1 end
 end
 -- gold from it while hot: your total from it, in proportion to the kills made while hot
 function H.HotGold(npc, s)
@@ -507,6 +511,14 @@ end
 function H.Tier(npc)
   local r = H.Info(npc)
   if r and H.Shown and not H.Shown(r) then return nil end -- 2.1.7: the dungeon / elite toggles
+  if r and not r.tier then
+    -- 2.1.14 (Taylor: "Searing lava spider ... is on the hot farms list but the icon is not
+    -- popping up on the nameplate"): the best mobs of each level are on Hot Farms too, but
+    -- only marked when the list was drawn. Mark them for the whole list once, and give
+    -- them the logo (grey under 30 of your kills, like on the list).
+    if not H.bestMarked then H.bestMarked = true; pcall(H.Farms, nil) end
+    if r.best then return "best", (r.mine or 0) < H.KINA_KILLS end
+  end
   return r and r.tier, r and r.grey
 end
 
@@ -700,9 +712,12 @@ local function acquire()
   f.logo:SetTexture(LOGO); f.logo:SetAllPoints()
   -- the logo sits at the base of the flames (as in the approved mock)
   f.fire:SetPoint("CENTER", f.logo, "CENTER", 0, 58 * (0.725 - 0.5))
-  -- 1.0.6: your gold per kill under the logo once you've lit it (30 of your kills)
+  -- 2.1.14 (Taylor, Dec 4: "next to the icon above their nameplate I want the gold per kill
+  -- average placed next to it in green font"): beside the logo, green, on every listed mob
   f.val = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.val:SetPoint("TOP", f.logo, "BOTTOM", 0, -1)
+  f.val:SetPoint("RIGHT", f.logo, "LEFT", -2, 0)
+  f.val:SetTextColor(0.25, 1, 0.25)
+  if f.val.SetShadowOffset then f.val:SetShadowOffset(1, -1) end
   return f
 end
 local function release(unit)
@@ -799,7 +814,7 @@ local function show(unit)
   f.fire:SetAlpha(grey and 0.45 or 1)
   f.fire:SetShown(tier == "hot")
   local r = H.byNpc and H.byNpc[npc]
-  if not grey and r and not r.hideValue and (r.value or 0) > 0 then f.val:SetText(C.Money(math.floor(r.value + 0.5))); f.val:Show()
+  if r and not r.hideValue and (r.value or 0) > 0 then f.val:SetText("|cff40ff40" .. C.Money(math.floor(r.value + 0.5)) .. "|r"); f.val:Show()
   else f.val:SetText(""); f.val:Hide() end
   f:Show()
   active[unit] = f

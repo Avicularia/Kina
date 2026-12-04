@@ -66,10 +66,66 @@ end
 local function deliver(kind, t, seq, m, to)
   local ps = pieces(m.text)
   for i, p in ipairs(ps) do
-    if not N().Tell(to, string.format("%s|%s|%d|%d|%d|%s", kind, t.id, seq, i, #ps, p)) then return false end
+    if not N().TellAny(to, string.format("%s|%s|%d|%d|%d|%s", kind, t.id, seq, i, #ps, p)) then return false end
   end
   m.tries = (m.tries or 0) + 1; m.lastTry = C.Now()
   return true
+end
+-- 2.1.14 (Taylor: "The people I need this to work for will never meet me or be in a
+-- group"): a player's message is also posted to the network (Net.lua N.Post): every Kina
+-- keeps a copy and hands it to the developer when it next hears them, so it arrives even
+-- if the writer and the developer are never online together. The developer's answer goes
+-- out on the network channel, addressed to the player, every 15 minutes until their Kina
+-- says it got it.
+local function post(t, seq, m)
+  local Nt = N()
+  if not (Nt and Nt.Post) or m.posted then return end
+  local ids = {}
+  local ps = pieces(m.text)
+  for i, p in ipairs(ps) do
+    local id = Nt.Post("@dev", string.format("F|%s|%d|%d|%d|%s", t.id, seq, i, #ps, p))
+    if not id then return end
+    ids[#ids + 1] = id
+  end
+  m.posted = ids
+  local d = db(); d.postOf = d.postOf or {}
+  for _, id in ipairs(ids) do d.postOf[id] = { tid = t.id, seq = seq } end
+end
+function FB.PostDelivered(id)
+  local d = db()
+  local x = d.postOf and d.postOf[id]
+  if not x then return end
+  d.postOf[id] = nil
+  local t = d.threads[x.tid] or (x.with and d.threads[tostring(x.with):lower() .. ":" .. x.tid])
+  local m = t and t.msgs[x.seq]
+  if m and m.mine then
+    -- every piece delivered?
+    for _, pid in ipairs(m.posted or {}) do if d.postOf[pid] then return end end
+    m.got = true
+    if C.Refresh then C.Refresh() end
+  end
+end
+local lastRT = {}
+local function answerOnChannel(t, seq, m)
+  local Nt = N()
+  if not (Nt and Nt.Broadcast and t.with) then return end
+  local k = t.id .. ":" .. seq
+  if lastRT[k] and C.Now() - lastRT[k] < 900 then return end
+  lastRT[k] = C.Now()
+  local ps = pieces(m.text)
+  for i, p in ipairs(ps) do
+    local msg = string.format("RT|%s|R|%s|%d|%d|%d|%s", Nt.Short(t.with), t.id, seq, i, #ps, p)
+    if #msg <= 255 then Nt.BroadcastBulk(msg) end
+  end
+  -- and carried by the network, for when they're offline now (once)
+  if not m.posted and Nt.Post then
+    m.posted = {}
+    for i, p in ipairs(ps) do
+      local id = Nt.Post(Nt.Short(t.with), string.format("R|%s|%d|%d|%d|%s", t.id, seq, i, #ps, p))
+      if id then m.posted[#m.posted + 1] = id; local d = db(); d.postOf = d.postOf or {}; d.postOf[id] = { tid = t.id, seq = seq, with = t.with } end
+    end
+  end
+  m.tries = (m.tries or 0) + 1; m.lastTry = m.lastTry or C.Now()
 end
 -- anything waiting that can go now
 function FB.Flush()
@@ -78,16 +134,64 @@ function FB.Flush()
   local dev = Nt.IAmDeveloper()
   for _, t in pairs(db().threads) do
     for seq, m in ipairs(t.msgs) do
-      if m.mine and not m.got and (not m.lastTry or C.Now() - m.lastTry > 120) then
-        if dev then
-          if t.with and (Nt.Heard(t.with) or (C.InGroupName and C.InGroupName(t.with))) then deliver("R", t, seq, m, t.with) end
-        else
-          local on, name = Nt.DevOnline()
-          if on and name then deliver("F", t, seq, m, name) end
+      if m.mine and not m.got then
+        if not dev then post(t, seq, m) end
+        if not m.lastTry or C.Now() - m.lastTry > 120 then
+          if dev then
+            if t.with and (Nt.Heard(t.with) or (C.InGroupName and C.InGroupName(t.with))) then deliver("R", t, seq, m, t.with)
+            else answerOnChannel(t, seq, m) end
+          else
+            local on, name = Nt.DevOnline()
+            if on and name then deliver("F", t, seq, m, name) end
+          end
         end
       end
     end
   end
+end
+-- 2.1.14 (Taylor: "Feedback never came though"): say where a message of yours is, not just
+-- "waiting": what it's waiting for, so a screenshot tells us what went wrong
+function FB.Status(m, t)
+  if not m.mine then return "" end
+  if m.got then return "|cff3fd03fdelivered|r" end
+  local Nt = N()
+  if Nt and not Nt.Enabled() then return "|cffff8040not sent: the Kina network is off (Settings)|r" end
+  local dev = Nt and Nt.IAmDeveloper()
+  local tries = m.tries or 0
+  if dev then
+    if not (t and t.with and (Nt.Heard(t.with) or (C.InGroupName and C.InGroupName(t.with)))) then
+      return "|cff9d9d9dwaiting for " .. tostring(t and t.with or "them") .. " to come online|r"
+    end
+  elseif not (Nt and Nt.DevOnline()) then
+    return "|cff9d9d9dwaiting for the developer to come online|r" .. (tries > 0 and string.format(" |cff9d9d9d(tried %d)|r", tries) or "")
+  end
+  if tries == 0 then return "|cffffc54asending...|r" end
+  return string.format("|cffffc54asent %d time%s, waiting for their Kina to confirm|r", tries, tries == 1 and "" or "s")
+end
+-- /kina feedback check: where feedback stands, for a screenshot
+function FB.Check()
+  local Nt = N()
+  local P = function(s) C.Print(s, true) end
+  P("|cffffc54aKina feedback check|r (Kina " .. tostring(C.version) .. ")")
+  P("  network: " .. (Nt.Enabled() and ("on, " .. (Nt.Joined and Nt.Joined() and "channel joined" or "|cffff8040channel not joined|r")) or "|cffff8040off (Settings)|r")
+    .. ", " .. tostring(Nt.Queued and Nt.Queued() or 0) .. " notes queued")
+  if Nt.IAmDeveloper() then P("  you're the developer")
+  else
+    local on, name = Nt.DevOnline()
+    P("  developer: " .. (on and ("|cff3fd03fonline|r (" .. tostring(name) .. ")") or "not seen online")
+      .. (Nt.DevInGroup() and ", in your group" or "") .. (Nt.devSeen and string.format(", last heard %d min ago", math.floor((C.Now() - Nt.devSeen) / 60)) or ""))
+  end
+  local waiting = 0
+  for _, t in pairs(db().threads) do
+    for _, m in ipairs(t.msgs) do
+      if m.mine and not m.got then
+        waiting = waiting + 1
+        P(string.format("  \"%s\": %s", tostring(m.text):sub(1, 40), FB.Status(m, t)))
+      end
+    end
+  end
+  if waiting == 0 then P("  nothing waiting to send") end
+  FB.Flush()
 end
 -- a new message: a player starts or continues a thread; the developer answers one
 function FB.Write(text, t)
@@ -186,10 +290,16 @@ local function receive(from, f, kind)
     if not Nt.IAmDeveloper() then return end
     if FB.MuteOf(from) then
       -- muted or banned: dropped; their Kina is told, and stops sending it
-      Nt.Tell(from, string.format("K|%s|%d|%s", tid, seq, kind)); tellMuted(from)
+      Nt.TellAny(from, string.format("K|%s|%d|%s", tid, seq, kind)); tellMuted(from)
       return
     end
-    t = thread(tid, from)
+    -- (2.1.14: a message can come straight from them or carried by the network, under
+    -- "Name" or "Name Surname": one thread either way)
+    local first = tostring(from):lower():match("^(%S+)")
+    for _, x in pairs(db().threads) do
+      if x.id == tid and x.with and tostring(x.with):lower():match("^(%S+)") == first then t = x; break end
+    end
+    t = t or thread(tid, from)
   else
     if not Nt.IsDeveloper(from) then return end -- only the developer answers
     t = db().threads[tid] or thread(tid, nil)
@@ -209,13 +319,21 @@ local function receive(from, f, kind)
     C.Print(kind == "R" and "|cffffc54athe developer answered your feedback.|r Help > Feedback to read it."
       or ("|cffffc54anew feedback from " .. from .. ".|r Help > Feedback."))
   end
-  Nt.Tell(from, string.format("K|%s|%d|%s", tid, seq, kind))
+  Nt.TellAny(from, string.format("K|%s|%d|%s", tid, seq, kind))
+  -- 2.1.14: and carried by the network, for when they're not reachable now
+  if Nt.Post and not Nt.Heard(from) then Nt.Post(kind == "F" and from or "@dev", string.format("K|%s|%d|%s", tid, seq, kind)) end
   if C.Refresh then C.Refresh() end
 end
 local function got(from, f)
   local tid, seq, whose = f[2], tonumber(f[3]), f[4]
   local d = db()
   local t = d.threads[tid] or d.threads[from:lower() .. ":" .. tostring(tid)]
+  if not t then -- (2.1.14: "Name" or "Name Surname")
+    local first = tostring(from):lower():match("^(%S+)")
+    for _, x in pairs(d.threads) do
+      if x.id == tid and x.with and tostring(x.with):lower():match("^(%S+)") == first then t = x; break end
+    end
+  end
   local m = t and seq and t.msgs[seq]
   if m and m.mine then m.got = true; if C.Refresh then C.Refresh() end end
 end
@@ -225,7 +343,7 @@ end
 function FB.OnDevOnline(name)
   -- tell the developer we're here, so replies can come; then send what's waiting
   local any = next(db().threads) ~= nil
-  if any then N().Tell(name, "H|1") end
+  if any then N().TellAny(name, "H|1") end
   FB.Flush()
 end
 function FB.MarkRead(t) if t then t.unread = 0; if C.Refresh then C.Refresh() end end end
@@ -258,6 +376,15 @@ C.After(0, function()
   if not Nt then return end
   Nt.On("F", function(from, f) receive(from, f, "F") end)
   Nt.On("R", function(from, f) receive(from, f, "R") end)
+  -- 2.1.14: the developer's answer, on the network channel, addressed to one player
+  Nt.On("RT", function(from, f, raw)
+    local to = f[2]
+    if not (to and Nt.IsDeveloper(from)) then return end
+    local me = Nt.Me():lower()
+    if not (to:lower() == me or to:lower():match("^(%S+)") == me) then return end
+    local inner = raw:match("^RT|[^|]*|(.*)$")
+    if inner then receive(from, Nt.Split(inner), "R") end
+  end)
   Nt.On("K", got)
   Nt.On("H", hello)
   Nt.On("M", function(from, f)
@@ -357,7 +484,7 @@ function FB.Draw()
   if sel then
     for _, m in ipairs(sel.msgs) do
       local who = m.mine and "|cffffc54aYou|r" or (dev and ("|cff78beff" .. (m.from or sel.with or "?") .. "|r") or "|cffff9933The developer|r")
-      local state = m.mine and (m.got and " |cff3fd03fdelivered|r" or " |cff9d9d9dwaiting to send|r") or ""
+      local state = m.mine and (" " .. FB.Status(m, sel)) or ""
       lines[#lines + 1] = string.format("%s  |cff9d9d9d%s|r%s\n%s", who, fmtTime(m.t), state, m.text)
     end
     page.send:SetText(dev and "Reply" or "Send")
@@ -586,7 +713,7 @@ function FB.DrawPop()
     if m.mine then
       b:SetPoint("TOPRIGHT", pop.child, "TOPRIGHT", -2, y)
       if b.SetBackdropColor then b:SetBackdropColor(0.27, 0.2, 0.09, 0.95); b:SetBackdropBorderColor(0.78, 0.59, 0.24, 1) end
-      b.meta:SetText(MUTED .. "you  ·  " .. fmtTime(m.t) .. "  ·  |r" .. (m.got and (GREEN .. "delivered|r") or (MUTED .. "waiting to send|r")))
+      b.meta:SetText(MUTED .. "you  ·  " .. fmtTime(m.t) .. "  ·  |r" .. FB.Status(m, nil))
       b.face:Hide()
     else
       b:SetPoint("TOPLEFT", pop.child, "TOPLEFT", 40, y)

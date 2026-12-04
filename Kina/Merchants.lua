@@ -69,7 +69,10 @@ function C.VendorFlips()
   local out = {}
   for id, o in pairs(C.db.offers or {}) do
     local mi = C.MarketItem(id)
-    if mi and mi.m and (mi.n or 0) >= 3 then
+    -- 2.1.14: not gear. A merchant's Giant Mace has no "of the Bear"; the AH's 110g ones do (same
+    -- item id), so gear looked like a 104g flip that isn't there
+    local gear = C.IsGear and C.IsGear(C.Item and C.Item(id))
+    if mi and mi.m and (mi.n or 0) >= 3 and not gear then
       local ah = math.min(mi.d or mi.m, mi.md or mi.m)
       local wk = C.WeekMedian(id); if wk then ah = math.min(ah, wk) end
       local net = ah * (1 - C.settings.ahCut) - o.each

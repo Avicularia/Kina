@@ -181,7 +181,7 @@ function P.Show(name)
   if name == "" then C.Print("profile: /kina profile Name (or target someone)."); return end
   if C.UI and C.Toggle and not (C.IsMyChar and C.IsMyChar(name)) then
     -- 0.9.4 (Taylor): someone else's profile opens in its own closable tab
-    C.UI.profileWho = name
+    C.UI.profileWho = name; C.UI.profileView = nil
     local ok = pcall(C.Toggle, "Profile")
     if ok then return true end
   end

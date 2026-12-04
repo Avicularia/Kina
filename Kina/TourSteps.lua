@@ -85,15 +85,6 @@ local STEPS = {
       return C.Widget and C.Widget.Part and C.Widget.Part("frame")
     end },
 
-  { id = "price", title = "Price the loot",
-    body = "When a group farm ends and nobody's AH scan is fresh, Kina asks every Kina user to " .. G .. "scan the auction house|r, "
-      .. "so the farm is valued at today's prices.",
-    rules = "- A scan from any Kina on the realm in the last 15 minutes counts, so usually nobody is asked.\n"
-      .. "- If anyone scans, everyone's numbers update to the new prices.\n"
-      .. "- You can turn the question off in Settings > Farming.",
-    target = function() return C.PriceHold and C.PriceHold.Preview and C.PriceHold.Preview(true) end,
-    close = function() if C.PriceHold and C.PriceHold.Preview then C.PriceHold.Preview(false) end end },
-
   { id = "commend", title = "Commendations",
     body = "At the end of a qualifying farm, this window asks how your partners did. "
       .. "Give a " .. G .. "thumbs up|r to the ones who made it great, and a " .. R .. "thumbs down|r if someone was a problem.\n\n"

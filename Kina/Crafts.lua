@@ -353,3 +353,44 @@ function C.SuggestRecipe(rows)
   if goal then goal.beats = best[goal.prof] or 0 end
   return ready, goal
 end
+
+------------------------------------------------------------------ crafting instead of selling
+-- 2.1.14 (Taylor, Dec 4: "the crafting arbitrage toggle for the tooltip which would work
+-- similar to the disenchant pillar but would read my recipes and tell me when a material
+-- is worth crafting and then selling (within a good profit margin since vendor or raw
+-- material sales are pretty instant vs. crafted stuff might not be)").
+-- For a material: the recipe you know that turns it into the most money, when that beats
+-- simply selling the materials by a clear margin AND the product actually sells.
+--   gain  = what the product keeps after the AH's cut - what its materials would sell for
+--   asks  = at least 3s a craft, and 30% over the materials (50% when Kina hasn't seen how
+--           fast the product sells), and the product sells at least 3 a day
+C.CRAFT_MIN_GAIN = 300
+C.CRAFT_MIN_EDGE = 0.30
+C.CRAFT_MIN_EDGE_UNKNOWN = 0.50
+C.CRAFT_MIN_PER_DAY = 3
+function C.CraftTipOn() return not (C.settings and C.settings.tipCraft == false) end
+local callCache = {}
+function C.CraftCall(mat)
+  if not mat then return nil end
+  local key = tostring(C.market and C.market.scanTime) .. ":" .. mat
+  local hit = callCache[key]
+  if hit ~= nil and (GetTime and GetTime() or 0) - (hit.t or 0) < 15 then return hit.v or nil end
+  local best
+  for _, row in ipairs(C.CraftRows({ prof = "ALL", mine = true })) do
+    if row.status == "learned" and row.reagents and row.reagents[mat] and not row.bound and row.value and row.vsMats then
+      local matsSell = row.value - row.vsMats
+      local vel = C.market and C.market.vel and C.market.vel[row.out]
+      local perDay = vel and (vel.n or 0) >= 3 and (vel.v or 0) * 24 or nil
+      local edge = matsSell > 0 and row.vsMats / matsSell or math.huge
+      local need = perDay and C.CRAFT_MIN_EDGE or C.CRAFT_MIN_EDGE_UNKNOWN
+      local sells = (perDay and perDay >= C.CRAFT_MIN_PER_DAY) or (not perDay and (row.listed or 0) > 0)
+      if row.vsMats >= C.CRAFT_MIN_GAIN and edge >= need and sells and not row.viaVendor then
+        if not best or row.vsMats > best.gain then
+          best = { row = row, gain = row.vsMats, edge = edge, perDay = perDay, uses = row.reagents[mat], matsSell = matsSell }
+        end
+      end
+    end
+  end
+  callCache[key] = { t = GetTime and GetTime() or 0, v = best or false }
+  return best
+end

@@ -37,10 +37,13 @@ local MAX_RENOWN = 5000000
 local MAX_GPH = 10000 * 10000   -- copper an hour (10,000 gold an hour)
 local MAX_GOLD = 100000000      -- gold farmed, in hundredths of a gold (1,000,000 gold)
 local MAX_BOOK = 1000
-local SEND_EVERY = 600          -- your own numbers, every 10 minutes
-local GOSSIP_EVERY = 600        -- what you know of others, every 10 minutes
+-- 2.1.14 (Taylor: "leaderboard packages might need to be sent more regularly"): twice as
+-- often, the freshest numbers first, your own right after a farm ends, and opening the
+-- Leaderboard asks the network for anything newer
+local SEND_EVERY = 300          -- your own numbers, every 5 minutes
+local GOSSIP_EVERY = 300        -- what you know of others, every 5 minutes
 local GOSSIP_PER = 6            -- entries per message
-local GOSSIP_MSGS = 3           -- messages per round
+local GOSSIP_MSGS = 4           -- messages per round
 
 local function first(n)
   n = tostring(n or ""):match("^([^%-%s]+)") or ""
@@ -146,7 +149,12 @@ function B.Gossip()
   for k, x in pairs(B.Book()) do
     if type(x) == "table" and x.t and C.Now() - x.t < 60 * 86400 then list[#list + 1] = { k = k, x = x } end
   end
-  table.sort(list, function(a, b) return (gossipAt[a.k] or 0) < (gossipAt[b.k] or 0) end)
+  -- not passed on in the last half hour first; among those, the freshest numbers first
+  table.sort(list, function(a, b)
+    local ra, rb = C.Now() - (gossipAt[a.k] or 0) > 1800, C.Now() - (gossipAt[b.k] or 0) > 1800
+    if ra ~= rb then return ra end
+    return (a.x.t or 0) > (b.x.t or 0)
+  end)
   local i = 1
   for _ = 1, GOSSIP_MSGS do
     local parts = {}
@@ -163,6 +171,23 @@ function B.Gossip()
   end
 end
 
+-- LR|since: "anything newer than this?": each Kina answers with its own numbers if they're
+-- newer, after a random few seconds, at most once every 2 minutes
+local lastAnswer, lastAsk = 0, 0
+function B.Ask()
+  local N = C.Net
+  if not (N and N.Broadcast and N.Enabled and N.Enabled()) then return false end
+  if C.Now() - lastAsk < 120 then return false end
+  lastAsk = C.Now()
+  N.Broadcast("LR|" .. SEASON_TAG() .. "|" .. b36(math.max(0, C.Now() - 3600)))
+  return true
+end
+local function onLR(from, f)
+  if f[2] ~= SEASON_TAG() or C.Now() - lastAnswer < 120 then return end
+  lastAnswer = C.Now()
+  if C.After then C.After(math.random(1, 8), function() pcall(B.SendMine) end) else pcall(B.SendMine) end
+end
+B._onLR = onLR
 local function onLB(from, f)
   if f[2] ~= SEASON_TAG() then return end
   local e = entryIn(f[3] or "")
@@ -185,9 +210,36 @@ end
 -- everyone, ranked: { n, r, g, f, t, via, rank, me } (with you in it); opted-out hidden
 function B.Ranked(by)
   local out = {}
-  for _, x in pairs(B.Book()) do if type(x) == "table" and not x.o then out[#out + 1] = x end end
+  -- (copies: what's added below for the page stays out of your saved data)
+  for _, x in pairs(B.Book()) do
+    if type(x) == "table" and not x.o then
+      local c = {}; for k2, v in pairs(x) do c[k2] = v end
+      out[#out + 1] = c
+    end
+  end
   local m = B.Mine()
   if m and not m.o then m.me = true; m.via = nil; out[#out + 1] = m end
+  -- 2.1.14: one row per account (its characters share one Kina's numbers): the newest
+  -- report stands for the account, the rest are listed as its characters
+  local byAcct, merged = {}, {}
+  for _, x in ipairs(out) do
+    local acct = B.AccountOf(x.n, x.me)
+    x.acct = acct
+    if acct then
+      local m = byAcct[acct]
+      if not m then byAcct[acct] = x; merged[#merged + 1] = x
+      elseif x.me or (not m.me and (x.t or 0) > (m.t or 0)) then
+        byAcct[acct] = x
+        for i, y in ipairs(merged) do if y == m then merged[i] = x end end
+      end
+    else merged[#merged + 1] = x end
+  end
+  out = merged
+  local idx = B.LinkIndex()
+  for _, x in ipairs(out) do
+    x.chars = B.CharsOfAccount(x.acct, x.n, idx)
+    x.gu = B.GuildOfAccount(x.chars)
+  end
   local field = by or "r"
   table.sort(out, function(a, b)
     if (a[field] or 0) ~= (b[field] or 0) then return (a[field] or 0) > (b[field] or 0) end
@@ -210,19 +262,179 @@ function B.Ago(t)
   return math.floor(s / 86400) .. " d ago"
 end
 
+------------------------------------------------------------------ accounts and guilds
+-- 2.1.14 (Taylor: "I want to know which characters are on the same account, which guild
+-- they are in ... and on their profile I want their characters listed"). Every Kina says
+-- which account each of its characters is on and their guild (LK, with its numbers every
+-- 10 minutes, and passed on like the numbers). Group and guild hellos link too. The
+-- Leaderboard shows one row per account; the profile lists the account's characters.
+local function links()
+  local d = C.db
+  if type(d.boardLinks) ~= "table" then d.boardLinks = {} end
+  return d.boardLinks
+end
+B.Links = links
+local MAX_LINKS = 2000
+local function cleanGuild(g) return (tostring(g or ""):gsub("[|;,]", ""):sub(1, 32)) end
+local function capName(n) n = first(n); return n:sub(1, 1):upper() .. n:sub(2) end
+
+-- what we know of one character: account, guild ("" = none), class, level. A report from
+-- the character's own Kina (firsthand) always counts; a passed-on one only fills gaps or
+-- replaces an older passed-on one.
+function B.Link(name, acct, guild, cls, lvl, firsthand)
+  if not okName(name) then return false end
+  acct = acct and tostring(acct):match("^%x+$") and tostring(acct):sub(1, 16) or nil
+  local L = links()
+  local k = key(name)
+  local x = L[k]
+  if x and x.fh and not firsthand then
+    if acct and not x.a then x.a = acct end
+    return false
+  end
+  x = x or {}
+  x.n = capName(name)
+  if acct then x.a = acct end
+  if guild ~= nil then local g = cleanGuild(guild); x.gu = g end
+  if cls and tostring(cls):match("^%u+$") then x.c = tostring(cls) end
+  lvl = tonumber(lvl); if lvl and lvl >= 1 and lvl <= 100 then x.l = math.floor(lvl) end
+  if firsthand then x.fh = true end
+  x.t = C.Now()
+  L[k] = x
+  -- keep the book a sane size: the longest-unheard go first
+  local n, oldK, oldT = 0, nil, nil
+  for kk, v in pairs(L) do n = n + 1; if not oldT or (v.t or 0) < oldT then oldK, oldT = kk, v.t or 0 end end
+  if n > MAX_LINKS and oldK then L[oldK] = nil end
+  return true
+end
+function B.LinkOf(name) return name and links()[key(name)] end
+local function myUid() return C.Share and C.Share.UID and C.Share.UID() or nil end
+function B.MyGuild()
+  local ok, g = pcall(function() return GetGuildInfo and GetGuildInfo("player") end)
+  return ok and g or ""
+end
+-- the account a name is on (yours for your own characters)
+function B.AccountOf(name, me)
+  if me or (C.IsMyChar and C.IsMyChar(name)) then return myUid() end
+  local x = B.LinkOf(name)
+  if x and x.a then return x.a end
+  local S = C.Share
+  return S and S.UIDOf and S.UIDOf(name) or nil
+end
+-- every character we know on an account: { n, c, l, gu }, newest heard first
+-- (index: links grouped by account, built once for a whole page)
+function B.LinkIndex()
+  local idx = {}
+  for _, x in pairs(links()) do if x.a then local t = idx[x.a]; if not t then t = {}; idx[x.a] = t end; t[#t + 1] = x end end
+  return idx
+end
+function B.CharsOfAccount(acct, also, index)
+  local out, seen = {}, {}
+  local function add(n, c, l, gu, t)
+    if not okName(n) then return end
+    local k = key(n)
+    local row = seen[k]
+    if not row then row = { n = capName(n), t = 0 }; seen[k] = row; out[#out + 1] = row end
+    row.c = row.c or c; row.l = row.l or l
+    if gu ~= nil and row.gu == nil then row.gu = gu end
+    if (t or 0) > row.t then row.t = t or 0 end
+  end
+  if acct then
+    if index then for _, x in ipairs(index[acct] or {}) do add(x.n, x.c, x.l, x.gu, x.t) end
+    else for _, x in pairs(links()) do if x.a == acct then add(x.n, x.c, x.l, x.gu, x.t) end end end
+    local S = C.Share
+    local a = S and C.db.share and C.db.share.authors and C.db.share.authors[acct]
+    for k, ch in pairs(type(a and a.chars) == "table" and a.chars or {}) do add(k, ch.class, ch.level, nil, ch.t) end
+    if acct == myUid() then
+      for k, ch in pairs(C.db.chars or {}) do
+        add(tostring(k):match("^([^%-]+)"), ch.class, ch.level, nil, ch.seen or ch.t)
+      end
+      local _, cls = UnitClass and UnitClass("player")
+      add(me(), cls, UnitLevel and UnitLevel("player"), B.MyGuild(), C.Now())
+    end
+  end
+  if also then add(also) end
+  table.sort(out, function(a, b) if a.t ~= b.t then return a.t > b.t end return a.n < b.n end)
+  return out
+end
+-- the guild to show for an account: its newest character's
+function B.GuildOfAccount(chars)
+  for _, c in ipairs(chars or {}) do if c.gu and c.gu ~= "" then return c.gu end end
+  return nil
+end
+
+local function linkOut(x)
+  return table.concat({ first(x.n), x.a or "", cleanGuild(x.gu), x.c or "", x.l and tostring(x.l) or "" }, ",")
+end
+local function linkIn(s)
+  local n, a, gu, c, l = s:match("^([^,]+),(%x*),([^,]*),(%u*),(%d*)$")
+  if not n then return nil end
+  return n, a ~= "" and a or nil, gu, c ~= "" and c or nil, tonumber(l)
+end
+B._linkOut, B._linkIn = linkOut, linkIn
+function B.MyLinkEntry()
+  local _, cls = UnitClass and UnitClass("player")
+  return { n = me(), a = myUid(), gu = B.MyGuild(), c = cls, l = UnitLevel and UnitLevel("player") }
+end
+function B.SendLink()
+  local N = C.Net
+  if not (N and N.Broadcast and N.Enabled and N.Enabled()) then return end
+  if C.ShareData and not C.ShareData() then return end -- (sharing off: not even this)
+  local m = B.MyLinkEntry()
+  if not (m.a and okName(m.n)) then return end
+  N.Broadcast("LK|" .. linkOut(m))
+end
+local linkGossipAt = {}
+function B.GossipLinks()
+  local N = C.Net
+  if not (N and N.BroadcastBulk and N.Enabled and N.Enabled()) then return end
+  local list = {}
+  for k, x in pairs(links()) do
+    if x.a and C.Now() - (x.t or 0) < 60 * 86400 then list[#list + 1] = { k = k, x = x } end
+  end
+  table.sort(list, function(a, b) return (linkGossipAt[a.k] or 0) < (linkGossipAt[b.k] or 0) end)
+  local i = 1
+  for _ = 1, 2 do
+    local parts, msg = 0, "LJ|"
+    while list[i] do
+      local p = linkOut(list[i].x)
+      if #msg + #p + 1 > 250 then break end
+      msg = msg .. (parts > 0 and ";" or "") .. p; parts = parts + 1
+      linkGossipAt[list[i].k] = C.Now()
+      i = i + 1
+    end
+    if parts == 0 then break end
+    N.BroadcastBulk(msg)
+  end
+end
+local function onLK(from, f)
+  local n, a, gu, c, l = linkIn(f[2] or "")
+  if not n or key(n) ~= key(from) then return end -- (only your own characters, firsthand)
+  B.Link(n, a, gu, c, l, true)
+end
+local function onLJ(from, f)
+  for part in tostring(f[2] or ""):gmatch("[^;]+") do
+    local n, a, gu, c, l = linkIn(part)
+    if n and key(n) ~= key(from) and not (C.IsMyChar and C.IsMyChar(n)) then B.Link(n, a, gu, c, l, false) end
+  end
+end
+
 ------------------------------------------------------------------ start
 local function start()
   local N = C.Net
   if not (N and N.On) then return end
   N.On("LB", onLB)
   N.On("LD", onLD)
+  N.On("LK", onLK)
+  N.On("LR", onLR)
+  N.On("LJ", onLJ)
   if C.After then
-    C.After(45, function() pcall(B.SendMine) end)
+    C.After(45, function() pcall(B.SendMine); pcall(B.SendLink) end)
     C.After(330, function() pcall(B.Gossip) end)
+    C.After(390, function() pcall(B.GossipLinks) end)
   end
   if C_Timer and C_Timer.NewTicker then
-    C_Timer.NewTicker(SEND_EVERY, function() pcall(B.SendMine) end)
-    C_Timer.NewTicker(GOSSIP_EVERY, function() pcall(B.Gossip) end)
+    C_Timer.NewTicker(SEND_EVERY, function() pcall(B.SendMine); pcall(B.SendLink) end)
+    C_Timer.NewTicker(GOSSIP_EVERY, function() pcall(B.Gossip); if C.After then C.After(60, function() pcall(B.GossipLinks) end) end end)
   end
 end
 start()

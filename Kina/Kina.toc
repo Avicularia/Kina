@@ -5,7 +5,7 @@
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.1.13
+## Version: 2.2.0
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
 ## OptionalDeps: ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
@@ -19,6 +19,7 @@ Dialog.lua
 Data.lua
 DropData.lua
 HotSpawns.lua
+NodeDensity.lua
 HotList.lua
 CampData.lua
 FarmSeeds.lua
@@ -70,6 +71,11 @@ Season.lua
 Progress.lua
 Board.lua
 Crowd.lua
+FarmWorth.lua
+DiscoveriesData.lua
+Discoveries.lua
+Route.lua
+AutoSell.lua
 Grant.lua
 QuestItems.lua
 NetWorth.lua
@@ -88,6 +94,7 @@ Tooltip.lua
 UI.lua
 Sheets.lua
 Help.lua
+Cards.lua
 Tour.lua
 TourSteps.lua
 Cosmetics.lua

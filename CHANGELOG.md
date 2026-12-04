@@ -1,3 +1,57 @@
+# Kina 2.2.0
+
+**The Farms tab**
+- New tab: where you make the most gold an hour right now. Every priced mob from your level down to 6 below, ranked by gold an hour: its coin and drops, the greens it drops, and the ore and herbs that spawn around its camp, at your own measured pace (or other Kina players' pace until you have your own). The Gathering, Skinning, Elites and Dungeons toggles work here too.
+- Kina Discoveries: farms that take more than killing (vendor to AH flips, crafts you can make for profit, the two auction houses), with their steps and what you need. Kina finds some in your own scans too.
+- Crowd: counts Kina players killing that mob right now. Each Kina says so with one tiny note every 10 minutes while it farms, at the lowest priority on the Kina channel.
+
+**Kina Route**
+- Right-click a farm, or press Start route on its page: an arrow points the way, with yards and time to go, and a dotted line on the minimap leads there. Dungeon mobs take you to the dungeon's entrance.
+- It ends when you arrive, when you walk into the dungeon, when you click its X or right-click it, with /kina route stop, or when you start another. Shift-drag to move it.
+
+**Auto-sell (off by default)**
+- Settings > "Auto-sell vendor items": at a merchant, Kina sells what the vendor pays clearly more for (15%) than your AH, Booty Bay's or disenchanting. It needs AH prices under a day old and an AH price for the item.
+- Works alongside junk sellers: Kina never sells grey items, and waits until your junk addon is done, so its items land on top of the Buyback tab. 12 at most on its own, so every one can be bought back; when more are left, "Sell all" and "Sell another 12" buttons pop up. Chat lists what sold.
+- Never sells gear, quest items, materials for your recipes, tracked items, or anything you keep (/kina keep and shift-click the item). Items it would sell say so in their tooltip.
+- If WoW Forever doesn't let addons sell on their own, a "Sell N (Kina)" button appears on the merchant window instead.
+
+**Hot mob cards**
+- New: every mob that's ever been on Hot Farms has a card (You > Cards). Earn it with 30 kills made while the mob is hot, then climb Common, Uncommon (100), Rare (250), Epic (500) and Legendary (1,000).
+- Each card shows the mob's live 3D model, with the rarity's ring art as its border. Sort by rarity, level, kills, name or zone, and click a card for its Hot Farms details.
+- Anyone can see your cards on your profile (Profile > Cards).
+
+**Hot Farms**
+- A mob's page now works out an hour there properly: your real pace on that mob (from the time between your kills), or other Kina players' pace, capped by how many spawn there and shared with other Kina players farming it; plus greens it drops and the herbs and ore around it you can gather. It says whether that's measured or estimated.
+- Gold per kill in green beside the Kina logo above every Hot Farms mob's nameplate.
+- Mobs in your current zone are white; the rest are grey.
+- Every mob on the list now gets the Kina logo on its nameplate, not only the HOT ones.
+- Fixed: the Dungeons, Elites and Skinning buttons cut off their text.
+
+**Leaderboard and profiles**
+- Fresher numbers: Kinas share them twice as often (every 5 minutes), the newest first, and right after a farm ends. Opening the Leaderboard asks every Kina online for its latest.
+- One row per account: alts are grouped, with "+2" for other characters (hover to see them).
+- New Guild column, and search finds alts and guilds.
+- Profiles list the account's characters and their guild.
+
+**Crafting**
+- New: hover a material and Kina tells you when a recipe you know turns it into clearly more money than selling the materials ("Or craft: Repair Bot, +3g 20s"). It only speaks up when the margin is at least 3s and 30%, and the product sells at least 3 a day. Toggle: Settings > "Crafting ideas in tooltips".
+
+**Farms**
+- Removed the "Price the loot" popup at the end of a group farm. It was left over from debts: nobody owes anything now, so a farm keeps the prices it has.
+
+**Other**
+- Fixed: vendor flips no longer list gear. A merchant's plain Giant Mace looked like a 104g flip because the AH's random-enchant ones share its item number.
+- The Kina theme at the end of a farm now plays its final big note instead of fading out just before it.
+- The party message and update links point to Kina's new CurseForge page: curseforge.com/wow/addons/kina-gph-hot-mobs-widget
+
+**Feedback**
+- Fixed: feedback never arrived from players on a different realm than the developer. Messages to one character don't cross realms on Forever; feedback now travels on the Kina network instead.
+- Fixed: notes waiting for the network channel no longer hold up everything else Kina sends.
+- Feedback no longer needs you and the developer online at the same time, or to ever meet: other Kinas on the network carry your message (and the answer) until it's delivered, then drop their copy.
+- When the developer is in your group, it also goes straight through the group.
+- Each message says exactly where it is: waiting for the developer, sent and waiting to be confirmed, or delivered.
+- New: /kina feedback check explains why something is waiting.
+
 # Kina 2.1.13
 
 **Hot Farms**

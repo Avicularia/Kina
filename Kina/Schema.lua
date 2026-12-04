@@ -83,7 +83,7 @@ for _, k in ipairs({ "ahCut", "depositFloor", "vendorMargin", "killsPerHour", "l
   "minConfidence", "minProfit", "minimapAngle", "partnerLevel", "postDuration", "priorKills", "rareRate", "tripMinutes", "widgetScale",
   "kinaScale", "dataNoticeSeen", "welcomed", "lastKinaLv" }) do SETTINGS[k] = N end
 for _, k in ipairs({ "hudShown", "autoScan", "farmSound", "tooltip", "worthOnly", "assumeSkinning", "autoOpen", "deMine", "hotAlerts",
-  "matLowest", "farmNoSplit", "text115", "minimapHide", "plateKills", "shareData", "shareEnchanters", "showEnemy", "showUnique", "dockAH", "craftMine", "groupAd", "leaveCloth", "deTip", "themeMusic", "hotDungeons", "hotElites", "chatLogo" }) do SETTINGS[k] = B end
+  "matLowest", "farmNoSplit", "text115", "minimapHide", "plateKills", "shareData", "shareEnchanters", "showEnemy", "showUnique", "dockAH", "craftMine", "groupAd", "leaveCloth", "deTip", "themeMusic", "hotDungeons", "hotElites", "chatLogo", "tipCraft", "autoSell" }) do SETTINGS[k] = B end
 for _, k in ipairs({ "pos", "farmAutoJoin", "hotHide", "partnerProfs", "partnerSlots", "lowLevelSeen", "forgiven" }) do SETTINGS[k] = T end
 SETTINGS.partnerClass = S
 SETTINGS.look = S

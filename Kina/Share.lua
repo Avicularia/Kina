@@ -883,6 +883,13 @@ local function onHello(from, rest, channel)
       if n > 12 and old then a.chars[old] = nil end
     end
     if C.OnKinaMate then pcall(C.OnKinaMate, name or from, a.char) end
+    -- 2.1.14: this character is on this account (and in this guild, when we can see it)
+    if C.Board and C.Board.Link then
+      local gu
+      if channel == "GUILD" and C.Board.MyGuild then gu = C.Board.MyGuild()
+      else local ok, g = pcall(function() return GetGuildInfo and GetGuildInfo(from) end); if ok and g then gu = g end end
+      pcall(C.Board.Link, from, uid, gu, f[9], n36(f[10], 100), true)
+    end
   end
   -- their Kina reputation (unverified until the Kina server exists)
   if f[13] == "x" then a.rep = { lv = -1, t = C.Now() }
@@ -1618,7 +1625,7 @@ end
 -- or GitHub), so Kina asks every Kina it can reach (group and guild) for its version,
 -- waits a few seconds, and compares the newest build it has heard of, from anyone,
 -- in the last two weeks. The CurseForge app also updates Kina on its own.
-C.UPDATE_URL = "curseforge.com/wow/addons/kina-farm-groups-and-gold-splits" -- 0.9.23: the CurseForge page
+C.UPDATE_URL = "curseforge.com/wow/addons/kina-gph-hot-mobs-widget" -- 0.9.23: the CurseForge page (2.1.14: its new address)
 function S.NewestHeard()
   local best, from, at
   for _, a in pairs(db().authors or {}) do

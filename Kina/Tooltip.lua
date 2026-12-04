@@ -237,6 +237,24 @@ local function addLines(tip, id)
     end
   end
 
+  -- 2.1.14: auto-sell will sell this one at the vendor
+  if C.AutoSell and C.AutoSell.On() then
+    local ok, each = pcall(C.AutoSell.Verdict, id)
+    if ok and each then tip:AddLine("Kina auto-sells this at the vendor  (/kina keep to stop)", DIM[1], DIM[2], DIM[3]) end
+  end
+  -- 2.1.14 (Taylor): crafting it into something of yours beats selling it (Crafts.lua)
+  if C.CraftTipOn and C.CraftTipOn() and C.CraftCall then
+    local ok, cc = pcall(C.CraftCall, id)
+    if ok and cc then
+      local row = cc.row
+      local nm = row.name or (C.ItemName and C.ItemName(row.out)) or "it"
+      tip:AddDoubleLine("Or craft: " .. nm, "+" .. C.Money(math.floor(cc.gain + 0.5)), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
+      tip:AddLine(string.format("   uses %d of these; %s more than selling its materials (+%d%%)%s",
+        cc.uses, C.Money(math.floor(cc.gain + 0.5)), math.floor(math.min(cc.edge, 9.99) * 100 + 0.5),
+        cc.perDay and string.format(", sells ~%d a day", math.floor(cc.perDay + 0.5)) or ", sales not measured yet"), DIM[1], DIM[2], DIM[3])
+    end
+  end
+
   -- 2.1.13 (Taylor): a junkbox or lockbox: what's inside on average, and a fair tip for the
   -- rogue who opens it (10% of that)
   local bx, bkind = C.BoxInfo and C.BoxInfo(id)

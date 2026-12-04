@@ -141,13 +141,16 @@ function CR.Round()
       if k >= MIN_LOOTED and (sent[npc] or 0) ~= k then
         N.BroadcastBulk(CR.Encode(uid, who, now(), npc, r))
         sent[npc] = k; relayAt["me:" .. npc] = now(); n = n + 1
+        C.db.crowdSentT = type(C.db.crowdSentT) == "table" and C.db.crowdSentT or {}
+        C.db.crowdSentT[npc] = now()
       end
     end
   end
   -- 2) a few records in turn (mine and others'), the ones passed on longest ago first
   local pool = {}
   for npc, r in pairs(C.db.loot or {}) do
-    if type(npc) == "number" and type(r) == "table" and (r.looted or 0) >= MIN_LOOTED then pool[#pool + 1] = { key = "me:" .. npc, uid = uid, who = who, npc = npc, r = r, t = now() } end
+    if type(npc) == "number" and type(r) == "table" and (r.looted or 0) >= MIN_LOOTED then pool[#pool + 1] = { key = "me:" .. npc, uid = uid, who = who, npc = npc, r = r,
+      t = (type(C.db.crowdSentT) == "table" and C.db.crowdSentT[npc]) or (now() - 86400) } end -- 2.1.14: when it last changed
   end
   for u, rec in pairs(CR.Store()) do
     for npc, r in pairs(rec.npcs or {}) do

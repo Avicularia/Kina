@@ -456,7 +456,27 @@ local function youPage(p, them)
     setProfs(ch and ch.profs or {}, false)
     local open = ((b.owe or 0) >= 1 and (ORANGE .. "you owe " .. C.Money(math.floor(b.owe)) .. "|r"))
       or ((b.owed or 0) >= 1 and (GOLD .. "they owe you " .. C.Money(math.floor(b.owed)) .. "|r")) or (GREEN .. "all settled|r")
+    -- 2.1.14 (Taylor: "on their profile I want their characters listed"): every character
+    -- Kina knows on their account, and their guild
+    local Bd = C.Board
+    local acct = Bd and Bd.AccountOf and Bd.AccountOf(who)
+    local chars = Bd and Bd.CharsOfAccount and Bd.CharsOfAccount(acct, who) or {}
+    local names, tipL = {}, {}
+    for _, cx in ipairs(chars) do
+      local c2 = cx.c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cx.c]
+      local nmC = (c2 and c2.colorStr and ("|c" .. c2.colorStr) or "|cffffffff") .. cx.n .. "|r"
+      names[#names + 1] = nmC
+      local cls2 = cx.c and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cx.c] or cx.c) or nil
+      tipL[#tipL + 1] = nmC .. "  " .. GREY .. table.concat({ cx.l and ("level " .. cx.l) or nil, cls2,
+        (cx.gu and cx.gu ~= "") and ("<" .. cx.gu .. ">") or nil }, " ") .. "|r"
+    end
+    local guild = Bd and Bd.GuildOfAccount and Bd.GuildOfAccount(chars)
+    local whoLink = Bd and Bd.LinkOf and Bd.LinkOf(who)
+    if whoLink and whoLink.gu ~= nil then guild = whoLink.gu ~= "" and whoLink.gu or nil end
     setRows({
+      { "Characters", #names > 0 and table.concat(names, ", ") or (GREY .. "just this one so far|r"), #names .. " characters " .. GREY .. "(hover to see)|r",
+        tip = { "Characters on their account", unpack(#tipL > 0 and tipL or { "Kina hasn't heard of others yet." }) } },
+      { "Guild", guild and ("|cff9fe0a0<" .. guild .. ">|r") or (GREY .. "none known|r") },
       { "Farms together", tostring(b.farms or 0) .. ((b.hours or 0) > 0 and (GREY .. string.format("  (%.1f h)", b.hours) .. "|r") or "") },
       { "You commended", tostring(b.gave or 0) .. ((b.gaveBad or 0) > 0 and ("  " .. C.Vouch.RED .. b.gaveBad .. " bad|r") or "") },
       { "Commended you", tostring(b.got or 0) .. ((b.gotBad or 0) > 0 and ("  " .. C.Vouch.RED .. b.gotBad .. " bad|r") or "") },

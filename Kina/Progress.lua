@@ -419,6 +419,8 @@ end
 
 -- credit one finished farm (once). Returns the score, or nil and why it didn't count.
 function P.Credit(s, quiet)
+  -- 2.1.14: a farm just changed your numbers: tell the leaderboard soon
+  if C.Board and C.Board.SendMine and C.After then C.After(10, function() pcall(C.Board.SendMine) end) end
   if not s or s.progCredited then return nil, "done" end
   -- 2.1.10 (Taylor): out of date: the farm's Renown and Kina XP are kept, not added, and
   -- added as soon as this Kina is the newest version (P.CreditHeld)

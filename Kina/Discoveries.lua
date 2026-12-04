@@ -1,0 +1,118 @@
+-- Kina 2.1.14: Kina Discoveries (Taylor, Dec 4): multi-step farms the weekly discovery script
+-- works out (vendor arbitrage, the two auction houses, crafting chains, mining loops ...).
+-- The script writes C.Data.discoveries (DiscoveriesData.lua) into Taylor's own Kina first;
+-- every one ships publicly in the next release unless he holds it back (private = true).
+--   { id, name, where, lvl, gph (copper), unit ("an hour" | "a trip" | ...), est (true until
+--     measured), private, needs = { level = n, prof = { Mining = 230 } }, found (time),
+--     steps = { { text, map, x, y }, ... } }
+local _, C = ...
+local D = {}
+C.Discoveries = D
+
+-- 2.1.14: plus the ones your own Kina finds in your own scans (vendor flips, your crafts), the same
+-- tests the weekly run uses, so a fresh scan can turn one up the minute it appears
+D.LIVE_MIN = 5000            -- 50s a trip or batch
+local live, liveAt
+local function name(id) local r = C.Item and C.Item(id); return (r and r.name) or ("item " .. id) end
+function D.Live()
+  local t = GetTime and GetTime() or 0
+  if live and liveAt and t - liveAt < 60 then return live end
+  live, liveAt = {}, t
+  local ok, flips = pcall(C.VendorFlips)
+  for i, f in ipairs(ok and flips or {}) do
+    if i > 4 then break end
+    local per = math.min(f.stock or 20, math.max(1, math.floor((f.listed or 0) * 0.1)))
+    local o = C.db.offers and C.db.offers[f.id]
+    if f.net * per >= D.LIVE_MIN then
+      live[#live + 1] = { id = "vf" .. f.id, live = true, name = name(f.id) .. ": vendor to AH", where = f.where or "", gph = f.net * per, unit = "a trip", est = true,
+        steps = { { text = string.format("Buy %d from %s (%s each)", per, f.who or "the vendor", C.Money(f.buy)), map = o and o.map, x = o and o.x, y = o and o.y },
+          { text = string.format("List on the AH at about %s", C.Money(f.ah)) } } }
+    end
+  end
+  local ok2, rows = pcall(C.CraftRows, { mine = true })
+  local n = 0
+  for _, r in ipairs(ok2 and rows or {}) do
+    if n >= 3 then break end
+    if (r.status == "learned" or r.status == "can") and r.profit and r.cost and r.cost > 0 and (r.listed or 0) > 0
+      and r.profit >= 2000 and r.profit / r.cost >= 0.3 and not r.merchant then
+      local per = math.max(1, math.min(20, math.floor((r.listed or 0) * 0.1)))
+      if r.profit * per >= D.LIVE_MIN then
+        n = n + 1
+        live[#live + 1] = { id = "cr" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and sell", where = r.prof or "",
+          gph = r.profit * per, unit = "a batch", est = true, needs = { prof = { [r.prof] = r.l or 1 } },
+          steps = { { text = "Buy the materials (" .. C.Money(r.cost) .. " a craft)" }, { text = string.format("Craft %d", per) },
+            { text = "Sell on the AH" } } }
+      end
+    end
+  end
+  return live
+end
+local function all()
+  local out, seen = {}, {}
+  for _, d in ipairs((C.Data and C.Data.discoveries) or {}) do out[#out + 1] = d; seen[d.id] = true end
+  for _, d in ipairs(D.Live()) do if not seen[d.id] then out[#out + 1] = d end end
+  return out
+end
+function D.Get(id) for _, d in ipairs(all()) do if d.id == id then return d end end end
+
+-- what you're missing for it ("Mining 230"), or nil when you can do it
+function D.Needs(d)
+  local miss = {}
+  local L = (UnitLevel and UnitLevel("player")) or 1
+  if d.needs and d.needs.level and L < d.needs.level then miss[#miss + 1] = "level " .. d.needs.level end
+  for prof, sk in pairs(d.needs and d.needs.prof or {}) do
+    local mine = C.char and C.char.prof and tonumber(C.char.prof[prof]) or 0
+    if mine < sk then miss[#miss + 1] = prof .. " " .. sk end
+  end
+  return #miss > 0 and table.concat(miss, ", ") or nil
+end
+
+function D.List()
+  local out = {}
+  for _, d in ipairs(all()) do
+    local x = {}
+    for k, v in pairs(d) do x[k] = v end
+    local miss = D.Needs(d)
+    x.needsText = miss and ("|cffff8060needs " .. miss .. "|r") or (d.needs and "|cff7CFC00you can|r" or nil)
+    out[#out + 1] = x
+  end
+  table.sort(out, function(a, b)
+    local ma, mb = D.Needs(a) == nil, D.Needs(b) == nil
+    if ma ~= mb then return ma end
+    return (a.gph or 0) > (b.gph or 0)
+  end)
+  return out
+end
+
+-- head for its first step with a place (the route arrow when it exists, else a map pin)
+function D.Start(id, step)
+  local d = D.Get(id)
+  if not d then return false end
+  for i = step or 1, #(d.steps or {}) do
+    local s = d.steps[i]
+    if s.map and s.x then
+      if C.RouteToPoint then return C.RouteToPoint(s.map, s.x, s.y, d.name .. ": " .. s.text) end
+      return C.Waypoint and C.Waypoint(s.map, s.x, s.y, d.name .. ": " .. s.text)
+    end
+  end
+  C.Print(d.name .. ": no place to head for in its steps.")
+  return false
+end
+
+function D.Show(id)
+  local d = D.Get(id)
+  if not (d and C.ShowLinesPage) then return end
+  local money = function(cp) return C.Money(math.floor((cp or 0) / 100 + 0.5) * 100) end
+  local lines = { "|cffffffff" .. d.name .. "|r",
+    (d.where or "") .. (d.lvl and ("  ·  level " .. d.lvl .. "+") or ""),
+    string.format("|cffffc54aWorth:|r |cff40ff40~%s|r %s  (%s)", money(d.gph), d.unit or "an hour", d.est and "estimated" or "measured") }
+  local miss = D.Needs(d)
+  lines[#lines + 1] = miss and ("|cffff8060You need " .. miss .. "|r") or "|cff7CFC00You can do this one|r"
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "|cffffc54aSteps|r"
+  for i, s in ipairs(d.steps or {}) do lines[#lines + 1] = string.format("  %d. %s", i, s.text or "") end
+  if d.why then lines[#lines + 1] = ""; lines[#lines + 1] = "|cff9d9d9d" .. d.why .. "|r" end
+  if d.live then lines[#lines + 1] = "|cff9d9d9dFound by your Kina in your own scans|r" end
+  if d.found then lines[#lines + 1] = string.format("|cff9d9d9dFound by Kina %s%s|r", date and date("%b %d", d.found) or "", d.private and "  ·  private for now" or "") end
+  C.ShowLinesPage(lines, { { "Start route", function() D.Start(id) end }, { "Close", nil } })
+end

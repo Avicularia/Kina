@@ -74,6 +74,7 @@ local function dropCell(id) return DROPC .. itemName(id) .. "|r" end
 -- Each returns: header text, column titles, column x positions, rows.
 -- A row: { cols = {display...}, sort = {raw values...}, id = itemID?, npc = npcID?, tip = text? }
 local tabs = {}
+C.TabBuilders = tabs -- 2.1.14: tests read a tab's rows
 -- 0.15.7: Deals folded into Hot; Invest, Vendor, Crafts, Plan and Favor removed from the window
 -- (their code stays: Hot still uses the craft and deal maths)
 -- 0.16.1: every tab is back (Deals, Invest, Vendor, Crafts, Plan, Favor, Bags); Hot keeps
@@ -81,10 +82,10 @@ local tabs = {}
 -- Private Kina: only what the duo needs. Where to make money (Dungeons, Farms, Hot),
 -- how to level the professions cheaply (Skill up), the farm log (Session), Settings.
 -- (The other tabs' code and data are kept, just not shown.)
-local tabOrder = { "Hot Farms", "Dungeons", "Farms", "Hot", "Skill up", "Session", "Settings" }
+local tabOrder = { "Hot Farms", "Dungeons", "Class Farms", "Hot", "Skill up", "Session", "Settings" }
 -- Public Kina: the farm log with debts and payments, the ledger, and settings. The
 -- advice tabs (and the data behind them) come back in a later public version.
-if C.PUBLIC then tabOrder = { "Hot Farms", "Session", "Ledger", "You", "Settings", "Help" } end -- 1.0.5: Hot Farms, far left -- 1.2.0: You (character sheet); 0.9.1: Help
+if C.PUBLIC then tabOrder = { "Hot Farms", "Farms", "Session", "Ledger", "You", "Settings", "Help" } end -- 2.1.14: Farms -- 1.0.5: Hot Farms, far left -- 1.2.0: You (character sheet); 0.9.1: Help
 local HOME = C.PUBLIC and "Session" or "Hot"
 local TAB_OK = {}
 for _, t in ipairs(tabOrder) do TAB_OK[t] = true end
@@ -247,6 +248,9 @@ tabs["Hot Farms"] = function()
   local list = H.Farms(not all and 4 or nil)
   local q = ui.search["Hot Farms"]
   local out = {}
+  local hereZone = ""
+  do local ok, z = pcall(function() return (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or "" end)
+    hereZone = ok and tostring(z or ""):lower() or "" end
   for _, r in ipairs(list) do
     local why = ""
     if r.streak then
@@ -269,13 +273,15 @@ tabs["Hot Farms"] = function()
     local own = C.db.loot and C.db.loot[r.npc]
     local mineK = r.mine or (type(own) == "table" and math.max(own.kills or 0, own.looted or 0)) or 0
     local lit = mineK >= (H.KINA_KILLS or 30)
-    local name = (r.grey and "|cff9d9d9d" or "|cffffffff") .. r.name .. "|r" .. (r.elite and " |cffffc54a(elite)|r" or "")
+    -- 2.1.14 (Taylor: "mobs in my current zone ... white text, and outside my zone in grey")
+    local here = hereZone ~= "" and tostring(r.zone or ""):lower() == hereZone
+    local name = (here and "|cffffffff" or "|cff9d9d9d") .. r.name .. "|r" .. (r.elite and " |cffffc54a(elite)|r" or "")
       .. (H.IsDungeon(r) and " |cff9d9d9d(dungeon)|r" or "") -- 2.1.7
     if not (q and q:find("%S")) or C.LooseMatch(q, r.name) or C.LooseMatch(q, r.zone or "") then
       local per = r.hideValue and "|cff9d9d9d?|r" or C.Money(math.floor(r.value + 0.5))
       if r.hideValue then why = string.format("|cff9d9d9dyour kills: %d / %d|r", math.min(r.kinaKills or 0, C.Hot.KINA_KILLS), C.Hot.KINA_KILLS) end
       out[#out + 1] = { npc = r.npc, hot = true, hotIcon = { lit = lit },
-        cols = { icon, name, r.zone or "?", tostring(r.lvl), per, why },
+        cols = { icon, name, (here and "|cffffffff" or "|cff9d9d9d") .. (r.zone or "?") .. "|r", tostring(r.lvl), per, why },
         sort = { r.tier == "hot" and 2 or 1, r.name, r.zone or "", r.lvl, r.value, why } }
     end
     if not all and #out >= 10 then break end
@@ -295,7 +301,78 @@ tabs["Hot Farms"] = function()
   return head, { "", "Mob", "Zone", "Lvl", "Per kill", "Why it's hot" }, { 0, 44, 270, 420, 460, 560 }, out
 end
 
+-- 2.1.14 (Taylor, Dec 4): the Farms tab. 1) the best farms from your level down to 6 below,
+-- ranked by gold an hour (FarmWorth.lua: your pace, the camp, greens, nodes you can gather),
+-- filling itself from Hot Farms; 2) Kina Discoveries: multi-step farms the discovery script
+-- worked out (Discoveries.lua). Click a row for details, right-click to route there.
+local farmsCache
 tabs.Farms = function()
+  local H, FW = C.Hot, C.FarmWorth
+  local L = (UnitLevel and UnitLevel("player")) or 1
+  local key = tostring(C.market and C.market.scanTime) .. ":" .. L .. ":" .. tostring(C.settings.hotElites) .. tostring(C.settings.hotDungeons) .. tostring(C.settings.hotSkins)
+  local now = GetTime and GetTime() or 0
+  local list
+  if farmsCache and farmsCache.key == key and now - farmsCache.t < 30 then list = farmsCache.list
+  else
+    list = {}
+    for _, r in ipairs(H and H.List() or {}) do
+      local known = (r.lvl or 0) > 0 and r.zone and r.zone ~= "?" and not tostring(r.name or ""):find("^NPC %d")
+      if known and r.lvl <= L and r.lvl >= L - 6 and (r.value or 0) > 0 and H.Shown(r) and not r.hideValue then
+        local ok, w = pcall(FW.Worth, r)
+        if ok and w and w.total > 0 then list[#list + 1] = { r = r, w = w } end
+      end
+    end
+    table.sort(list, function(a, b) return a.w.total > b.w.total end)
+    farmsCache = { key = key, t = now, list = list }
+  end
+  local out = {}
+  local q = ui.search.Farms
+  local function money(cp) return C.Money(math.floor((cp or 0) / 100 + 0.5) * 100) end
+  for _, x in ipairs(list) do
+    local r, w = x.r, x.w
+    if not (q and q:find("%S")) or C.LooseMatch(q, r.name) or C.LooseMatch(q, r.zone or "") then
+      local own = C.db.loot and C.db.loot[r.npc]
+      local mineK = r.mine or (type(own) == "table" and math.max(own.kills or 0, own.looted or 0)) or 0
+      local src = { "mobs " .. money(w.mobs) }
+      if w.nodes.total >= 100 then src[#src + 1] = "ore & herbs " .. money(w.nodes.total) end
+      if w.greens >= 100 then src[#src + 1] = "greens " .. money(w.greens) end
+      local tag = (w.how == "measured") and "|cff7CFC00measured|r" or (w.how == "network") and "|cff8fd3ffKina players|r"
+        or (w.how == "like mobs") and "|cff9d9d9dlike mobs|r" or "|cff9d9d9destimated|r"
+      local others = FW.Others(r.npc)
+      out[#out + 1] = { npc = r.npc, farmRow = true, hotIcon = { lit = mineK >= (H.KINA_KILLS or 30) },
+        cols = { "", r.name .. (r.elite and " |cffffc54a(elite)|r" or "") .. "|cff9d9d9d  " .. (r.zone or "") .. "|r", tostring(r.lvl),
+          "|cff40ff40" .. money(w.total) .. "|r", table.concat(src, " |cff9d9d9d·|r "),
+          string.format("%d/h %s", math.floor(w.kph + 0.5), tag),
+          others > 0 and string.format("|cffff7a1a%d other Kina%s|r", others, others == 1 and "" or "s") or "|cff9d9d9dalone|r" },
+        sort = { 0, r.name, r.lvl, w.total, w.mobs, w.kph, others } }
+      if #out >= 15 then break end
+    end
+  end
+  if #out == 0 then
+    out[#out + 1] = { cols = { "", "|cff9d9d9dNothing priced for levels " .. math.max(1, L - 6) .. " to " .. L .. " yet: scan the AH and it fills in.|r", "", "", "", "", "" }, sort = { 0, "", 0, 0, 0, 0, 0 } }
+  end
+  -- Kina Discoveries
+  out[#out + 1] = { cols = { "", " ", "", "", "", "", "" }, sort = { 0, "", 0, -1, 0, 0, 0 }, fixed = true }
+  out[#out + 1] = { cols = { "", "|cffffc54aKINA DISCOVERIES|r  |cff9d9d9dmulti-step farms Kina worked out|r", "", "", "", "", "" }, sort = { 0, "", 0, -2, 0, 0, 0 }, fixed = true }
+  local D = C.Discoveries
+  local ds = D and D.List() or {}
+  for _, dsc in ipairs(ds) do
+    out[#out + 1] = { disc = dsc.id, fixed = true,
+      cols = { "", dsc.name .. "|cff9d9d9d  " .. (dsc.where or "") .. "|r", dsc.lvl and tostring(dsc.lvl) or "-",
+        "|cff40ff40" .. money(dsc.gph or 0) .. "|r" .. (dsc.unit and dsc.unit ~= "an hour" and ("|cff9d9d9d " .. dsc.unit .. "|r") or ""),
+        string.format("%d steps%s", #(dsc.steps or {}), dsc.needsText and (" |cff9d9d9d·|r " .. dsc.needsText) or ""),
+        dsc.live and "|cff7CFC00your scans|r" or dsc.private and "|cffffc54aprivate|r" or "|cff8fd3ffKina|r", dsc.est and "|cff9d9d9destimated|r" or "|cff7CFC00measured|r" },
+      sort = { 0, dsc.name, 0, -3, 0, 0, 0 } }
+  end
+  if #ds == 0 then
+    out[#out + 1] = { fixed = true, cols = { "", "|cff9d9d9dNone yet. Kina's weekly discovery run adds them here.|r", "", "", "", "", "" }, sort = { 0, "", 0, -3, 0, 0, 0 } }
+  end
+  local head = string.format("Levels %d-%d, by gold an hour", math.max(1, L - 6), L)
+  return head, { "", "Farm", "Lvl", "Gold / hour", "Where it comes from", "Pace", "Crowd" }, { 0, 44, 330, 370, 470, 680, 790 }, out,
+    {}
+end
+
+tabs["Class Farms"] = function()
   local lo, hi = C.FarmBand()
   local kind = ui.farmKind or "world"
   local mode = C.ClassMode and C.ClassMode() or nil
@@ -320,7 +397,7 @@ tabs.Farms = function()
   end
   if pending > 0 and (ui.nameRetries or 0) < 5 then
     ui.nameRetries = (ui.nameRetries or 0) + 1
-    C.After(1.5, function() if ui.tab == "Farms" then C.Refresh() end end)
+    C.After(1.5, function() if ui.tab == "Class Farms" then C.Refresh() end end)
   elseif pending == 0 then ui.nameRetries = 0 end
   local show = C.settings.farmShow or "all"
   local filter
@@ -2137,17 +2214,26 @@ function C.ShowHotMob(npc)
         C.Money(math.floor(d.price + 0.5)), C.Money(math.floor(d.value + 0.5)), streak)
     end
   end
-  -- your pace: kills per hour over your own farms
-  local kills, secs = 0, 0
-  for _, ss in ipairs(C.db.sessions or {}) do
-    if (ss.kills or 0) > 0 and ss.start and (ss.stop or ss.last) then
-      kills = kills + ss.kills; secs = secs + math.max(0, (ss.stop or ss.last) - ss.start - (ss.pausedSecs or 0))
+  -- 2.1.14 (Taylor): an hour here, worked out per mob (FarmWorth.lua): your measured pace on
+  -- it (or other Kinas', or yours on mobs like it), the camp's limits, greens, and the herbs
+  -- and ore you can gather around it
+  local fw = C.FarmWorth and C.FarmWorth.Worth(r)
+  if fw and fw.total > 0 then
+    local tag = (fw.how == "measured") and "|cff7CFC00measured|r" or (fw.how == "network" and "|cff8fd3ffother Kina players|r" or "|cff9d9d9destimated|r")
+    lines[#lines + 1] = string.format("|cffffc54aPer hour:|r ~%s  (%s)", C.Money(math.floor(fw.total / 100 + 0.5) * 100), tag)
+    lines[#lines + 1] = string.format("   kills: %d an hour, %s%s", math.floor(fw.kph + 0.5), fw.paceWhy,
+      (#fw.notes > 0) and (", " .. table.concat(fw.notes, ", ")) or "")
+    lines[#lines + 1] = string.format("   mobs %s%s%s", C.Money(math.floor(fw.mobs / 100 + 0.5) * 100),
+      fw.greens >= 100 and ("  ·  greens " .. C.Money(math.floor(fw.greens / 100 + 0.5) * 100)) or "",
+      fw.nodes.total >= 100 and ("  ·  gathering " .. C.Money(math.floor(fw.nodes.total / 100 + 0.5) * 100)) or "")
+    if fw.nodes.total >= 100 then
+      local parts = {}
+      for i, x in ipairs(fw.nodes.list) do
+        if i > 3 then break end
+        parts[#parts + 1] = string.format("%s %d spawn points", dropCell(x.item), x.n)
+      end
+      lines[#lines + 1] = string.format("   nearby: %s (~%d gathers an hour, est.)", table.concat(parts, ", "), math.floor(fw.nodes.perHour + 0.5))
     end
-  end
-  local kph, paceHow = 50, "a typical pace"
-  if kills >= 100 and secs >= 3600 then kph, paceHow = kills / (secs / 3600), "your pace" end
-  if r.value > 0 then
-    lines[#lines + 1] = string.format("|cffffc54aPer hour:|r ~%s at %s (%d kills/h)", C.Money(math.floor(r.value * kph / 100 + 0.5) * 100), paceHow, math.floor(kph + 0.5))
   end
   -- levelling: does it still give XP?
   local L = (UnitLevel and UnitLevel("player")) or 1
@@ -2199,7 +2285,7 @@ function C.ShowHotMob(npc)
   setLines(lines)
   detail.graph:Hide()
   setButtons({
-    { "Waypoint: thickest spawn", function() H.Waypoint(npc) end },
+    { "Start route", function() if C.RouteTo then C.RouteTo(npc) else H.Waypoint(npc) end end }, -- 2.1.14
     { "Mob details", function() C.ShowMob(npc) end },
     { "Close", function() detail:Hide() end },
   })
@@ -2236,6 +2322,19 @@ function C.ShowGatherNode(oid)
   setLines(lines)
   detail.graph:Hide()
   setButtons({ { "Close", function() detail:Hide() end } })
+  detail:Show(); if C.RaiseKina then C.RaiseKina() else detail:Raise() end
+end
+
+-- 2.1.14: any page of lines with buttons ({ label, fn }; fn nil closes)
+function C.ShowLinesPage(lines, buttons)
+  if not ui.frame then C.Toggle() end
+  if not detail then buildDetail() end
+  placeDetail()
+  setLines(lines)
+  detail.graph:Hide()
+  local b = {}
+  for _, x in ipairs(buttons or {}) do b[#b + 1] = { x[1], x[2] or function() detail:Hide() end } end
+  setButtons(b)
   detail:Show(); if C.RaiseKina then C.RaiseKina() else detail:Raise() end
 end
 
@@ -2831,7 +2930,10 @@ end
 -- 1.5.2: the You tab has three pages: Overview, Commendations, Farm stats
 tabs.You = function()
   local v = ui.youView or "you"
-  if v == "youBoard" then return tabs.Board() end
+  if v == "youBoard" then
+    if C.Board and C.Board.Ask then pcall(C.Board.Ask) end -- 2.1.14: anything newer out there?
+    return tabs.Board()
+  end
   return "", {}, {}, {}, { panel = v }
 end
 -- 2.0.20 (Taylor: "fast track the leaderboard, it should list everyone that everyone else has
@@ -2850,24 +2952,46 @@ tabs.Board = function()
     local cc = x.c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[x.c]
     local full = C.FullName and (x.me and C.FullName(nil) or C.FullName(x.n)) or tostring(x.n)
     local nm = (cc and cc.colorStr and ("|c" .. cc.colorStr) or "|cffffffff") .. full .. "|r" .. (x.me and " |cff9d9d9d(you)|r" or "")
+    -- 2.1.14 (Taylor): one row per account; its other characters and its guild
+    local chars = x.chars or {}
+    local alts = {}
+    for _, ch in ipairs(chars) do if ch.n:lower() ~= tostring(x.n):lower() then alts[#alts + 1] = ch end end
+    if #alts > 0 then nm = nm .. " |cff9d9d9d+" .. #alts .. "|r" end
+    local gu = x.gu and ("|cff9fe0a0<" .. x.gu .. ">|r") or "|cff6d6d6d-|r"
+    local charLine = ""
+    if #chars > 1 then
+      local names = {}
+      for _, ch in ipairs(chars) do
+        local c2 = ch.c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ch.c]
+        names[#names + 1] = (c2 and c2.colorStr and ("|c" .. c2.colorStr) or "") .. ch.n .. (c2 and "|r" or "") .. (ch.l and (" " .. ch.l) or "")
+      end
+      charLine = "\nSame account: " .. table.concat(names, ", ")
+    end
+    local altHit = false
+    if q and q:find("%S") then
+      for _, ch in ipairs(chars) do if C.LooseMatch(q, ch.n) then altHit = true end end
+      if x.gu and C.LooseMatch(q, x.gu) then altHit = true end
+    end
     local from = x.me and "|cff6ee678you, now|r" or (Bd.Ago(x.t) .. (x.via and ("|cff9d9d9d via " .. x.via .. "|r") or "|cff9d9d9d, their Kina|r"))
-    if not (q and q:find("%S")) or C.LooseMatch(q, tostring(x.n)) or C.LooseMatch(q, full) or C.LooseMatch(q, cur.title) then
+    if not (q and q:find("%S")) or altHit or C.LooseMatch(q, tostring(x.n)) or C.LooseMatch(q, full) or C.LooseMatch(q, cur.title) then
       out[#out + 1] = { who = x.n, me = x.me,
         tip = x.me and "You (your numbers right now)." or ((x.via and ("Passed on by " .. x.via .. ": these are the numbers " .. x.via .. "'s Kina last heard, from " .. Bd.Ago(x.t) .. ".")
-          or ("From their own Kina, " .. Bd.Ago(x.t) .. ".")) .. (x.v and ("  Kina " .. x.v .. ".") or "")),
-        cols = { "#" .. x.rank, nm, title, BreakUpLargeNumbers and BreakUpLargeNumbers(x.r or 0) or tostring(x.r or 0),
+          or ("From their own Kina, " .. Bd.Ago(x.t) .. ".")) .. (x.v and ("  Kina " .. x.v .. ".") or ""))
+          .. (x.gu and ("\nGuild: " .. x.gu) or "") .. charLine,
+        cols = { "#" .. x.rank, nm, gu, title, BreakUpLargeNumbers and BreakUpLargeNumbers(x.r or 0) or tostring(x.r or 0),
           (x.ng and (x.g or 0) == 0) and "|cff808080-|r" or (C.Money(x.g or 0) .. "/hr"), C.Money(math.floor((x.f or 0) * 100)), from },
-        sort = { x.rank, tostring(x.n), x.r or 0, x.r or 0, x.g or 0, x.f or 0, x.t or 0 } }
+        sort = { x.rank, tostring(x.n), x.gu or "~", x.r or 0, x.r or 0, x.g or 0, x.f or 0, x.t or 0 } }
     end
   end
-  if not ui.sort.You then ui.sort.You = { col = 4, desc = true } end
+  -- (2.1.14: the Guild column moved Renown to column 5: once, start there)
+  if not ui.sort.You or not ui.boardSort2114 then ui.sort.You = { col = 5, desc = true }; ui.boardSort2114 = true end
   local empty = (#all <= 1) and "Nobody else yet. Kina fills this in from the Kina network: every Kina says its own numbers every 10 minutes and passes on what it knows of others." or nil
-  return "", { "#", "Name", "Title", "Renown", "Gold / hour", "Gold farmed", "Numbers from" }, { 0, 40, 180, 340, 430, 540, 650 }, out, { top = 6, empty = empty }
+  return "", { "#", "Name", "Guild", "Title", "Renown", "Gold / hour", "Gold farmed", "Numbers from" }, { 0, 34, 190, 330, 460, 540, 640, 740 }, out, { top = 6, empty = empty }
 end
 -- 0.9.4 (Taylor): someone else's profile, in its own tab ("Tri's Profile", with an X)
 tabs.Profile = function()
   if not ui.profileWho then ui.tab = "You"; return tabs.You() end
-  return "", {}, {}, {}, { panel = "them" }
+  return "", {}, {}, {}, { panel = (ui.profileView == "themCards") and "themCards" or "them" }
 end
 
 -- 0.9.1: How Kina works (Help.lua)
@@ -3073,8 +3197,8 @@ local function buildSettings(f)
     "A chat line when a craft spikes to 2x+ its week price and is worth 1g+/hour, or something you own spiked.")
   end
   st.plateKills = nil -- 1.0.8: always on (no switch)
-  toggle("Ask for an AH scan when a farm ends", function() return st.askScan ~= false end, function(v) st.askScan = v end,
-    "Debts wait until every Kina user in the farm has scanned the auction house or skipped, so the split uses fresh prices.")
+  if false then toggle("Ask for an AH scan when a farm ends", function() return st.askScan ~= false end, function(v) st.askScan = v end,
+    "Debts wait until every Kina user in the farm has scanned the auction house or skipped, so the split uses fresh prices.") end -- 2.1.14: gone with debts
   toggle("Split the loot in group farms", function() return st.farmNoSplit ~= true end, function(v) st.farmNoSplit = not v; if C.RefreshWidget then C.RefreshWidget() end end,
     "Off: group farms you start still share their numbers, but nobody owes anyone (for questing apart while grouped). The person who presses Start decides.")
   toggle("Post farm stats to group chat (every 15 min)", function() return st.groupAd ~= false end, function(v) st.groupAd = v end)
@@ -3184,6 +3308,10 @@ local function buildSettings(f)
   action("Put every Kina window back", function() C.ResetWindows() end)
   toggle("Keep Kina on top of other windows", function() return C.KeepOnTop() end, function(v) C.settings.keepOnTop = v and nil or false; if C.ApplyKeepOnTop then C.ApplyKeepOnTop() end end,
     "Kina's window and farm widget stay above other addons' windows. Off: Kina steps back when you click another window.")
+  toggle("Crafting ideas in tooltips", function() return C.CraftTipOn and C.CraftTipOn() end, function(v) C.settings.tipCraft = v and nil or false end,
+    "A material's tooltip says when a recipe you know turns it into clearly more money than selling the materials, and the product sells. Open each profession window once so Kina knows your recipes.")
+  toggle("Auto-sell vendor items", function() return C.AutoSell and C.AutoSell.On() end, function(v) C.settings.autoSell = v and true or nil end,
+    "At a merchant, Kina sells what the vendor pays clearly more for than your AH, Booty Bay's or disenchanting (12 at most, after your junk seller is done, so they're on top of the Buyback). Never grey items, gear, quest items, materials for your recipes, tracked items, or items you keep (/kina keep <item>).")
   toggle("Kina logo in chat", function() return C.ChatLogoOn and C.ChatLogoOn() end, function(v) C.settings.chatLogo = v and nil or false end,
     "A small Kina logo starts the chat messages of players who run Kina: say, yell, guild, party, raid, whispers and channels.")
   toggle("Controller in Kina's windows", function() return not st.padOff end, function(v) st.padOff = not v end,
@@ -3635,11 +3763,11 @@ local function build()
   -- bottom bar
   local scan = button(f, "Scan AH", 80, function() C.StartScanLoop() end); scan:SetPoint("BOTTOMRIGHT", -32, 10)
   local kindB = button(f, "World/Dungeon", 110, function()
-    ui.farmKind = (ui.farmKind == "dungeon") and "world" or "dungeon"; ui.tab = "Farms"; C.Refresh() end)
+    ui.farmKind = (ui.farmKind == "dungeon") and "world" or "dungeon"; ui.tab = "Class Farms"; C.Refresh() end)
   kindB:SetPoint("RIGHT", scan, "LEFT", -6, 0)
-  local nextB = button(f, ">", 26, function() shiftFarmHi(1); ui.tab = "Farms"; C.Refresh() end)
+  local nextB = button(f, ">", 26, function() shiftFarmHi(1); ui.tab = "Class Farms"; C.Refresh() end)
   nextB:SetPoint("RIGHT", kindB, "LEFT", -6, 0)
-  local prevB = button(f, "<", 26, function() shiftFarmHi(-1); ui.tab = "Farms"; C.Refresh() end)
+  local prevB = button(f, "<", 26, function() shiftFarmHi(-1); ui.tab = "Class Farms"; C.Refresh() end)
   prevB:SetPoint("RIGHT", nextB, "LEFT", -2, 0)
   local sess = button(f, "Start/Stop farm", 130, function() if C.session then C.StopSession() else C.StartSession() end; C.Refresh() end)
   sess:SetPoint("RIGHT", prevB, "LEFT", -6, 0)
@@ -3893,7 +4021,7 @@ local function build()
   -- 1.5.2: the You tab's pages
   do
     local yb = CreateFrame("Frame", nil, f); yb:SetSize(420, 24); yb.btns = {}
-    local pages = { { "you", "Overview", 86 }, { "youVouch", "Commendations", 124 }, { "youFarms", "Farm stats", 96 }, { "youBoard", "Leaderboard", 110 } }
+    local pages = { { "you", "Overview", 86 }, { "youVouch", "Commendations", 124 }, { "youFarms", "Farm stats", 96 }, { "youCards", "Cards", 70 }, { "youBoard", "Leaderboard", 110 } }
     local prev
     for _, pg in ipairs(pages) do
       local b = button(yb, pg[2], pg[3], function() ui.youView = pg[1]; C.Refresh() end)
@@ -3903,6 +4031,19 @@ local function build()
     end
     yb:SetFrameLevel(f:GetFrameLevel() + 12)
     yb:Hide(); ui.youBar = yb
+  end
+  -- 2.1.14: someone's profile has two pages too: their sheet and their cards
+  do
+    local pb = CreateFrame("Frame", nil, f); pb:SetSize(200, 24); pb.btns = {}
+    local prev
+    for _, pg in ipairs({ { "them", "Profile", 80 }, { "themCards", "Cards", 70 } }) do
+      local b = button(pb, pg[2], pg[3], function() ui.profileView = pg[1]; C.Refresh() end)
+      b:SetHeight(24)
+      if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", pb, "LEFT", 0, 0) end
+      prev = b; pb.btns[pg[1]] = b
+    end
+    pb:SetFrameLevel(f:GetFrameLevel() + 12)
+    pb:Hide(); ui.profBar = pb
   end
   if ui.head.SetWordWrap then ui.head:SetWordWrap(false) end
   -- sortable column headers
@@ -3965,14 +4106,20 @@ local function build()
       C.TipOwner(self)
       if d.id and GameTooltip.SetItemByID then GameTooltip:SetItemByID(d.id) end
       if d.tip then GameTooltip:AddLine(d.tip, 1, 1, 1, true) end
-      GameTooltip:AddLine(d.who and "Click: open their profile" or (d.npc and "Click: details   Right-click: waypoint" or "Click: details   Right-click: actions   Shift-click: link"), 0.5, 0.8, 1)
+      GameTooltip:AddLine((d.farmRow or d.disc) and "Click: details   Right-click: route there" or d.who and "Click: open their profile" or (d.npc and "Click: details   Right-click: waypoint" or "Click: details   Right-click: actions   Shift-click: link"), 0.5, 0.8, 1)
       GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self, btn)
       local d = self.data
       if not d then return end
-      if d.route and (d.route.route or d.route.kind ~= "Kill") and not (d.route.kind == "Pick+Kill") then
+      if d.farmRow then -- 2.1.14: the Farms tab
+        if btn == "RightButton" then if C.RouteTo then C.RouteTo(d.npc) elseif C.Hot then C.Hot.Waypoint(d.npc) end
+        elseif C.ShowHotMob then C.ShowHotMob(d.npc) end
+      elseif d.disc then
+        if btn == "RightButton" then if C.Discoveries then C.Discoveries.Start(d.disc) end
+        elseif C.Discoveries then C.Discoveries.Show(d.disc) end
+      elseif d.route and (d.route.route or d.route.kind ~= "Kill") and not (d.route.kind == "Pick+Kill") then
         if btn == "RightButton" then C.FarmRowMenu(d.route) else C.ShowFarmRow(d.route) end
       elseif d.gather and C.ShowGatherNode then
         C.ShowGatherNode(d.gather)
@@ -4245,6 +4392,18 @@ function C.Refresh()
       ui.viewBar:ClearAllPoints(); ui.viewBar:SetPoint("TOPRIGHT", ui.frame, "TOPRIGHT", -16, -52 - (ui.baseTop or 0))
     else ui.viewBar:Hide() end
   end
+  if ui.profBar then
+    if tab == "Profile" then
+      ui.profBar:Show()
+      for v, b in pairs(ui.profBar.btns) do
+        local on = (ui.profileView or "them") == v
+        if on then b:LockHighlight() else b:UnlockHighlight() end
+        local fs = b.GetFontString and b:GetFontString()
+        if fs then if on then fs:SetTextColor(1, 0.75, 0.2) else fs:SetTextColor(0.85, 0.85, 0.85) end end
+      end
+      ui.profBar:ClearAllPoints(); ui.profBar:SetPoint("TOPLEFT", ui.frame, "TOPLEFT", 16, -52 - (ui.baseTop or 0))
+    else ui.profBar:Hide() end
+  end
   if ui.youBar then
     if tab == "You" then
       ui.youBar:Show()
@@ -4268,7 +4427,26 @@ function C.Refresh()
   if ui.hotButton then ui.hotButton:SetShown(tab == "Hot Farms" and not ui.hotArchive and not ui.hotGather) end
   if ui.hotGatButton then ui.hotGatButton:SetShown(tab == "Hot Farms") end
   if ui.hotArcButton then ui.hotArcButton:SetShown(tab == "Hot Farms") end
-  for _, b in ipairs(ui.hotToggles or {}) do b:SetShown(tab == "Hot Farms" and not ui.hotArchive and not ui.hotGather) end
+  for _, b in ipairs(ui.hotToggles or {}) do b:SetShown((tab == "Hot Farms" and not ui.hotArchive and not ui.hotGather) or tab == "Farms") end
+  -- 2.1.14: the Farms tab uses the same toggles, at the right of its header row
+  if tab == "Farms" then
+    local prev
+    for _, b in ipairs(ui.hotToggles or {}) do
+      b:ClearAllPoints(); b:SetHeight(24)
+      if prev then b:SetPoint("RIGHT", prev, "LEFT", -8, 0) else b:SetPoint("TOPRIGHT", ui.frame, "TOPRIGHT", -16, -52 - (ui.baseTop or 0)) end
+      local on = b.isOn and b.isOn() or (b.key and C.settings[b.key])
+      b:SetText(b.label .. ": " .. (on and "|cff7CFC00on|r" or "|cff9d9d9doff|r"))
+      local fs = b.GetFontString and b:GetFontString()
+      local tw = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+      b:SetWidth(math.max(92, math.ceil(tw) + 24))
+      prev = b
+    end
+    if ui.head then
+      local used = 0
+      for _, b in ipairs(ui.hotToggles or {}) do used = used + (b:GetWidth() or 92) + 8 end
+      ui.head:SetWidth(math.max(160, ui.w - used - 40))
+    end
+  end
   -- 1.0.8 (Taylor: they sat on top of the scan bar): the Hot Farms buttons go up in the
   -- header row, at the right, like the Ledger's
   if ui.hotButton and ui.hotArcButton and tab == "Hot Farms" then
@@ -4285,9 +4463,20 @@ function C.Refresh()
       b:SetPoint("RIGHT", prev, "LEFT", -8, 0)
       local on = b.isOn and b.isOn() or (b.key and C.settings[b.key])
       b:SetText(b.label .. ": " .. (on and "|cff7CFC00on|r" or "|cff9d9d9doff|r"))
+      -- 2.1.14 (Taylor: "text formatting issues on this page": "Dungeons: off" ran past its
+      -- button): each button is as wide as its words
+      local fs = b.GetFontString and b:GetFontString()
+      local tw = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+      b:SetWidth(math.max(92, math.ceil(tw) + 24))
       prev = b
     end
-    if ui.head then ui.head:SetWidth(math.max(160, ui.w - 660)) end
+    if ui.head then
+      -- the header gets the room left of the buttons
+      local used = 0
+      for _, b in ipairs(ui.hotToggles or {}) do used = used + (b:GetWidth() or 92) + 8 end
+      for _, b in ipairs({ ui.hotGatButton, ui.hotArcButton, ui.hotButton }) do if b and b:IsShown() then used = used + (b:GetWidth() or 90) + 8 end end
+      ui.head:SetWidth(math.max(160, ui.w - used - 40))
+    end
   end
   if C.PUBLIC and ui.ledgerDaysButton then
     if tab == "Ledger" and not ui.bookOf then ui.ledgerDaysButton:Show() else ui.ledgerDaysButton:Hide() end
@@ -4364,7 +4553,18 @@ function C.Refresh()
     rb.info:SetText(hidden > 0 and string.format("%d hidden by the filter (a trade must clear %s of your time)", hidden, C.Money(C.Econ.Overhead()))
       or "")
   end
-  sortRows(data, s)
+  -- (2.1.14: rows marked fixed, like the Farms tab's Discoveries, stay below, in order)
+  local fixedRows
+  for _, d in ipairs(data) do if d.fixed then fixedRows = fixedRows or {} ; fixedRows[#fixedRows + 1] = d end end
+  if fixedRows then
+    local rest = {}
+    for _, d in ipairs(data) do if not d.fixed then rest[#rest + 1] = d end end
+    sortRows(rest, s)
+    for _, d in ipairs(fixedRows) do rest[#rest + 1] = d end
+    for i = 1, math.max(#data, #rest) do data[i] = rest[i] end
+  else
+    sortRows(data, s)
+  end
   ui.data = data
   if ui.empty then
     local msg = (#data == 0) and opts.empty or nil
@@ -4516,3 +4716,7 @@ function C.ResetWindows()
   if C.ResetWidget then C.ResetWidget() end
   C.Print("window positions reset.")
 end
+-- 2.1.14: Hot Farms whitens the mobs in your zone; redraw when you change zones
+C.On("ZONE_CHANGED_NEW_AREA", function()
+  if (ui.tab == "Hot Farms" or ui.tab == "Farms") and ui.frame and ui.frame:IsShown() and C.After then C.After(1, function() pcall(C.Refresh) end) end
+end)

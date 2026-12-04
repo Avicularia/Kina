@@ -355,12 +355,26 @@ sender:SetScript("OnUpdate", function(self, el)
   if #queue == 0 then self:Hide(); return end
   -- big transfers wait out fights in dungeons and raids
   if InCombatLockdown and InCombatLockdown() and IsInInstance and IsInInstance() then return end
+  -- 2.1.14 (Taylor: Scàrlet's feedback never arrived, even grouped for an hour): a note for
+  -- the network channel that had to wait (channel not joined, or switched off for you) sat
+  -- at the front of the line and held up everything behind it: feedback, its "got it",
+  -- and the group notes. Now, while the channel can't take notes, they wait aside and
+  -- whispers and group notes go past them.
+  local now = C.Now()
   while tokens >= 1 and queue[1] do
-    local item = table.remove(queue, 1)
+    local idx = 1
+    if now < (N.chanWaitUntil or 0) then
+      idx = nil
+      for i, it in ipairs(queue) do if it.kind ~= "CHANNEL" then idx = i; break end end
+      if not idx then break end
+    end
+    local item = table.remove(queue, idx)
     tokens = tokens - 1
     local r = sendOne(item)
-    if r == "wait" then table.insert(queue, 1, item); tokens = 0; break end
-    if not r then table.insert(queue, 1, item); tokens = 0; break end
+    if r == "wait" then
+      table.insert(queue, idx, item)
+      N.chanWaitUntil = now + 3 -- (try the channel again in a few seconds)
+    elseif not r then table.insert(queue, idx, item); tokens = 0; break end
   end
 end)
 N.Queued = function() return #queue end
@@ -378,6 +392,21 @@ function N.Broadcast(msg) if N.Enabled() then push({ kind = "CHANNEL", msg = msg
 -- 2.1.13: to your party or raid only
 function N.ToGroup(msg)
   if N.Enabled() and IsInGroup and IsInGroup() then push({ kind = "GROUP", msg = msg, urgent = true }) end
+end
+-- 2.1.14 (Scàrlet's feedback): a note for one person in your group, sent over the group
+-- too, besides the whisper. T|to|note: only the named player's Kina opens it.
+function N.TellGroup(to, msg)
+  if not (N.Enabled() and to and C.InGroupName and C.InGroupName(to)) then return false end
+  local w = "T|" .. short(to) .. "|" .. msg
+  if #w > 255 then return false end
+  push({ kind = "GROUP", msg = w, urgent = true })
+  return true
+end
+-- both ways at once: whichever arrives first counts (the receivers drop repeats)
+function N.TellAny(to, msg)
+  local a = N.Tell(to, msg)
+  local b = N.TellGroup(to, msg)
+  return a or b
 end
 -- big transfers (a price scan): behind the small notes
 function N.BroadcastBulk(msg) if N.Enabled() and #msg <= 255 then push({ kind = "CHANNEL", msg = msg }) end end
@@ -424,8 +453,8 @@ local function split(msg)
 end
 N.Split = split
 local function dispatch(from, msg, how)
-  heard[from:lower()] = C.Now()
-  C.LearnName(from)
+  -- (2.1.14: a note carried by the network says nothing about its writer being online)
+  if how ~= "POST" then heard[from:lower()] = C.Now(); C.LearnName(from) end
   local kind = msg:match("^([^|]+)")
   for _, fn in ipairs(handlers[kind or ""] or {}) do
     local ok, err = pcall(fn, from, split(msg), msg, how)
@@ -458,6 +487,17 @@ C.On("CHAT_MSG_ADDON", function(_, prefix, msg, how, sender, _target, _zone, _lo
   if how == "CHANNEL" and which == N.current then N.refusedAt = nil; N.lastHeard = C.Now() end
   if isMe(from, msg) then return end
   if how == "CHANNEL" and which and which ~= N.current then return end -- a channel being tried
+  -- 2.1.14: a note for one person, sent over the group: T|to|note
+  do
+    local to, inner = msg:match("^T|([^|]+)|(.+)$")
+    if to then
+      local mine = to:lower() == N.Me():lower() or (N.meFull and to:lower() == N.meFull:lower())
+        or to:lower():match("^(%S+)") == N.Me():lower()
+      if not mine then return end
+      if C.NetLog then pcall(C.NetLog, "in", how, from, inner, true) end
+      return dispatch(from, inner, how)
+    end
+  end
   -- a note passed on from another channel: W|origin|the note
   local origin, inner = msg:match("^W|([^|]+)|(.+)$")
   if origin then
@@ -493,7 +533,7 @@ R.started = nil
 R.lastRN = 0          -- when a relay was last heard on your channel
 R.blockedUntil = 0
 R.hubRelays = {}      -- [name] = { ch, t }: relays heard on the relay channel
-R.TRAVEL = { P = true, V = true, O = true, PS = true, PQ = true, PZB = true, PZ = true, PZE = true }
+R.TRAVEL = { P = true, V = true, O = true, PS = true, PQ = true, PZB = true, PZ = true, PZE = true, X = true, XA = true, RT = true }
 function R.IsRelay() return R.on and rawId(N.RELAY) ~= nil and not disabled(N.RELAY) end
 local function relayPush(msg) push({ kind = "RELAY", msg = msg, urgent = not msg:find("^W|[^|]+|PZ") }) end
 -- other channels' relays heard on the relay channel lately (no point lifting notes if none)
@@ -761,3 +801,142 @@ function N.UpdateBadge()
 end
 function N.badgeShown() return badge ~= nil and badge:IsShown() end
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(3, function() pcall(N.UpdateBadge) end) end
+
+------------------------------------------------------------------ posts: carried by the network
+-- 2.1.14 (Taylor: "being grouped defeats the purpose of the feedback function. The people I
+-- need this to work for will never meet me or be in a group"). A note for someone who may
+-- not be online now (the developer, or a player): it goes out on the network channel, and
+-- every Kina that hears it keeps a copy. Whichever Kina next hears the addressee online
+-- hands it over. The addressee's Kina says "got it" on the channel (XA) and every Kina
+-- drops its copy. So the writer and the reader never have to be online at the same time,
+-- in the same group, or even to have met.
+--   X|id|to|origin|note     to: a character, or "@dev" for the developer
+--   XA|id                   delivered: drop it
+-- Only the notes Kina allows travel this way (feedback and its "got it"); a carried note
+-- can't claim to be from the developer (replies go out on the channel from the
+-- developer's own Kina, which every Kina can check).
+N.POST_KEEP = 14 * 86400
+N.POST_MAX = 300
+N.POST_KINDS = { F = true, K = true, H = true, R = true }
+local function posts()
+  local d = C.db
+  if not d then return {} end
+  if type(d.posts) ~= "table" then d.posts = {} end
+  return d.posts
+end
+N.Posts = posts
+local doneIds = {}   -- delivered (heard XA), so a late copy isn't kept again
+local function postId()
+  local s = ""
+  for _ = 1, 8 do local r = math.random(0, 35); s = s .. string.sub("0123456789abcdefghijklmnopqrstuvwxyz", r + 1, r + 1) end
+  return s
+end
+local function forMe(to)
+  if to == "@dev" then return N.IAmDeveloper() end
+  local t = short(to):lower()
+  return t == N.Me():lower() or (N.meFull and t == N.meFull:lower()) or t:match("^(%S+)") == N.Me():lower()
+end
+local function isFor(to, name)
+  if to == "@dev" then return N.IsDeveloper(name) end
+  local a, b = short(to):lower(), short(name):lower()
+  return a == b or a:match("^(%S+)") == b:match("^(%S+)")
+end
+local function trim()
+  local P, n, oldK, oldT = posts(), 0, nil, nil
+  for k, p in pairs(P) do
+    if C.Now() - (p.t or 0) > N.POST_KEEP then P[k] = nil
+    else n = n + 1; if not oldT or (p.t or 0) < oldT then oldK, oldT = k, p.t or 0 end end
+  end
+  if n > N.POST_MAX and oldK then P[oldK] = nil end
+end
+-- post a note to `to`; returns the id. Your own copy is carried too, so it goes again
+-- (to the channel, every 30 minutes) until someone says it was delivered.
+function N.Post(to, note, id)
+  if not (N.Enabled() and to and note) then return nil end
+  local kind = note:match("^([^|]+)")
+  if not N.POST_KINDS[kind or ""] then return nil end
+  id = id or postId()
+  local msg = string.format("X|%s|%s|%s|%s", id, to, N.MeFull and N.MeFull() or N.Me(), note)
+  if #msg > 255 then return nil end
+  local P = posts()
+  P[id] = P[id] or { to = to, origin = N.MeFull and N.MeFull() or N.Me(), note = note, t = C.Now(), mine = true }
+  P[id].sentAt = C.Now()
+  N.BroadcastBulk(msg)
+  trim()
+  return id
+end
+-- hand over what you carry for `name` (just heard from them). 2.1.14 (Scàrlet's saved
+-- data: her Kina sent her feedback 340 times, and none arrived): she and the developer are
+-- on different realms, and a message to one character doesn't cross realms on Forever,
+-- while the network channel and the group do. So carried notes go out on the network
+-- channel, where the addressee is listening, not to them by name. One carrier is enough:
+-- each waits a few seconds and stays quiet if another carrier has just sent it.
+local lastHand = {}
+local function handOver(name)
+  if not name or name == "" then return end
+  local k = short(name):lower()
+  if lastHand[k] and C.Now() - lastHand[k] < 60 then return end
+  lastHand[k] = C.Now()
+  for id, p in pairs(posts()) do
+    if isFor(p.to, name) and (not p.handedAt or C.Now() - p.handedAt > 300) and (not p.heardAt or C.Now() - p.heardAt > 300) then
+      local wait = math.random(2, 15)
+      local function go()
+        local q = posts()[id]
+        if not q or (q.heardAt and C.Now() - q.heardAt < 20) then return end
+        local msg = string.format("X|%s|%s|%s|%s", id, q.to, q.origin, q.note)
+        if #msg <= 255 then q.handedAt = C.Now(); N.BroadcastBulk(msg); N.TellGroup(name, msg) end
+      end
+      if C.After then C.After(wait, go) else go() end
+    end
+  end
+end
+N.HandOver = handOver
+N.On("X", function(from, f, raw, how)
+  local id, to, origin = f[2], f[3], f[4]
+  if not (id and to and origin) or doneIds[id] then return end
+  local note = raw:match("^X|[^|]*|[^|]*|[^|]*|(.*)$")
+  if not note or note == "" then return end
+  local kind = note:match("^([^|]+)")
+  if not N.POST_KINDS[kind or ""] then return end
+  if forMe(to) then
+    doneIds[id] = true
+    posts()[id] = nil
+    -- the note, as if its writer had sent it
+    dispatch(origin, note, "POST")
+    N.Broadcast("XA|" .. id)
+    if how == "WHISPER" then N.Tell(from, "XA|" .. id) end
+    return
+  end
+  -- not for you: carry it (unless you're its writer); note that it was just sent
+  local P = posts()
+  if P[id] then P[id].heardAt = C.Now(); return end
+  if short(origin):lower() == N.Me():lower() then return end
+  P[id] = { to = to, origin = origin, note = note, t = C.Now(), heardAt = C.Now() }; trim()
+end)
+N.On("XA", function(_, f)
+  local id = f[2]
+  if not id then return end
+  doneIds[id] = true
+  local p = posts()[id]
+  posts()[id] = nil
+  if p and p.mine and C.Feedback and C.Feedback.PostDelivered then pcall(C.Feedback.PostDelivered, id) end
+end)
+-- whoever speaks is online: hand over what you carry for them
+do
+  local real = dispatch
+  dispatch = function(from, msg, how)
+    real(from, msg, how)
+    if how ~= "POST" and from and from ~= "" then pcall(handOver, from) end
+  end
+  N.Dispatch = dispatch
+end
+-- your own posts go out again every 30 minutes until delivered
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(300, function()
+  for id, p in pairs(posts()) do
+    if p.mine and C.Now() - (p.sentAt or 0) > 1800 then
+      p.sentAt = C.Now()
+      local msg = string.format("X|%s|%s|%s|%s", id, p.to, p.origin, p.note)
+      if #msg <= 255 then N.BroadcastBulk(msg) end
+    end
+  end
+end) end

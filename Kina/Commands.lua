@@ -105,6 +105,16 @@ SlashCmdList.KINA = function(msg)
   elseif (cmd == "bags" or cmd == "farms" or cmd == "deals" or cmd == "vendor" or cmd == "crafts" or cmd == "favor"
       or cmd == "track" or cmd == "ledger" or cmd == "session") and rest == "" then
     C.Toggle(cmd:sub(1, 1):upper() .. cmd:sub(2))
+  elseif cmd == "keep" then -- 2.1.14: never auto-sell this item (again to undo)
+    local id = C.ItemIDFromLink(rest) or tonumber(rest)
+    if not (id and C.AutoSell) then C.Print("/kina keep <shift-click an item>: auto-sell never sells it (again to undo).")
+    else
+      local now = not C.AutoSell.Kept(id)
+      C.AutoSell.Keep(id, now)
+      C.Print((now and "kept: auto-sell won't sell " or "auto-sell may sell ") .. (rest ~= "" and rest or ("item " .. id)) .. " again" .. (now and "" or "."))
+    end
+  elseif cmd == "route" or cmd == "stop" then -- 2.1.14: /kina route stop, /kina stop
+    if C.Route and C.Route.Stop("stopped") then C.Print("route ended.") else C.Print("no route running.") end
   elseif cmd == "stock" and rest == "" then C.Toggle("Track")
   elseif cmd == "track" then
     local id = C.ItemIDFromLink(rest) or tonumber(rest)
@@ -134,6 +144,9 @@ SlashCmdList.KINA = function(msg)
   elseif cmd == "pardon" then if C.Rules then C.Rules.OfferPardon() end
   elseif cmd == "share" then if C.Mentor then C.Mentor.Share(); C.Mentor.CopyBox() end
   elseif cmd == "link" then if C.Mentor then C.Mentor.CopyBox() end
+  elseif cmd == "feedback" and rest and rest:lower():match("^check") or cmd == "fbcheck" then
+    -- 2.1.14 (Scàrlet's feedback never arrived): what feedback is waiting on, in plain words
+    if C.Feedback and C.Feedback.Check then C.Feedback.Check() end
   elseif cmd == "feedback" then C.Toggle("Help"); if C.ShowHelpTopic then C.ShowHelpTopic("Feedback") end
   elseif cmd == "net" or cmd == "network" or cmd == "log" then if C.NetLogUI then C.NetLogUI.Toggle() end
   elseif cmd == "prices" or cmd == "ah" or cmd == "price" then if C.Prices then C.Prices.Toggle() end

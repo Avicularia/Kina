@@ -417,7 +417,7 @@ do
       end
       playId = playId + 1
       local mine = playId
-      if C.After then C.After(27, function() if playId == mine then handle = nil; musicBack() end end) end -- 1.0.5: the theme ends at its first fade-out (26.6 s)
+      if C.After then C.After(28, function() if playId == mine then handle = nil; musicBack() end end) end -- 1.0.5: the theme ends at its first fade-out (2.1.14: 27.6 s, so the last big hit rings out)
       return true
     end
     return false
