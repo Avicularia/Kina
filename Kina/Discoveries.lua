@@ -14,6 +14,12 @@ C.Discoveries = D
 D.LIVE_MIN = 5000            -- 50s a trip or batch
 local live, liveAt
 local function name(id) local r = C.Item and C.Item(id); return (r and r.name) or ("item " .. id) end
+-- 2.2.1 (QA): only what really sells: sales a day from your scans (3+ observations)
+local function perDay(id)
+  local v = C.market and C.market.vel and C.market.vel[id]
+  return v and (v.n or 0) >= 3 and (v.v or 0) * 24 or nil
+end
+D.PerDay = perDay
 function D.Live()
   local t = GetTime and GetTime() or 0
   if live and liveAt and t - liveAt < 60 then return live end
@@ -21,9 +27,10 @@ function D.Live()
   local ok, flips = pcall(C.VendorFlips)
   for i, f in ipairs(ok and flips or {}) do
     if i > 4 then break end
-    local per = math.min(f.stock or 20, math.max(1, math.floor((f.listed or 0) * 0.1)))
+    local pd = perDay(f.id)
+    local per = pd and math.min(f.stock or 20, math.floor(pd * 0.25)) or 0 -- your share: a quarter of a day's sales (vanished listings include cancels and reposts)
     local o = C.db.offers and C.db.offers[f.id]
-    if f.net * per >= D.LIVE_MIN then
+    if per >= 1 and f.net * per >= D.LIVE_MIN then
       live[#live + 1] = { id = "vf" .. f.id, live = true, name = name(f.id) .. ": vendor to AH", where = f.where or "", gph = f.net * per, unit = "a trip", est = true,
         steps = { { text = string.format("Buy %d from %s (%s each)", per, f.who or "the vendor", C.Money(f.buy)), map = o and o.map, x = o and o.x, y = o and o.y },
           { text = string.format("List on the AH at about %s", C.Money(f.ah)) } } }
@@ -33,9 +40,10 @@ function D.Live()
   local n = 0
   for _, r in ipairs(ok2 and rows or {}) do
     if n >= 3 then break end
-    if (r.status == "learned" or r.status == "can") and r.profit and r.cost and r.cost > 0 and (r.listed or 0) > 0
-      and r.profit >= 2000 and r.profit / r.cost >= 0.3 and not r.merchant then
-      local per = math.max(1, math.min(20, math.floor((r.listed or 0) * 0.1)))
+    local pd = perDay(r.out)
+    if (r.status == "learned" or r.status == "can") and r.profit and r.cost and r.cost > 0 and not r.bound
+      and pd and pd >= 4 and r.profit >= 2000 and r.profit / r.cost >= 0.3 and not r.merchant and not r.viaVendor then
+      local per = math.min(20, math.floor(pd * 0.25))
       if r.profit * per >= D.LIVE_MIN then
         n = n + 1
         live[#live + 1] = { id = "cr" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and sell", where = r.prof or "",

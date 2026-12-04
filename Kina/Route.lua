@@ -18,25 +18,53 @@ R.DOTS = 10            -- minimap line dots
 local ARROW = "Interface\\AddOns\\Kina\\Media\\route_arrow"
 local DOT = "Interface\\AddOns\\Kina\\Media\\route_dot"
 
--- Dungeon entrances (outdoor map, x, y in percent). Approximate: once a Kina player walks in, Kina
--- uses where they actually were the moment before they zoned (C.db.entrances, shared below).
+-- Dungeon entrances (outdoor map, x, y in percent). 2.2.1 (QA): WoW Forever's own list (game data,
+-- as ForeverDungeonJournal records it), with its new dungeons and every wing; the 2.2.0 list was
+-- from memory and had Ragefire Chasm and the Stockade wrong. Once a Kina player walks in, Kina uses
+-- where they actually were the moment before they zoned (C.db.entrances).
 R.ENTRANCES = {
-  ["The Deadmines"] = { 1436, 42.6, 71.8 }, ["Wailing Caverns"] = { 1413, 46.0, 36.4 },
-  ["Shadowfang Keep"] = { 1421, 44.8, 67.8 }, ["Blackfathom Deeps"] = { 1440, 14.1, 13.9 },
-  ["The Stockade"] = { 1453, 50.3, 66.3 }, ["Gnomeregan"] = { 1426, 24.4, 39.8 },
-  ["Razorfen Kraul"] = { 1413, 42.3, 89.9 }, ["Razorfen Downs"] = { 1413, 49.0, 93.9 },
-  ["Scarlet Monastery"] = { 1420, 82.6, 33.8 }, ["Uldaman"] = { 1418, 44.4, 12.2 },
-  ["Zul'Farrak"] = { 1446, 38.7, 20.0 }, ["Maraudon"] = { 1443, 29.1, 62.5 },
-  ["Sunken Temple"] = { 1435, 69.6, 53.5 }, ["The Temple of Atal'Hakkar"] = { 1435, 69.6, 53.5 },
-  ["Blackrock Depths"] = { 1427, 34.8, 85.3 }, ["Blackrock Spire"] = { 1427, 34.8, 85.3 },
-  ["Dire Maul"] = { 1444, 58.8, 44.6 }, ["Scholomance"] = { 1422, 69.4, 72.8 },
-  ["Stratholme"] = { 1423, 31.3, 15.7 }, ["Ragefire Chasm"] = { 1454, 52.0, 58.0 },
+  ["Alcaz Prison"] = { 1445, 75.3, 14.1 }, ["Blackfathom Deeps"] = { 1440, 14.5, 14.2 },
+  ["Blackmaw Hold"] = { 1447, 38.6, 33.2 }, ["Blackrock Depths"] = { 1427, 34.8, 84.0 },
+  ["Blackrock Spire"] = { 1427, 34.8, 84.0 }, ["City of Dalaran"] = { 1416, 8.5, 59.3 },
+  ["Dire Maul"] = { 1444, 59.0, 45.0 }, ["Dire Maul: East"] = { 1444, 59.0, 45.0 },
+  ["Dire Maul: North"] = { 1444, 59.0, 45.0 }, ["Dire Maul: West"] = { 1444, 59.0, 45.0 },
+  ["Excavation Site: Wetlands"] = { 1437, 47.7, 56.2 }, ["Gnomeregan"] = { 1426, 24.3, 39.8 },
+  ["Hall of Thanes"] = { 1455, 43.5, 52.0 }, ["Krol'dok Stronghold"] = { 2548, 37.5, 37.3 },
+  ["Lower Blackrock Spire"] = { 1427, 34.8, 84.0 }, ["Maraudon"] = { 1443, 29.1, 62.5 },
+  ["Ragefire Chasm"] = { 1454, 52.6, 49.0 }, ["Razorfen Downs"] = { 1413, 50.0, 92.0 },
+  ["Razorfen Kraul"] = { 1413, 42.9, 90.2 }, ["Ruins of Lordaeron"] = { 1420, 63.4, 67.4 },
+  ["Scarlet Monastery"] = { 1420, 82.6, 33.8 }, ["Scarlet Monastery: Armory"] = { 1420, 82.6, 33.8 },
+  ["Scarlet Monastery: Cathedral"] = { 1420, 82.6, 33.8 }, ["Scarlet Monastery: Graveyard"] = { 1420, 84.8, 30.4 },
+  ["Scarlet Monastery: Library"] = { 1420, 85.4, 32.4 }, ["Scholomance"] = { 1422, 69.7, 73.2 },
+  ["Shadowfang Keep"] = { 1421, 44.8, 67.8 }, ["Shaper's Terrace"] = { 1449, 48.1, 6.1 },
+  ["Stratholme"] = { 1423, 27.7, 10.4 }, ["Stratholme: Living"] = { 1423, 27.7, 10.4 },
+  ["Stratholme: Undead"] = { 1423, 41.6, 17.1 }, ["Sunken Temple"] = { 1435, 69.5, 53.5 },
+  ["The Deadmines"] = { 1436, 42.5, 71.7 }, ["The Drowned City"] = { 1434, 21.4, 27.9 },
+  ["The Stockade"] = { 1453, 52.4, 70.0 }, ["The Temple of Atal'Hakkar"] = { 1435, 69.5, 53.5 },
+  ["Uldaman"] = { 1418, 44.3, 12.0 }, ["Upper Blackrock Spire"] = { 1427, 34.8, 84.0 },
+  ["Wailing Caverns"] = { 1413, 46.0, 36.4 }, ["Zul'Farrak"] = { 1446, 38.7, 20.0 },
 }
-function R.Entrance(name)
+-- 2.2.1 (QA): dungeons by area id too (Hot Farms names a dungeon from its area id with the game's
+-- own lookup; if a name ever differs, the id still finds the entrance)
+R.AREA = { [1581] = "The Deadmines", [718] = "Wailing Caverns", [209] = "Shadowfang Keep", [719] = "Blackfathom Deeps",
+  [717] = "The Stockade", [721] = "Gnomeregan", [491] = "Razorfen Kraul", [722] = "Razorfen Downs", [796] = "Scarlet Monastery",
+  [1337] = "Uldaman", [1176] = "Zul'Farrak", [2100] = "Maraudon", [1477] = "Sunken Temple", [1584] = "Blackrock Depths",
+  [1583] = "Blackrock Spire", [2557] = "Dire Maul", [2057] = "Scholomance", [2017] = "Stratholme", [2437] = "Ragefire Chasm" }
+local function norm(s) return (tostring(s or ""):lower():gsub("^the ", ""):gsub("[^%w]", "")) end
+function R.Entrance(name, area)
+  if area and R.AREA[area] then name = name or R.AREA[area] end
   if not name then return nil end
   local own = C.db and type(C.db.entrances) == "table" and C.db.entrances[name]
   if own and own.map then return { own.map, own.x * 100, own.y * 100, learned = true } end
-  return R.ENTRANCES[name]
+  if R.ENTRANCES[name] then return R.ENTRANCES[name] end
+  if area and R.AREA[area] and R.ENTRANCES[R.AREA[area]] then return R.ENTRANCES[R.AREA[area]] end
+  -- "the" or punctuation differs, or a wing ("Scarlet Monastery: Library")
+  local n = norm(name)
+  for k, e in pairs(R.ENTRANCES) do
+    local kn = norm(k)
+    if kn == n or kn:sub(1, #n) == n or n:sub(1, #kn) == kn then return e end
+  end
+  return nil
 end
 
 ------------------------------------------------------------------ positions
@@ -246,7 +274,7 @@ function C.RouteTo(npc)
   local H = C.Hot
   local r = H and H.Info and H.Info(npc)
   if r and H.IsDungeon(r) then
-    local e = R.Entrance(r.zone)
+    local e = R.Entrance(r.zone, r.area)
     if e then return C.RouteToPoint(e[1], e[2], e[3], (r.zone or "Dungeon") .. " entrance (" .. (r.name or "") .. ")", { dungeon = r.zone }) end
     C.Print("no entrance known for " .. tostring(r.zone) .. " yet.")
     return false

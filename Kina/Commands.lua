@@ -113,7 +113,7 @@ SlashCmdList.KINA = function(msg)
       C.AutoSell.Keep(id, now)
       C.Print((now and "kept: auto-sell won't sell " or "auto-sell may sell ") .. (rest ~= "" and rest or ("item " .. id)) .. " again" .. (now and "" or "."))
     end
-  elseif cmd == "route" or cmd == "stop" then -- 2.1.14: /kina route stop, /kina stop
+  elseif cmd == "route" then -- 2.1.14: /kina route stop (2.2.1 QA: "/kina stop" stops your farm, as always)
     if C.Route and C.Route.Stop("stopped") then C.Print("route ended.") else C.Print("no route running.") end
   elseif cmd == "stock" and rest == "" then C.Toggle("Track")
   elseif cmd == "track" then

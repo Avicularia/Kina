@@ -22,6 +22,9 @@ A.MIN_WAIT, A.MAX_WAIT, A.STALL, A.QUIET = 1.5, 15, 3, 1.2
 A.SPACING = 0.35
 A.FRESH_HOURS = 24
 
+-- item classes auto-sell never touches: you use them, learn them or carry things in them
+A.KEEP_CLASSES = { [0] = "consumable (food, potions, scrolls)", [1] = "bag", [5] = "reagent", [6] = "ammo",
+  [9] = "recipe", [11] = "quiver", [13] = "key" }
 function A.On() return C.settings and C.settings.autoSell == true end
 local function keep() C.db.keep = type(C.db.keep) == "table" and C.db.keep or {}; return C.db.keep end
 function A.Kept(id) return keep()[id] ~= nil end
@@ -66,6 +69,9 @@ function A.Verdict(id)
   if r.q == 0 then return nil, "grey: left to your junk seller" end
   if C.IsGear(r) then return nil, "gear" end
   if r.cls == 12 then return nil, "quest item" end
+  -- 2.2.1 (QA, Dec 4): things you carry to use. The dry run on Taylor's real bags sold food and a
+  -- healing potion because the vendor paid 6c against the AH's 5c.
+  if A.KEEP_CLASSES[r.cls] then return nil, A.KEEP_CLASSES[r.cls] end
   if A.Kept(id) then return nil, "you keep it" end
   if C.IsTracked and C.IsTracked(id) then return nil, "tracked" end
   if knownMats()[id] then return nil, "a material for your recipes" end
@@ -74,7 +80,8 @@ function A.Verdict(id)
   if not (x and x.vendor and x.vendor > 0) then return nil, "no vendor price" end
   if not (x.homeLow or x.bbLow) then return nil, "no AH price yet" end
   local age = C.ScanAgeMinutes and C.ScanAgeMinutes()
-  if not age or age > A.FRESH_HOURS * 60 then return nil, "AH prices too old" end
+  -- (2.2.1: a scan time in the future, from a wrong clock, isn't "fresh")
+  if not age or age < -60 or age > A.FRESH_HOURS * 60 then return nil, "AH prices too old" end
   local other = math.max(x.homeNet or 0, x.bbNet or 0, x.de or 0)
   if x.vendor < other * A.EDGE then return nil, "sells better elsewhere" end
   return x.vendor, other

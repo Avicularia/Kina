@@ -375,18 +375,29 @@ function B.MyLinkEntry()
   local _, cls = UnitClass and UnitClass("player")
   return { n = me(), a = myUid(), gu = B.MyGuild(), c = cls, l = UnitLevel and UnitLevel("player") }
 end
-function B.SendLink()
+-- 2.2.1 (QA, Dec 4: Taylor wants the channel kept open for AH scans and mob data): who's on which
+-- account and guild almost never changes, but 2.2.0 said it every 5 minutes (LK) and passed others'
+-- along every 5 minutes (LJ): half of all new traffic. Now: your own at login and when your guild or
+-- level changes, else every 30 minutes; others' every 30 minutes; both at the lowest priority.
+B.LINK_EVERY = 1800
+local lastLink, lastLinkMsg, lastLinkGossip = 0, nil, 0
+function B.SendLink(force)
   local N = C.Net
-  if not (N and N.Broadcast and N.Enabled and N.Enabled()) then return end
+  if not (N and N.BroadcastBulk and N.Enabled and N.Enabled()) then return end
   if C.ShareData and not C.ShareData() then return end -- (sharing off: not even this)
   local m = B.MyLinkEntry()
   if not (m.a and okName(m.n)) then return end
-  N.Broadcast("LK|" .. linkOut(m))
+  local msg = "LK|" .. linkOut(m)
+  if not force and msg == lastLinkMsg and C.Now() - lastLink < B.LINK_EVERY then return end
+  lastLink, lastLinkMsg = C.Now(), msg
+  N.BroadcastBulk(msg)
 end
 local linkGossipAt = {}
-function B.GossipLinks()
+function B.GossipLinks(force)
   local N = C.Net
   if not (N and N.BroadcastBulk and N.Enabled and N.Enabled()) then return end
+  if not force and C.Now() - lastLinkGossip < B.LINK_EVERY then return end
+  lastLinkGossip = C.Now()
   local list = {}
   for k, x in pairs(links()) do
     if x.a and C.Now() - (x.t or 0) < 60 * 86400 then list[#list + 1] = { k = k, x = x } end

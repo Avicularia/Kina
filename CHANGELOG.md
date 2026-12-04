@@ -1,3 +1,12 @@
+# Kina 2.2.1
+
+**Fixes from QA of 2.2.0**
+- Fixed: /kina stop stops your farm again (2.2.0 sent it to the route arrow instead).
+- Auto-sell never sells consumables (food, potions, scrolls), ammo, bags, recipes or reagents, even when the vendor pays a copper more.
+- Kina Route uses WoW Forever's own dungeon entrance list: every new Forever dungeon and wing, and corrected Ragefire Chasm and Stockade entrances.
+- Kina Discoveries only list things that really sell (measured sales, nothing Bind on Pickup) and size each batch to what sells in a day. A few 2.2.0 entries overstated their gold.
+- Less network chatter: who's on which account and guild is shared every 30 minutes instead of every 5 (about 40% less traffic per Kina), leaving more room for prices and mob data.
+
 # Kina 2.2.0
 
 **The Farms tab**

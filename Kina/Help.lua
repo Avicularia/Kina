@@ -71,7 +71,8 @@ local TOPICS = {
     "Off by default: Settings > |cffffc54aAuto-sell vendor items|r.\n\nAt a merchant, Kina sells the items the vendor pays clearly more for "
       .. "(15%) than anywhere else: your auction house, Booty Bay's, or disenchanting. It needs AH prices under a day old, and an AH price "
       .. "for the item (no price isn't the same as worthless).\n"
-      .. H("It never sells") .. "Grey items (that's your junk seller's job), gear, quest items, materials for recipes you know, items you "
+      .. H("It never sells") .. "Grey items (that's your junk seller's job), gear, food, potions and other consumables, ammo, bags, "
+      .. "recipes, reagents, quest items, materials for recipes you know, items you "
       .. "track, and anything you keep: /kina keep and shift-click the item (again to undo). Items it would sell say so in their tooltip.\n"
       .. H("After your junk seller") .. "Kina waits until your junk addon (or you) has sold the greys, then sells, 12 at most, so its items "
       .. "are the newest on the merchant's Buyback tab and every one can be bought back. Chat lists what it sold. When more are left, "
@@ -312,6 +313,9 @@ local TOPICS = {
     .. G .. "/kina partner|r  your Kina Partner (name to ask, end to stop)\n"
     .. G .. "/kina start|r, " .. G .. "/kina stop|r  start or stop a farm\n"
     .. G .. "/kina scan|r  scan the auction house\n"
+    .. G .. "/kina route stop|r  end the route arrow\n"
+    .. G .. "/kina keep|r + shift-click an item  auto-sell never sells it (again to undo)\n"
+    .. G .. "/kina feedback check|r  why a feedback message is still waiting\n"
     .. G .. "/kp|r  open Prices (" .. G .. "/kp name|r to search)" },
 }
 C.HelpTopics = TOPICS
