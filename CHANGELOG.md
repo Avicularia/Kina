@@ -1,3 +1,13 @@
+# Kina 2.3.0
+
+**Play on two PCs**
+- Kina now carries your progress between your PCs: Renown and the rest of your season, your streak, farm history, cards, the commendations you gave and the items you keep.
+- Automatic: install the free **Kina Sync** program on both PCs (on Kina's GitHub page, under Releases) and pick a cloud folder both already sync (Google Drive, OneDrive or Dropbox). It starts with Windows and, while WoW is closed, carries each PC's copy to the other. At your next login Kina merges it and tells you what came over.
+- By hand: `/kina export` on the PC you just played, copy the code; `/kina import` on the other PC and paste it.
+- Safe by design: a merge only ever raises numbers and adds what's missing, nothing is deleted, damaged or edited copies are skipped, and `/kina sync undo` puts back what you had. `/kina sync` shows what Kina sees.
+- Kina's download now has a second small folder, **Kina_Sync**: keep it next to Kina.
+- Don't point both PCs' WoW folders at one shared cloud folder: whichever saves last overwrites the other. Help > Two PCs explains.
+
 # Kina 2.2.3
 
 **Search works on every page**

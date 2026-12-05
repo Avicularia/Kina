@@ -105,6 +105,19 @@ SlashCmdList.KINA = function(msg)
   elseif (cmd == "bags" or cmd == "farms" or cmd == "deals" or cmd == "vendor" or cmd == "crafts" or cmd == "favor"
       or cmd == "track" or cmd == "ledger" or cmd == "session") and rest == "" then
     C.Toggle(cmd:sub(1, 1):upper() .. cmd:sub(2))
+  elseif cmd == "export" and C.Sync then -- 2.3.0: your progress, to carry to your other PC
+    C.Sync.ShowExport()
+  elseif cmd == "import" and C.Sync then
+    if rest ~= "" then
+      local ok, why = C.Sync.ImportCode(rest)
+      if not ok then C.Print("|cffff8040Kina sync:|r " .. tostring(why)) end
+    else C.Sync.ShowImport() end
+  elseif cmd == "sync" and C.Sync then
+    if rest:lower() == "undo" then C.Sync.Undo()
+    else
+      C.Print("Kina sync (/kina export, /kina import, /kina sync undo):")
+      for _, l in ipairs(C.Sync.Status()) do C.Print("  " .. l) end
+    end
   elseif cmd == "keep" then -- 2.1.14: never auto-sell this item (again to undo)
     local id = C.ItemIDFromLink(rest) or tonumber(rest)
     if not (id and C.AutoSell) then C.Print("/kina keep <shift-click an item>: auto-sell never sells it (again to undo).")

@@ -1,0 +1,1 @@
+-- Kina Sync: only holds a small saved file (KinaSyncOut, KinaSyncIn). Kina does the work.

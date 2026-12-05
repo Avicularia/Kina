@@ -67,6 +67,21 @@ local TOPICS = {
       .. "or when you start another. Shift-drag the arrow to move it.\n"
       .. H("Other Kina here") .. "The Crowd column counts Kina players killing that mob right now (each Kina says so while it farms; "
       .. "after 25 quiet minutes they drop off). More players there means fewer spawns each, so the hour shrinks." },
+  { "Two PCs",
+    "WoW keeps each PC's saved data separately, and addons can't read files, so on its own each PC only knows what you "
+      .. "did on it. Kina carries your progress across two ways:\n"
+      .. H("Automatic: the Kina Sync program") .. "Install Kina Sync (on Kina's GitHub page) on both PCs and pick a cloud folder both "
+      .. "already sync (Google Drive, OneDrive or Dropbox). It starts with Windows and, while WoW is closed, carries each PC's copy "
+      .. "to the other. At your next login Kina merges it and says so in chat. Cards come along too.\n"
+      .. H("By hand: export and import") .. "On the PC you just played: |cffffc54a/kina export|r and copy the code. On the other PC: "
+      .. "|cffffc54a/kina import|r and paste it. Carries your Renown and season, streak, farms, commendations given and kept items "
+      .. "(not cards).\n"
+      .. H("Safe by design") .. "A merge only ever raises numbers and adds what's missing: the higher Renown, Kina XP, gold and kill "
+      .. "counts, every farm and commendation from both PCs, the streak with the newest day. Nothing is deleted. A copy that's damaged "
+      .. "or edited is skipped. |cffffc54a/kina sync undo|r puts back what you had before the last merge, and |cffffc54a/kina sync|r "
+      .. "shows what Kina sees.\n"
+      .. H("Don't share one folder") .. "Don't point both PCs' WoW folders at the same cloud folder: whichever PC saves last overwrites "
+      .. "the other's progress. Each PC keeps its own; Kina Sync carries the copies." },
   { "Auto-sell",
     "Off by default: Settings > |cffffc54aAuto-sell vendor items|r.\n\nAt a merchant, Kina sells only two kinds of item: "
       .. "|cff9d9d9dgrey junk|r your junk seller left behind, and unbound weapons and armor the vendor pays clearly more for (15%) than "
@@ -319,6 +334,8 @@ local TOPICS = {
     .. G .. "/kina scan|r  scan the auction house\n"
     .. G .. "/kina route stop|r  end the route arrow\n"
     .. G .. "/kina keep|r + shift-click an item  auto-sell never sells it (again to undo)\n"
+    .. G .. "/kina export|r, " .. G .. "/kina import|r  carry your progress to your other PC by copy and paste\n"
+    .. G .. "/kina sync|r  what Kina sees of your other PC  ·  " .. G .. "/kina sync undo|r  undo the last merge\n"
     .. G .. "/kina feedback check|r  why a feedback message is still waiting\n"
     .. G .. "/kp|r  open Prices (" .. G .. "/kp name|r to search)" },
 }

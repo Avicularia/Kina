@@ -30,7 +30,7 @@ jobs:
             if [ "$OLD" = "$VER" ]; then echo "Version unchanged ($VER): nothing to upload"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; fi
             echo "Version $OLD -> $VER"
           fi
-          zip -qr "Kina-$VER.zip" Kina
+          zip -qr "Kina-$VER.zip" Kina Kina_Sync
           # this version's notes: the top section of CHANGELOG.md
           awk 'NR==1{print; next} /^# Kina /{exit} {print}' CHANGELOG.md > notes.md
           echo "VER=$VER" >> "$GITHUB_ENV"

@@ -5,10 +5,10 @@
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.2.3
+## Version: 2.3.0
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
-## OptionalDeps: ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
+## OptionalDeps: Kina_Sync, ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
 ## X-Category: Auction/Economy
 
 Core.lua
@@ -70,6 +70,7 @@ Vouch.lua
 Season.lua
 Progress.lua
 Board.lua
+Sync.lua
 Crowd.lua
 FarmWorth.lua
 DiscoveriesData.lua
