@@ -593,6 +593,19 @@ function K.Glow(f, size)
   glows[f] = g
   K.UpdateGlows()
 end
+function K.OpenFeedback()
+  if C.Toggle then
+    local u = C.ui
+    if not (u and u.frame and u.frame:IsShown()) then C.Toggle("Help") end
+    if u and u.frame then C.ui.tab = "Help" end
+  end
+  if C.ShowHelpTopic then C.ShowHelpTopic("Feedback") end
+end
+function K.FeedbackAlert()
+  local ok, n = pcall(function() return C.Feedback and C.Feedback.Unread and C.Feedback.Unread() or 0 end)
+  return ok and (n or 0) > 0
+end
+
 local pulse, t0 = false, 0
 function K.UpdateGlows(standing)
   if not standing then
@@ -643,6 +656,28 @@ function K.PlaqueFX(plate, w, h, count)
   end
   local t, nextSweep, sweepT = 0, 2, nil
   local flashT -- 0.9.3: a quick flare (a new tab opened)
+  -- 2.2.2 (Taylor: "the animated glow around the kina logo just needs to pulsate red" while
+  -- feedback is unread; click it to open Feedback)
+  local red, chk = false, 1
+  local hit = CreateFrame("Button", nil, plate)
+  hit:SetAllPoints(clip); hit:SetFrameLevel(plate:GetFrameLevel() + 6); hit:Hide()
+  hit:SetScript("OnClick", function() K.OpenFeedback() end)
+  hit:SetScript("OnEnter", function(s)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Unread feedback", 1, 0.3, 0.3)
+    GameTooltip:AddLine("Click to read it.", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  hit:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  local function setRed(on)
+    red = on
+    hit:SetShown(on)
+    if on then halo:SetVertexColor(1, 0.12, 0.10) else halo:SetVertexColor(1, 0.59, 0) end
+    for _, p in ipairs(sparks) do
+      if on then p.tex:SetVertexColor(1, 0.25, 0.2) else p.tex:SetVertexColor(1, 0.67, 0.2) end
+    end
+  end
   C.GuardScript(fx, "OnUpdate", "Cosmetics:523", function(_, el)
     if el > 0.2 then el = 0.2 end
     t = t + el
@@ -651,7 +686,10 @@ function K.PlaqueFX(plate, w, h, count)
       flashT = flashT + el
       if flashT >= 0.45 then flashT = nil else boost = math.sin(flashT / 0.45 * math.pi) * 0.45 end
     end
-    halo:SetAlpha(math.min(1, 0.55 + 0.30 * math.sin(t * 1.6) + boost))
+    chk = chk + el
+    if chk >= 1 then chk = 0; local a = K.FeedbackAlert(); if a ~= red then setRed(a) end end
+    if red then halo:SetAlpha(0.35 + 0.65 * math.abs(math.sin(t * 2.4))) -- a stronger, faster pulse
+    else halo:SetAlpha(math.min(1, 0.55 + 0.30 * math.sin(t * 1.6) + boost)) end
     -- the sweep: across the plate in 0.9 s, every 5-7 s
     if not sweepT and t >= nextSweep then sweepT = 0 end
     if sweepT then

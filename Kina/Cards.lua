@@ -199,7 +199,7 @@ local function makeCard(parent)
   b.sub = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.sub:SetPoint("TOP", b.name, "BOTTOM", 0, -1); b.sub:SetWidth(CW - 14)
   if b.sub.SetWordWrap then b.sub:SetWordWrap(false) end
   b.sub:SetTextColor(0.9, 0.84, 0.63)
-  local plateY = -5 - CH * 0.56
+  local plateY = -5 - CH * 0.50 -- (2.2.2: 12px higher, so the gold and best-drop lines fit inside the border)
   b.plate = o:CreateTexture(nil, "ARTWORK"); b.plate:SetTexture(MEDIA .. "Cos\\level_plate"); b.plate:SetSize(30, 30); b.plate:SetPoint("CENTER", b, "TOP", 0, plateY)
   b.num = C.Text(o, "OVERLAY", "GameFontHighlight"); b.num:SetPoint("CENTER", b.plate, "CENTER", 0, 1)
   if C.Cos and C.Cos.Font then C.Cos.Font(b.num, 10, "OUTLINE") end
@@ -210,11 +210,13 @@ local function makeCard(parent)
   b.fill = o:CreateTexture(nil, "OVERLAY"); b.fill:SetHeight(4); b.fill:SetPoint("LEFT", b.tray, "LEFT", 1, 0)
   b.kills = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.kills:SetPoint("TOP", b.tray, "BOTTOM", 0, -4)
   b.kills:SetTextColor(0.9, 0.84, 0.63)
-  b.goldL = C.Text(o, "OVERLAY", "GameFontDisableSmall"); b.goldL:SetPoint("TOPLEFT", b, "TOPLEFT", 14, plateY - 64); b.goldL:SetText("Gold earned")
-  b.gold = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.gold:SetPoint("TOPRIGHT", b, "TOPRIGHT", -14, plateY - 64)
-  b.dropL = C.Text(o, "OVERLAY", "GameFontDisableSmall"); b.dropL:SetPoint("TOPLEFT", b.goldL, "BOTTOMLEFT", 0, -3); b.dropL:SetText("Best drop")
-  b.drop = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.drop:SetPoint("TOPRIGHT", b.gold, "BOTTOMRIGHT", 0, -3); b.drop:SetWidth(CW * 0.55); b.drop:SetJustifyH("RIGHT")
+  -- 2.2.2 (Taylor: "the text formatting is off"): label and value collided on a 140-wide card and
+  -- the second line ran under the border. Now two centered lines: "48s 16c earned", "Best: Strider Meat".
+  b.gold = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.gold:SetPoint("TOP", b.kills, "BOTTOM", 0, -3); b.gold:SetWidth(CW - 24)
+  if b.gold.SetWordWrap then b.gold:SetWordWrap(false) end
+  b.drop = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.drop:SetPoint("TOP", b.gold, "BOTTOM", 0, -2); b.drop:SetWidth(CW - 24)
   if b.drop.SetWordWrap then b.drop:SetWordWrap(false) end
+  b.goldL, b.dropL = b.gold, b.drop -- (old names)
   b.drop:SetTextColor(0.56, 0.83, 1)
   b.flame = o:CreateTexture(nil, "OVERLAY"); b.flame:SetTexture(MEDIA .. "UI\\hot_fire"); b.flame:SetTexCoord(0.25, 0.5, 0, 0.25)
   b.flame:SetSize(22, 22); b.flame:SetPoint("TOPRIGHT", -6, -5); b.flame:SetBlendMode("ADD")
@@ -285,11 +287,11 @@ local function paint(b, c, clickable)
   local mine = c.gold ~= nil
   b.goldL:SetShown(mine and earned); b.gold:SetShown(mine and earned); b.dropL:SetShown(mine and earned); b.drop:SetShown(mine and earned)
   if mine and earned then
-    b.gold:SetText(GOLD .. C.Money(math.floor((c.gold or 0) + 0.5)) .. "|r")
+    b.gold:SetText(GOLD .. C.Money(math.floor((c.gold or 0) + 0.5)) .. "|r" .. GREY .. " earned|r")
     local id = bestDrop(c.npc)
     local nm = id and C.ItemName and C.ItemName(id)
     if not nm and id and GetItemInfo then nm = GetItemInfo(id) end
-    b.drop:SetText(nm or (GREY .. "-|r"))
+    b.drop:SetText(nm and (GREY .. "Best: |r" .. nm) or (GREY .. "Best: -|r"))
   end
   b.flame:SetShown(c.hot and true or false)
   b:Show()

@@ -280,7 +280,9 @@ local function assemble(from, f)
   partial[key] = nil
   return tid, seq, full
 end
-local function receive(from, f, kind)
+local receive
+function FB._Receive(...) return receive(...) end -- (tests)
+receive = function(from, f, kind)
   local tid, seq, text = assemble(from, f)
   if not tid then return end
   local Nt = N()
@@ -308,7 +310,14 @@ local function receive(from, f, kind)
   local mark = kind .. seq
   if not t.got[mark] then
     t.got[mark] = true
-    table.insert(t.msgs, { mine = false, t = C.Now(), text = text, from = from })
+    -- 2.2.2 (Taylor, Dec 4: messages arriving out of order is "a big problem"): carried messages
+    -- and their confirmations can arrive in any order, and a thread is shown by arrival time. A
+    -- message that turns up after a later one from the same side now sits before it.
+    local m = { mine = false, t = C.Now(), text = text, from = from, seq = seq }
+    for _, o in ipairs(t.msgs) do
+      if not o.mine and o.seq and o.seq > seq and (o.t or 0) <= m.t then m.t = (o.t or 0) - 0.001 end
+    end
+    table.insert(t.msgs, m)
     t.unread = (t.unread or 0) + 1
     t.done = nil
     ding()
@@ -406,17 +415,37 @@ local function build(parent)
   page = CreateFrame("Frame", nil, parent)
   page:SetAllPoints()
   page.status = C.Text(page, "OVERLAY", "GameFontHighlight"); page.status:SetPoint("TOPLEFT", 0, 0); page.status:SetJustifyH("LEFT")
+  if page.status.SetWordWrap then page.status:SetWordWrap(false) end
   page.list = {}
   for i = 1, 8 do
     local b = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(b) end
     b:SetSize(170, 22); b:SetPoint("TOPLEFT", 0, -30 - (i - 1) * 26)
+    -- 2.2.2: the label stays inside the button (it spilled out both sides), the full first line on hover
+    local fs = b.GetFontString and b:GetFontString()
+    if fs then fs:ClearAllPoints(); fs:SetPoint("LEFT", b, "LEFT", 8, 0); fs:SetPoint("RIGHT", b, "RIGHT", -8, 0); fs:SetJustifyH("LEFT")
+      if fs.SetWordWrap then fs:SetWordWrap(false) end end
+    b:SetScript("OnEnter", function(self)
+      local t = self.thread
+      if not (t and GameTooltip) then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(t.with or "Your feedback", 1, 0.77, 0.29)
+      if t.msgs[1] then GameTooltip:AddLine(t.msgs[1].text, 1, 1, 1, true) end
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     b:SetScript("OnClick", function(self) sel = self.thread; FB.MarkRead(sel); FB.Draw() end)
     page.list[i] = b
   end
   page.new = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(page.new) end
   page.new:SetSize(170, 24); page.new:SetPoint("TOPLEFT", 0, -30 - 8 * 26 - 6); page.new:SetText("New message")
   page.new:SetScript("OnClick", function() sel = nil; FB.Draw() end)
-  page.view = C.Text(page, "OVERLAY", "GameFontHighlight"); page.view:SetPoint("TOPLEFT", 190, -30); page.view:SetPoint("RIGHT", page, "RIGHT", -6, 0)
+  -- 2.2.2 (Taylor: "feature breaking"): the conversation ran down under the reply box and buttons.
+  -- Now it scrolls in its own area above the reply box, opening at the newest message.
+  local sf = CreateFrame("ScrollFrame", "KinaFeedbackScroll", page, "UIPanelScrollFrameTemplate")
+  sf:SetPoint("TOPLEFT", page, "TOPLEFT", 190, -30); sf:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -28, 148)
+  local content = CreateFrame("Frame", nil, sf); content:SetSize(1, 1); sf:SetScrollChild(content)
+  page.scroll, page.content = sf, content
+  page.view = C.Text(content, "OVERLAY", "GameFontHighlight"); page.view:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
   page.view:SetJustifyH("LEFT"); page.view:SetJustifyV("TOP"); if page.view.SetWordWrap then page.view:SetWordWrap(true) end
   local eb = CreateFrame("EditBox", nil, page, BackdropTemplateMixin and "BackdropTemplate" or nil)
   eb:SetMultiLine(true); eb:SetAutoFocus(false); eb:SetMaxLetters(FB.MAX); eb:SetFontObject(C.Font and C.Font("GameFontHighlight") or "GameFontHighlight")
@@ -472,7 +501,7 @@ function FB.Draw()
     b.thread = t
     if t then
       local first = t.msgs[1] and t.msgs[1].text or "(empty)"
-      local label = (dev and (t.with or "?") .. ": " or "") .. first:sub(1, 18)
+      local label = dev and (t.with or "?") or first
       if (t.unread or 0) > 0 then label = "|cffff4040*|r " .. label end
       if t.done then label = "|cff9d9d9d" .. label .. "|r" end
       b:SetText(label); b:Show()
@@ -494,7 +523,13 @@ function FB.Draw()
       or "|cff9d9d9dBugs, ideas, requests: write below and press Send. Up to " .. FB.MAX .. " letters.|r"
     page.send:SetText("Send"); page.done:Hide()
   end
+  local vw = math.max(100, (page.scroll:GetWidth() or 0) > 0 and page.scroll:GetWidth() or (page:GetWidth() or 600) - 218)
+  page.content:SetWidth(vw); page.view:SetWidth(vw)
   page.view:SetText(table.concat(lines, "\n\n"))
+  page.content:SetHeight(math.max(1, (page.view:GetStringHeight() or 0) + 8))
+  local sf = page.scroll
+  local function toEnd() if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end; sf:SetVerticalScroll(sf:GetVerticalScrollRange() or 0) end
+  pcall(toEnd); if C.After then C.After(0.05, function() pcall(toEnd) end) end
   -- Claude's draft for this thread, into the reply box once (you edit or send it)
   local draft = dev and sel and FB.Draft(sel)
   if draft and page.draftFor ~= sel then
@@ -508,6 +543,7 @@ function FB.Draw()
   for i, b in ipairs(page.mute) do
     b:SetShown(dev and sel and sel.with and ((i == 4) == (muted and true or false)) and true or false)
   end
+  if dev and sel and sel.with and not muted then page.status:SetText("|cffffc54aYour feedback inbox.|r") end
   if muted then page.status:SetText("|cffff5050" .. sel.with .. " is " .. muteText(muted.untilT) .. ".|r Their messages are dropped.") end
   if not dev and FB.MyMute() then page.status:SetText("|cffff5050You're " .. muteText(FB.MyMute()) .. ".|r") end
 end

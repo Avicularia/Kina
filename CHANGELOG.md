@@ -1,3 +1,12 @@
+# Kina 2.2.2
+
+**Fixes**
+- Feedback: a long conversation now scrolls in its own area above the reply box instead of running underneath it, and opens at the newest message.
+- Feedback: thread names stay inside their buttons (hover for the full first line), and the top line no longer hides under the Mute and Ban buttons.
+- Feedback: messages that arrive out of order now read in the order they were written.
+- Unread feedback makes the glow around the Kina logo pulse red; click the logo to read it.
+- Hot mob cards: gold earned and best drop now fit inside the card as two centered lines.
+
 # Kina 2.2.1
 
 **Fixes from QA of 2.2.0**
