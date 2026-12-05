@@ -8,6 +8,15 @@ local panels, builders = {}, {}
 local GOLD, GREY, GREEN, ORANGE = "|cffffc54a", "|cff9d9d9d", "|cff7CFC00", "|cffff8040"
 
 local function ui() return C.UI end
+-- 2.2.3 (Taylor: the search bar works on every page): does this text match the search box?
+local function hit(...)
+  local q = C.SearchText and C.SearchText()
+  if not q then return true end
+  local parts = {}
+  for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...)) or "") end
+  return C.LooseMatch(q, table.concat(parts, " "))
+end
+local function searching() return C.SearchText and C.SearchText() end
 local function money(v) return (v and v >= 1) and C.Money(math.floor(v + 0.5)) or (GREY .. "-|r") end
 local function text(parent, font, justify)
   local fs = C.Text(parent, "OVERLAY", font or "GameFontHighlight")
@@ -407,7 +416,10 @@ local function youPage(p, them)
     local PG = C.Progress
     local sea = PG and pr and pr.season
     if not sea and C.Board then sea = C.Board.SeasonOf(who) end -- 2.0.20: known from the leaderboard
-    if sea then klv = PG.RingOf(pr) end
+    -- 2.2.3 (Taylor: "this person's rank and title don't match"): numbers known only from
+    -- the leaderboard have no pr.season, so RingOf gave nothing and the ring said I while
+    -- the title said Prospector. The ring is the rank of the Renown shown, wherever it came from.
+    if sea then klv = (sea.renown and (PG.Rank(sea.renown))) or PG.RingOf(pr) end
     if cos then C.Cos.UpdatePortrait(cos, sname, (klv and klv > 0) and klv or 1, pr and pr.recruits); if not (klv and klv > 0) then cos.plate:Hide(); cos.num:Hide() else cos.plate:Show(); cos.num:Show() end
       if C.Cos.SetFounder then C.Cos.SetFounder(cos, pr and pr.dev) end
       if C.Cos.SetBond then C.Cos.SetBond(cos, C.Cos.BondFor(who)) end
@@ -738,6 +750,15 @@ builders.debts = function(p)
       end
     end
     table.sort(order)
+    do
+      local kept = {}
+      for _, who in ipairs(order) do
+        local x, farms = byWho[who], {}
+        for _, d in ipairs(x.debts) do farms[#farms + 1] = d.s and d.s.label or "" end
+        if hit(who, table.concat(farms, " ")) then kept[#kept + 1] = who end
+      end
+      order = kept
+    end
     if C.debtsWant then
       for k in pairs(byWho) do if tostring(k):lower():match("^[^%-]+") == tostring(C.debtsWant):lower():match("^[^%-]+") then p.selected = k end end
       C.debtsWant = nil
@@ -756,7 +777,9 @@ builders.debts = function(p)
         b:Show()
       else b:Hide() end
     end
-    if #order == 0 then
+    if #order == 0 and searching() then
+      empty:SetText(GREY .. "No open debt matches \"" .. searching() .. "\".|r")
+    elseif #order == 0 then
       empty:SetText(GREEN .. "Nothing open.|r\n\nWhen a shared farm's split leaves someone owing, they show up here with Pay, Ask, more time and Forgive.")
       empty:Show()
     else empty:Hide() end
@@ -989,6 +1012,12 @@ builders.youVouch = function(p)
   p.refresh = function()
     local st = C.VouchStats()
     local V = C.Vouch
+    if searching() then
+      local kept = {}
+      for _, x in ipairs(st.list) do if hit(x.who) then kept[#kept + 1] = x end end
+      st.list = kept
+      if p.sel and not hit(p.sel) then p.sel = kept[1] and kept[1].who end
+    end
     big:SetText(icon(false, 26) .. " |cffffc54a" .. st.got .. "|r     " .. icon(true, 26) .. " " .. RED .. st.gotBad .. "|r")
     bigSub:SetText(GREY .. "from " .. #st.list .. (#st.list == 1 and " player" or " players") .. "|r")
     for i = 1, 8 do
@@ -1016,7 +1045,7 @@ builders.youVouch = function(p)
       else r:Hide() end
     end
     more:SetText(#st.list > 5 and (GREY .. "+" .. (#st.list - 5) .. " more players|r") or "")
-    empty:SetText(#st.list == 0 and (GREY .. "No commendations yet. When a group farm ends, the people you farmed with can commend you.|r") or "")
+    empty:SetText((#st.list == 0 and searching()) and (GREY .. "Nobody matches \"" .. searching() .. "\".|r") or #st.list == 0 and (GREY .. "No commendations yet. When a group farm ends, the people you farmed with can commend you.|r") or "")
     -- the selected person
     local x = p.sel and st.from[p.sel]
     if x then
@@ -1059,6 +1088,10 @@ builders.youFarms = function(p)
   local pnote = text(R, "GameFontHighlightSmall"); pnote:SetPoint("BOTTOMLEFT", 16, 14)
   p.refresh = function()
     local cl, pl, tot = C.FarmStats()
+    if searching() then
+      local function keep(l) local k = {}; for _, x in ipairs(l) do if hit(x.who, x.class) then k[#k + 1] = x end end; return k end
+      cl, pl = keep(cl), keep(pl)
+    end
     local w = (S:GetWidth() or 1000) - 32
     local vals = {
       { tostring(tot.farms), "farms" }, { hrs(tot.secs), "farmed" }, { money(tot.share), "your share" },
@@ -1157,11 +1190,13 @@ builders.collections = function(p)
   p.refresh = function()
     for i, b in ipairs(filters) do if FL[i][1] == filter then b:LockHighlight() else b:UnlockHighlight() end end
     local list = {}
-    for _, c in ipairs(C.Collections()) do if filter == "all" or c.stamp == filter then list[#list + 1] = c end end
+    for _, c in ipairs(C.Collections()) do
+      if (filter == "all" or c.stamp == filter) and hit(C.Books and C.Books.Name(c.who) or c.who, c.farm, c.stamp) then list[#list + 1] = c end
+    end
     -- 0.9.3 (Taylor): say so plainly, so an empty page is clearly working
     local EMPTY = { all = "No collections detected yet: debts that are settled, forgiven or lapse will show up here.",
       lapsed = "No lapsed debts detected.", forgiven = "No forgiven debts detected.", settled = "No settled debts detected yet." }
-    empty:SetText(#list == 0 and (GREY .. (EMPTY[filter] or EMPTY.all) .. "|r") or "")
+    empty:SetText(#list == 0 and (GREY .. (searching() and ("Nothing matches \"" .. searching() .. "\".") or EMPTY[filter] or EMPTY.all) .. "|r") or "")
     for i, r in ipairs(rows) do
       local c = list[i]
       if c then

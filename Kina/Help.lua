@@ -68,12 +68,12 @@ local TOPICS = {
       .. H("Other Kina here") .. "The Crowd column counts Kina players killing that mob right now (each Kina says so while it farms; "
       .. "after 25 quiet minutes they drop off). More players there means fewer spawns each, so the hour shrinks." },
   { "Auto-sell",
-    "Off by default: Settings > |cffffc54aAuto-sell vendor items|r.\n\nAt a merchant, Kina sells the items the vendor pays clearly more for "
-      .. "(15%) than anywhere else: your auction house, Booty Bay's, or disenchanting. It needs AH prices under a day old, and an AH price "
-      .. "for the item (no price isn't the same as worthless).\n"
-      .. H("It never sells") .. "Grey items (that's your junk seller's job), gear, food, potions and other consumables, ammo, bags, "
-      .. "recipes, reagents, quest items, materials for recipes you know, items you "
-      .. "track, and anything you keep: /kina keep and shift-click the item (again to undo). Items it would sell say so in their tooltip.\n"
+    "Off by default: Settings > |cffffc54aAuto-sell vendor items|r.\n\nAt a merchant, Kina sells only two kinds of item: "
+      .. "|cff9d9d9dgrey junk|r your junk seller left behind, and unbound weapons and armor the vendor pays clearly more for (15%) than "
+      .. "anywhere else: your auction house, Booty Bay's, or disenchanting (it needs AH prices under a day old).\n"
+      .. H("It never sells") .. "Trade goods, cloth, leather, herbs, ore and other materials, anything a quest of yours uses, quest items, "
+      .. "soulbound gear, food, potions, ammo, bags, recipes, items you track, and anything you keep: /kina keep and shift-click the "
+      .. "item (again to undo). Items it would sell say so in their tooltip.\n"
       .. H("After your junk seller") .. "Kina waits until your junk addon (or you) has sold the greys, then sells, 12 at most, so its items "
       .. "are the newest on the merchant's Buyback tab and every one can be bought back. Chat lists what it sold. When more are left, "
       .. "|cffffc54aSell all|r and |cffffc54aSell another 12|r buttons pop up on the merchant window.\n"
@@ -81,7 +81,7 @@ local TOPICS = {
       .. "merchant window instead: one click sells them." },
   { "AH prices",
     "Kina prices every item from auction house scans: yours, your group's and guild's, and every Kina on the realm.\n\n"
-    .. "- A realm-wide price only counts when " .. G .. "several Kinas agree|r, so one bad scan can't move it.\n"
+    .. "- The " .. G .. "freshest scan wins|r, even from one Kina. A price wildly off (10x) from what other scans say is ignored.\n"
     .. "- Scan by opening the AH and clicking the bar at the bottom of Kina. The game allows one scan every 15 minutes.\n"
     .. "- Hover the bar to see whose scans Kina has and what's syncing.\n"
     .. "- Turn off sharing in Settings: \"Share AH prices with every Kina\".\n"
@@ -283,6 +283,10 @@ local TOPICS = {
     "Drag Kina's " .. G .. "right edge|r to make it wider and its " .. G .. "bottom edge|r to make it taller: everything stays "
     .. "the same size and you see more (long text stops being cut off). The corner grip still scales everything together. "
     .. "Kina remembers the size.\n"
+    .. H("Search") .. "The " .. G .. "Search|r box at the top right works on every page. Lists keep only the rows that match; "
+    .. "Cards keeps the matching mobs (name, zone or rarity); Help keeps the topics that mention it; Settings dims the "
+    .. "options that don't match and scrolls to the first one that does. Each tab remembers its own search. "
+    .. "Your character sheet has nothing to search, so the box hides there.\n"
     .. H("The farm widget") .. "Settings > Window > " .. G .. "Widget opacity|r makes the widget see-through (20% to 100%). "
     .. "It turns solid while your mouse is over it." },
 
@@ -418,6 +422,31 @@ C.RegisterPanel("help", function(p)
     if C.helpWant then
       for i, t in ipairs(TOPICS) do if t[1] == C.helpWant then sel = i end end
       C.helpWant = nil
+    end
+    -- 2.2.3 (Taylor: the search bar works on every page): only the topics that mention
+    -- what you typed stay in the list, and the first one opens
+    local q = C.SearchText and C.SearchText()
+    local n, selOk, firstHit = 0, false, nil
+    for i, t in ipairs(TOPICS) do
+      local b = btns[i]
+      local hit = not q or C.LooseMatch(q, tostring(t[1] or "") .. " " .. tostring(t[2] or ""))
+      if hit then
+        b:ClearAllPoints(); b:SetPoint("TOPLEFT", 14, -4 - n * 26); b:Show(); n = n + 1
+        firstHit = firstHit or i
+        if i == sel then selOk = true end
+      else b:Hide() end
+    end
+    inner:SetHeight(n * 26 + 8)
+    if list.SetVerticalScroll then list:SetVerticalScroll(0) end
+    moreHint()
+    if q ~= p.lastQ then p.lastQ = q; if not selOk and firstHit then sel = firstHit end end
+    if q and not firstHit then
+      title:SetText("No help topic mentions \"" .. q .. "\"")
+      if C.Feedback then C.Feedback.Hide() end
+      if C.SeasonGuide then C.SeasonGuide.Hide() end
+      body:Show(); body:SetText("Try fewer or different words, or clear the search box to see every topic.")
+      for _, b in ipairs(btns) do b:UnlockHighlight() end
+      return
     end
     show(sel)
   end

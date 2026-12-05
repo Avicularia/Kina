@@ -82,20 +82,27 @@ end
 function B.Note(e, via)
   if type(e) ~= "table" or not okName(e.n) then return false end
   local k = key(e.n)
-  if k == key(me()) or (C.IsMyChar and C.IsMyChar(e.n)) then return false end
   local r, g, f, t = tonumber(e.r), tonumber(e.g), tonumber(e.f), tonumber(e.t)
   if not (r and g and f and t) then return false end
   if r < 0 or r > MAX_RENOWN or g < 0 or g > MAX_GPH or f < 0 or f > MAX_GOLD then return false end
+  -- 2.2.3: a report about one of your own characters: if the network knows more Renown
+  -- than this save has, this save is the older one (B.RestoreMine)
+  if k == key(me()) or (C.IsMyChar and C.IsMyChar(e.n)) then pcall(B.RestoreMine, r, f); return false end
   if t > C.Now() + 600 then t = C.Now() end -- (a clock running ahead)
   local book = B.Book()
   local have = book[k]
   if have then
+    -- 2.2.3 (Taylor: "Renown never decreases so that's an easy way to tell which save is
+    -- the older one"): a lower Renown in the same season comes from an older save (two PCs
+    -- sharing one synced folder, a restored backup): it never replaces the higher one
+    if (have.s or "S1") == SEASON_TAG() and r < (have.r or 0) then return false end
     if t < (have.t or 0) then return false end
     if t == (have.t or 0) and (via or not have.via) then return false end
   end
   local x = have or {}
   x.n = first(e.n):sub(1, 1):upper() .. first(e.n):sub(2)
   x.r, x.g, x.f, x.t = math.floor(r), math.floor(g), math.floor(f), math.floor(t)
+  x.s = SEASON_TAG()
   x.via = via and first(via) or nil
   x.o = (e.o == 1 or e.o == "1" or e.o == true) and 1 or nil
   -- 2.1.3: no gold per hour from their Kina (older than 2.0.13); a report that has one
@@ -106,6 +113,28 @@ function B.Note(e, via)
   x.h = C.Now() -- when we last heard anything about them
   book[k] = x
   B.Trim()
+  return true
+end
+
+-- 2.2.3: your own numbers, heard back from the network. Renown only ever goes up, so when
+-- the network has seen more than this save holds, this save is an older copy (the other
+-- PC saved after it, or a backup came back): take the higher numbers back and say so.
+function B.RestoreMine(r, f)
+  local P = C.Progress
+  if not (P and P.State) then return false end
+  local st = P.State()
+  r = math.floor(tonumber(r) or 0)
+  if r <= math.floor(st.renown or 0) then return false end
+  local was = math.floor(st.renown or 0)
+  st.renown = r
+  if (st.xp or 0) < r then st.xp = r end
+  local g = (tonumber(f) or 0) / 100
+  if g > (st.gold or 0) then st.gold = g end
+  if C.Print then
+    C.Print(string.format("|cffffc54aRenown restored:|r %d -> %d. Another Kina had your newer numbers; this save was an older copy (two PCs sharing one saved-data folder can do this).", was, r))
+  end
+  if type(C.Log) == "function" then pcall(C.Log, "renown", "restored", was, r) end
+  if C.After then C.After(5, function() pcall(B.SendMine) end) end
   return true
 end
 

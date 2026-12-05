@@ -141,6 +141,11 @@ function T.BBNet(id)
   if not gear and listed < 3 then return nil end
   local price = gear and mi.m or (mi.d or mi.m)
   if gear and listed < 3 then price = math.floor(price * 0.75) end
+  -- 2.2.3: never above what a merchant with unlimited stock charges (same as C.AHNet)
+  if C.MerchantPrice then
+    local mp, offer = C.MerchantPrice(id)
+    if mp and mp > 0 and offer and offer.stock == "unlimited" and price > mp then price = mp end
+  end
   local cut = price * ((C.settings and C.settings.ahCut or 0.05) + T.EXTRA_CUT)
   local dep = C.Econ and C.Econ.DepositFor and C.Econ.DepositFor(id, 1) or 0
   local risk = 0.3 * dep

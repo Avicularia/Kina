@@ -1,3 +1,29 @@
+# Kina 2.2.3
+
+**Search works on every page**
+- The search box now works on Cards, Help, Settings, Commendations, Farm stats, Debts and Collections, not just the plain lists.
+- Cards: find mobs by name, zone, level or rarity. Help: only the topics that mention what you typed. Settings: fades what doesn't match and jumps to the first option that does.
+- When nothing matches, the page says so. Each tab remembers its own search. Your character sheet has nothing to search, so the box hides there.
+
+**Details panel**
+- Long pages scroll instead of running under the buttons, wrapped lines keep their indent, and the price chart scrolls with the text.
+
+**More honest numbers**
+- Gold per hour: when a mob drops more of an item than the auction house buys in an hour, the extra counts at the vendor price, and the page says so.
+- Shared AH prices come from the freshest scan on the realm. A scan wildly out of line with everyone else's is still ignored.
+- Fixed: cheap vendor items with joke AH listings (one Rhapsody Malt counted as a 155g loss) could turn your gold per hour negative. Kina never values an item above what a merchant with unlimited stock sells it for.
+
+**Renown never goes down**
+- A lower Renown report from an older saved copy (two PCs, a restored backup) no longer replaces the higher one on anyone's leaderboard, and your Kina takes your higher numbers back when the network has them.
+- Fixed: a profile opened from the leaderboard showed ring I next to a higher title. The ring now shows the rank of the Renown shown.
+
+**Auto-sell: only junk and gear**
+- Auto-sell now sells only grey junk your junk seller left behind and unbound weapons and armor the vendor pays clearly more for. Materials, anything a quest asks for, quest items and soulbound gear are never sold.
+
+**Feedback**
+- The conversation stays where you scrolled; it only jumps to the newest message when one arrives.
+- Messages are labelled with the sender's name; only the developer is called the developer.
+
 # Kina 2.2.2
 
 **Fixes**

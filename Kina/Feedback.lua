@@ -512,7 +512,11 @@ function FB.Draw()
   local lines = {}
   if sel then
     for _, m in ipairs(sel.msgs) do
-      local who = m.mine and "|cffffc54aYou|r" or (dev and ("|cff78beff" .. (m.from or sel.with or "?") .. "|r") or "|cffff9933The developer|r")
+      -- 2.2.3 (Taylor: "it's marking Grey as the developer"): a message is only labelled
+      -- "The developer" when it really came from a developer; anyone else shows by name
+      -- (a developer's threads, read on a character that isn't on the developer list)
+      local fromDev = not m.from or (Nt.IsDeveloper and Nt.IsDeveloper(m.from))
+      local who = m.mine and "|cffffc54aYou|r" or ((dev or not fromDev) and ("|cff78beff" .. (m.from or sel.with or "?") .. "|r") or "|cffff9933The developer|r")
       local state = m.mine and (" " .. FB.Status(m, sel)) or ""
       lines[#lines + 1] = string.format("%s  |cff9d9d9d%s|r%s\n%s", who, fmtTime(m.t), state, m.text)
     end
@@ -529,7 +533,18 @@ function FB.Draw()
   page.content:SetHeight(math.max(1, (page.view:GetStringHeight() or 0) + 8))
   local sf = page.scroll
   local function toEnd() if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end; sf:SetVerticalScroll(sf:GetVerticalScrollRange() or 0) end
-  pcall(toEnd); if C.After then C.After(0.05, function() pcall(toEnd) end) end
+  -- 2.2.3 (Taylor: "the scroll wheel keeps resetting ... it randomly moves the chat back
+  -- up"): the page redraws every few seconds (statuses, the online check); only a new
+  -- thread or a new message jumps to the newest. Otherwise it stays where you scrolled.
+  local n = sel and #sel.msgs or 0
+  if sel ~= page.shownSel or n ~= page.shownN then
+    page.shownSel, page.shownN = sel, n
+    pcall(toEnd); if C.After then C.After(0.05, function() pcall(toEnd) end) end
+  else
+    local keep = sf.GetVerticalScroll and sf:GetVerticalScroll() or 0
+    if sf.UpdateScrollChildRect then pcall(sf.UpdateScrollChildRect, sf) end
+    pcall(sf.SetVerticalScroll, sf, math.min(keep, sf:GetVerticalScrollRange() or keep))
+  end
   -- Claude's draft for this thread, into the reply box once (you edit or send it)
   local draft = dev and sel and FB.Draft(sel)
   if draft and page.draftFor ~= sel then
@@ -772,6 +787,7 @@ function FB.DrawPop()
   pop.send:SetEnabled(not mm)
   if pop.sf.SetVerticalScroll and pop.sf.GetVerticalScrollRange then pop.sf:SetVerticalScroll(pop.sf:GetVerticalScrollRange() or 0) end
 end
+function FB._Select(t) sel = t end -- (tests)
 function FB.OpenPopup()
   if N().IAmDeveloper() then
     C.Toggle("Help"); if C.ShowHelpTopic then C.ShowHelpTopic("Feedback") end

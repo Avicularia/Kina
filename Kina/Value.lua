@@ -178,6 +178,12 @@ function C.AHNet(id, qty)
     if (mi.q or mi.n or 0) >= 20 then price = mi.d or mi.m
     else price = math.min(mi.d or mi.m, C.WeekMedian(id) or mi.d or mi.m) end
   end
+  -- 2.2.3 (Taylor's widget read -155g on a level 7 rogue: one Rhapsody Malt drunk was
+  -- valued at 155g, from joke listings): nobody pays the AH more than a merchant with
+  -- unlimited stock charges, so that merchant price is the ceiling.
+  local mp, offer
+  if C.MerchantPrice then mp, offer = C.MerchantPrice(id) end
+  if mp and mp > 0 and offer and offer.stock == "unlimited" and price > mp then price = mp end
   local cut = price * C.settings.ahCut
   -- deposit = a share of the vendor price (Econ.lua); ~30% of listings expire once
   local dep = C.Econ and C.Econ.DepositFor(id, 1) or 0

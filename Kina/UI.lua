@@ -1797,15 +1797,20 @@ local function buildDetail()
   -- drag it by its title bar; once moved it stays where you put it (/kina reset re-docks it)
   C.MakeDraggable(detail, "detailPos", titleStrip(detail))
   detail.lines = {}
-  detail.graph = CreateFrame("Frame", nil, detail)
-  detail.graph:SetSize(340, 130); detail.graph:SetPoint("TOPLEFT", 20, -250)
+  -- 2.2.3 (Taylor: "Formatting is off and it needs a scroll bar"): the text scrolls in its
+  -- own area above the buttons, so a long page never runs under them
+  detail.scroll = CreateFrame("ScrollFrame", "KinaDetailScroll", detail, "UIPanelScrollFrameTemplate")
+  detail.body = CreateFrame("Frame", nil, detail.scroll); detail.body:SetSize(330, 400)
+  detail.scroll:SetScrollChild(detail.body)
+  detail.graph = CreateFrame("Frame", nil, detail.body)
+  detail.graph:SetSize(330, 130); detail.graph:SetPoint("TOPLEFT", 0, 0)
   local bg = detail.graph:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(1, 1, 1, 0.04)
   detail.graph.bars, detail.graph.dots = {}, {}
   detail.graph.caption = detail.graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  detail.graph.caption:SetPoint("TOPLEFT", detail.graph, "BOTTOMLEFT", 0, -4); detail.graph.caption:SetWidth(340); detail.graph.caption:SetJustifyH("LEFT")
+  detail.graph.caption:SetPoint("TOPLEFT", detail.graph, "BOTTOMLEFT", 0, -4); detail.graph.caption:SetWidth(330); detail.graph.caption:SetJustifyH("LEFT")
   -- live price calculator: "1g2s50c", "12s" or plain copper
   detail.calcLabel = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  detail.calcLabel:SetPoint("BOTTOMLEFT", 20, 92); detail.calcLabel:SetText("Live price")
+  detail.calcLabel:SetPoint("BOTTOMLEFT", 20, 92); detail.calcLabel:SetText("Live price") -- (moved above the buttons by layoutDetail)
   detail.calc = CreateFrame("EditBox", nil, detail, "InputBoxTemplate")
   detail.calc:SetSize(90, 18); detail.calc:SetPoint("LEFT", detail.calcLabel, "RIGHT", 10, 0); detail.calc:SetAutoFocus(false)
   detail.calcOut = detail:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1836,34 +1841,70 @@ local function placeDetail()
   g:ClearAllPoints()
   if C.settings.pos.detailPos then
     detail:SetHeight(H); C.RestorePos(detail, "detailPos", "CENTER", UIParent, "CENTER", 0, 0)
-    g:SetScale(1); g:SetPoint("TOPLEFT", detail, "TOPLEFT", 20, -250)
   elseif right and screen and (right + 384) * scale <= screen then
     detail:SetHeight(H); detail:SetPoint("TOPLEFT", f, "TOPRIGHT", 4, 0)
-    g:SetScale(1); g:SetPoint("TOPLEFT", detail, "TOPLEFT", 20, -250)
   else
-    -- shorter panel: shrink the chart so it clears the buttons
+    -- shorter panel (the text scrolls)
     detail:SetHeight(H - 66); detail:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -26)
-    g:SetScale(0.8); g:SetPoint("TOPLEFT", detail, "TOPLEFT", 20 / 0.8, -250 / 0.8)
   end
+  g:SetScale(1); g:SetPoint("TOPLEFT", detail.body, "TOPLEFT", 0, 0) -- (layoutDetail puts it under the text)
 end
 
+local TEXT_W = 330
 local function setLines(lines)
   if detail.calc then detail.calc:Hide(); detail.calcLabel:Hide(); detail.calcOut:Hide(); detail.calc:ClearFocus() end
+  detail.shownLines = #lines
+  local prevIndent = 0
   for i, text in ipairs(lines) do
     local fs = detail.lines[i]
     if not fs then
-      fs = detail:CreateFontString(nil, "OVERLAY", i == 1 and "GameFontNormalLarge" or "GameFontHighlightSmall")
+      fs = detail.body:CreateFontString(nil, "OVERLAY", i == 1 and "GameFontNormalLarge" or "GameFontHighlightSmall")
       -- 2.1.13 (Taylor: lines "disappear into ..."): long lines wrap, and the next line
       -- starts below them
-      if i == 1 then fs:SetPoint("TOPLEFT", 18, -32)
-      else fs:SetPoint("TOPLEFT", detail.lines[i - 1], "BOTTOMLEFT", 0, -4) end
-      fs:SetWidth(344); fs:SetJustifyH("LEFT"); fs:SetWordWrap(true)
+      fs:SetJustifyH("LEFT"); fs:SetWordWrap(true)
       if fs.SetNonSpaceWrap then fs:SetNonSpaceWrap(false) end
       detail.lines[i] = fs
     end
-    fs:SetText(text == "" and " " or text); fs:Show()
+    -- 2.2.3: an indented line ("  Small Egg 45% ...") is indented as a block, so its
+    -- wrapped part lines up under it instead of starting at the left edge
+    local lead, rest = tostring(text):match("^( *)(.*)$")
+    local indent = math.min(40, #lead * 5)
+    fs:ClearAllPoints()
+    if i == 1 then fs:SetPoint("TOPLEFT", detail.body, "TOPLEFT", indent, 0)
+    else fs:SetPoint("TOPLEFT", detail.lines[i - 1], "BOTTOMLEFT", indent - prevIndent, -4) end
+    prevIndent = indent
+    fs:SetWidth(TEXT_W - indent)
+    fs:SetText(rest == "" and " " or rest); fs:Show()
   end
   for i = #lines + 1, #detail.lines do detail.lines[i]:Hide() end
+end
+
+-- the scrolling text sits between the title and the buttons (and the live-price box)
+local function layoutDetail(nButtons)
+  local rows = math.ceil((nButtons or 0) / 2)
+  local bottom = 14 + rows * 26 + 6
+  if detail.calc and detail.calc:IsShown() then
+    detail.calcOut:ClearAllPoints(); detail.calcOut:SetPoint("BOTTOMLEFT", 20, bottom + 2)
+    detail.calcLabel:ClearAllPoints(); detail.calcLabel:SetPoint("BOTTOMLEFT", 20, bottom + 22)
+    bottom = bottom + 46
+  end
+  detail.scroll:ClearAllPoints()
+  detail.scroll:SetPoint("TOPLEFT", 18, -32); detail.scroll:SetPoint("BOTTOMRIGHT", -32, bottom)
+  local h = 0
+  for i = 1, detail.shownLines or 0 do
+    local fs = detail.lines[i]
+    h = h + ((fs.GetStringHeight and fs:GetStringHeight()) or 14) + 4
+  end
+  local g = detail.graph
+  if g:IsShown() then
+    g:ClearAllPoints()
+    local last = detail.lines[detail.shownLines or 0]
+    if last then g:SetPoint("TOPLEFT", detail.body, "TOPLEFT", 0, -(h + 8)) else g:SetPoint("TOPLEFT", detail.body, "TOPLEFT", 0, 0) end
+    h = h + 8 + 130 + 40
+  end
+  detail.body:SetHeight(math.max(20, h + 8))
+  if detail.scroll.UpdateScrollChildRect then detail.scroll:UpdateScrollChildRect() end
+  if detail.scroll.SetVerticalScroll then detail.scroll:SetVerticalScroll(0) end
 end
 
 local function setButtons(list)
@@ -1871,6 +1912,7 @@ local function setButtons(list)
     local it = list[i]
     if it then b:SetText(it[1]); b:SetScript("OnClick", it[2]); b:Show() else b:Hide() end
   end
+  pcall(layoutDetail, #list)
 end
 
 -- 30-day chart: bars = daily median, dots = daily lowest price
@@ -2934,7 +2976,7 @@ tabs.You = function()
     if C.Board and C.Board.Ask then pcall(C.Board.Ask) end -- 2.1.14: anything newer out there?
     return tabs.Board()
   end
-  return "", {}, {}, {}, { panel = v }
+  return "", {}, {}, {}, { panel = v, noSearch = (v == "you") or nil }
 end
 -- 2.0.20 (Taylor: "fast track the leaderboard, it should list everyone that everyone else has
 -- seen ever, and the last stats they saw it at"; "a search bar to see what people have going
@@ -2991,7 +3033,8 @@ end
 -- 0.9.4 (Taylor): someone else's profile, in its own tab ("Tri's Profile", with an X)
 tabs.Profile = function()
   if not ui.profileWho then ui.tab = "You"; return tabs.You() end
-  return "", {}, {}, {}, { panel = (ui.profileView == "themCards") and "themCards" or "them" }
+  local pv = (ui.profileView == "themCards") and "themCards" or "them"
+  return "", {}, {}, {}, { panel = pv, noSearch = (pv == "them") or nil }
 end
 
 -- 0.9.1: How Kina works (Help.lua)
@@ -3039,9 +3082,15 @@ local function buildSettings(f)
     if card then card:SetHeight(y - card.y0 + 6); y = y + 14; card = nil end
   end
   local function column(n) closeCard(); maxY = math.max(maxY, y); col, y = n, 0 end
+  -- 2.2.3 (Taylor: "make sure the search bar is functional on every page"): every option
+  -- is findable; the search dims what doesn't match and scrolls to the first that does
+  local findables = {}
+  local function findable(regions, text)
+    findables[#findables + 1] = { regions = regions, text = text or "", card = card, y = card and card.y0 or y }
+  end
   local function header(text)
     closeCard()
-    card = CreateFrame("Frame", nil, p); card.y0 = y
+    card = CreateFrame("Frame", nil, p); card.y0 = y; card.title = text
     card:SetPoint("TOPLEFT", p, "TOPLEFT", 4 + col * COLW, -2 - y); card:SetWidth(COLW - 10)
     if C.Skin and C.Skin.Panel then C.Skin.Panel(card) end
     local fs = card:CreateFontString(nil, "OVERLAY"); fs:SetPoint("TOPLEFT", 14, -10)
@@ -3059,6 +3108,7 @@ local function buildSettings(f)
   end
   local function toggle(label, get, set, tip)
     local b = CreateFrame("Button", nil, p); b:SetSize(COLW - 10 - INSET * 2, ROWH - 2)
+    findable({ b }, label .. " " .. (tip or ""))
     at()(b)
     b:SetScript("OnClick", function() set(not get()); if C.PlayClick then C.PlayClick() end; C.RefreshSettings(); C.Refresh() end)
     local sw = b:CreateTexture(nil, "ARTWORK"); sw:SetSize(34, 17); sw:SetPoint("LEFT", 0, 0)
@@ -3079,6 +3129,7 @@ local function buildSettings(f)
   end
   local function action(label, fn, w, sameRow)
     local b = button(p, label, w or (COLW - 10 - INSET * 2), function() fn(); C.RefreshSettings(); C.Refresh() end)
+    findable({ b }, label)
     if sameRow then b:SetPoint("LEFT", sameRow, "RIGHT", 6, 0) else at()(b); y = y + ROWH end
     return b
   end
@@ -3086,6 +3137,7 @@ local function buildSettings(f)
   local function box(label, get, set, w, tip)
     local fs = C.Text(p, "OVERLAY", "GameFontHighlightSmall"); at()(fs); fs:SetText(label)
     local eb = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
+    findable({ fs, eb }, label .. " " .. (tip or ""))
     eb:SetSize(w or 70, 18); eb:SetPoint("TOPLEFT", p, "TOPLEFT", 4 + col * COLW + (COLW - 10 - INSET) - (w or 70), -6 - y + 2); eb:SetAutoFocus(false)
     local function apply(self) set(self:GetText() or ""); self:ClearFocus(); C.RefreshSettings(); C.Refresh() end
     eb:SetScript("OnEnterPressed", apply)
@@ -3116,7 +3168,7 @@ local function buildSettings(f)
   toggle("Kina network", function() return not st.netOff end, function(v) st.netOff = not v; if v and C.Net then C.Net.Join() end end,
     "Kina's hidden channel: realm-wide AH prices, feedback to the developer, update notices. Invisible: nothing shows in chat.")
   toggle("Share AH prices with every Kina", function() return not st.netPricesOff end, function(v) st.netPricesOff = not v; if C.NetPrices then C.NetPrices.Invalidate() end; if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end end,
-    "Your scans help every Kina on the realm, and theirs keep your prices fresh. A price only counts where several Kinas agree.")
+    "Your scans help every Kina on the realm, and theirs keep your prices fresh. The freshest scan wins.")
   toggle("Share drop data and auction prices", function() return C.ShareData() end, function(v) C.SetShareData(v) end,
     "Kina collects which mobs drop what and the auction prices you see, and shares them with other Kina users. It's what fills Hot Farms and shared prices for everyone. Nothing about you, your chat or other players is collected.")
   note(function() return C.ShareData() and "on: thanks for helping every Kina" or "|cffff8040off: your kills and scans stay on this PC|r" end)
@@ -3311,7 +3363,7 @@ local function buildSettings(f)
   toggle("Crafting ideas in tooltips", function() return C.CraftTipOn and C.CraftTipOn() end, function(v) C.settings.tipCraft = v and nil or false end,
     "A material's tooltip says when a recipe you know turns it into clearly more money than selling the materials, and the product sells. Open each profession window once so Kina knows your recipes.")
   toggle("Auto-sell vendor items", function() return C.AutoSell and C.AutoSell.On() end, function(v) C.settings.autoSell = v and true or nil end,
-    "At a merchant, Kina sells what the vendor pays clearly more for than your AH, Booty Bay's or disenchanting (12 at most, after your junk seller is done, so they're on top of the Buyback). Never grey items, gear, quest items, materials for your recipes, tracked items, or items you keep (/kina keep <item>).")
+    "At a merchant, Kina sells only grey junk and unbound weapons and armor the vendor pays clearly more for than your AH, Booty Bay's or disenchanting (12 at most, after your junk seller is done, so they're on top of the Buyback). Never materials, quest items or anything a quest uses, soulbound gear, tracked items, or items you keep (/kina keep <item>).")
   toggle("Kina logo in chat", function() return C.ChatLogoOn and C.ChatLogoOn() end, function(v) C.settings.chatLogo = v and nil or false end,
     "A small Kina logo starts the chat messages of players who run Kina: say, yell, guild, party, raid, whispers and channels.")
   toggle("Controller in Kina's windows", function() return not st.padOff end, function(v) st.padOff = not v end,
@@ -3460,7 +3512,27 @@ local function buildSettings(f)
   maxY = math.max(maxY, y)
   p:SetHeight(maxY + 20); outer:SetHeight(maxY + 20 + YOU_H)
   ui.settingsPanel = sf
-  function C.RefreshSettings() for _, fn in ipairs(controls) do pcall(fn) end end
+  local lastQ
+  local function searchSettings()
+    local q = C.SearchText and C.SearchText()
+    local cards, first = {}, nil
+    for _, e in ipairs(findables) do
+      local hit = not q or C.LooseMatch(q, e.text .. " " .. (e.card and e.card.title or ""))
+      for _, r in ipairs(e.regions) do if r.SetAlpha then r:SetAlpha(hit and 1 or 0.25) end end
+      if e.card then cards[e.card] = cards[e.card] or hit end
+      if q and hit and (not first or e.y < first) then first = e.y end
+    end
+    for c, hit in pairs(cards) do if c.SetAlpha then c:SetAlpha(hit and 1 or 0.45) end end
+    -- a new search scrolls to the first match (not on every refresh, so you can scroll)
+    if q ~= lastQ then
+      lastQ = q
+      if sf.SetVerticalScroll then sf:SetVerticalScroll(first and math.max(0, first + YOU_H - 6) or 0) end
+    end
+    if ui.settingsNoHit then ui.settingsNoHit:SetText((q and not first) and ("|cffff8040No setting matches \"" .. q .. "\".|r") or "") end
+  end
+  local nh = C.Text(f, "OVERLAY", "GameFontHighlight"); nh:SetPoint("BOTTOMLEFT", sf, "TOPLEFT", 4, 4); ui.settingsNoHit = nh
+  sf:HookScript("OnHide", function() nh:SetText("") end)
+  function C.RefreshSettings() for _, fn in ipairs(controls) do pcall(fn) end; pcall(searchSettings) end
   -- shift-click an item while the Item box has focus puts its link there
   if hooksecurefunc and ChatEdit_InsertLink then
     hooksecurefunc("ChatEdit_InsertLink", C.Safe("chat link", function(link)
@@ -4318,6 +4390,12 @@ local function sortRows(data, s)
   end)
 end
 
+-- 2.2.3: what's typed in the search box for the open tab (nil when empty). Pages that
+-- aren't plain lists (cards, help, settings, debts...) filter themselves with it.
+function C.SearchText()
+  local q = ui.search[ui.tab or HOME]
+  if type(q) == "string" and q:find("%S") then return q end
+end
 local function filterRows(data, query)
   if not query or not query:find("%S") then return data end
   local out = {}
@@ -4604,6 +4682,8 @@ function C.Refresh()
       if ui.profileTab:IsShown() then local r = ui.profileTab:GetRight(); if r and (not last or r > last) then last = r end end
       local right = ui.tabBand:GetRight()
       local room = (last and right) and (right - last) or 999
+      -- 2.2.3: a page with nothing to search (a character sheet) has no search box
+      if opts.noSearch then room = 0 end
       if room >= 220 then ui.searchBox:SetWidth(130); ui.searchBox:Show(); ui.searchLabel:Show()
       elseif room >= 100 then ui.searchBox:SetWidth(room - 40); ui.searchBox:Show(); ui.searchLabel:Hide()
       else ui.searchBox:Hide(); ui.searchLabel:Hide() end

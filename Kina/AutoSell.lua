@@ -33,7 +33,7 @@ function A.Keep(id, on) keep()[id] = on and true or nil end
 local function info(bag, slot)
   if C_Container and C_Container.GetContainerItemInfo then
     local i = C_Container.GetContainerItemInfo(bag, slot)
-    if i then return i.itemID, i.stackCount, i.quality, i.hasNoValue, i.isLocked end
+    if i then return i.itemID, i.stackCount, i.quality, i.hasNoValue, i.isLocked, i.isBound end
     return nil
   end
   if GetContainerItemInfo then
@@ -63,12 +63,33 @@ local function knownMats()
 end
 
 -- why an item sells (vendor each, best other) or nil and the reason it doesn't
-function A.Verdict(id)
+-- 2.2.3 (Taylor: "kina must not sell any items automatically that are a material used in
+-- quests. So keep it to selling only junk and actual gear items where vendor value is
+-- greater than anything else"): only two kinds ever sell: grey junk (whatever is left after
+-- your junk seller's turn) and unbound weapons and armor the vendor pays more for. Trade
+-- goods, cloth, leather, herbs, quest items and everything else stay in your bags.
+local function questNamed(id)
+  local nm = GetItemInfo and GetItemInfo(id)
+  if not nm then return false end
+  local k = nm:lower()
+  local store = C.db and type(C.db.questItems) == "table" and C.db.questItems
+  return (store and store[k]) and true or false
+end
+A.QuestNamed = questNamed
+function A.Verdict(id, bound)
   local r = C.Item and C.Item(id)
   if not r then return nil, "unknown item" end
-  if r.q == 0 then return nil, "grey: left to your junk seller" end
-  if C.IsGear(r) then return nil, "gear" end
   if r.cls == 12 then return nil, "quest item" end
+  if questNamed(id) then return nil, "used in a quest" end
+  if A.Kept(id) then return nil, "you keep it" end
+  if r.q == 0 then
+    -- junk: anything your junk seller left behind (it had its turn first)
+    local vp = (C.VendorPrice and C.VendorPrice(id, true)) or 0
+    if vp > 0 then return vp, 0 end
+    return nil, "no vendor price"
+  end
+  if not C.IsGear(r) then return nil, "not junk or gear" end
+  if bound then return nil, "soulbound gear (yours to wear)" end
   -- 2.2.1 (QA, Dec 4): things you carry to use. The dry run on Taylor's real bags sold food and a
   -- healing potion because the vendor paid 6c against the AH's 5c.
   if A.KEEP_CLASSES[r.cls] then return nil, A.KEEP_CLASSES[r.cls] end
@@ -93,9 +114,9 @@ function A.List(max)
   local out = {}
   for _, bag in ipairs(C.PlayerBags()) do
     for slot = 1, slots(bag) do
-      local id, count, _, noValue, locked = info(bag, slot)
+      local id, count, _, noValue, locked, bound = info(bag, slot)
       if id and not noValue and not locked then
-        local each = A.Verdict(id)
+        local each = A.Verdict(id, bound)
         if each then out[#out + 1] = { bag = bag, slot = slot, id = id, count = count or 1, each = each } end
       end
     end

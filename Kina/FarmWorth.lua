@@ -31,6 +31,7 @@ FW.NODE_RADIUS = 7      -- map percent around the camp
 FW.NODES_PER_SPAWN = 0.35 -- gathers an hour per spawn point nearby (spawn points share nodes; most sit empty)
 FW.NODES_MAX = 24
 FW.GATHER_SECS = 8      -- what a gather costs you in kills
+FW.MARKET_SHARE = 0.5   -- 2.2.3: of an item's sales an hour, the share you can count on getting
 
 local function db()
   local d = C.db
@@ -256,6 +257,23 @@ function FW.Worth(r)
     kph = kph * math.max(0.5, 1 - perHour * FW.GATHER_SECS / 3600)
   end
   local mobs = (r.value or 0) * kph
+  -- 2.2.3 (Taylor: "do those numbers even look right?"): 64 Small Eggs an hour can't all
+  -- sell at the AH price when the market buys ~34 an hour. Count half the market's sales
+  -- at the AH price and the rest at the vendor.
+  for _, d in ipairs(r.det or {}) do
+    if d.kind ~= "coin" and d.how == "AH" and (d.sold or 0) > 0 and (d.rate or 0) > 0 then
+      local units, can = kph * d.rate, d.sold * FW.MARKET_SHARE
+      if units > can then
+        local vend = (C.VendorPrice and C.VendorPrice(d.id, true)) or 0
+        mobs = mobs - (units - can) * math.max(0, (d.price or 0) - vend)
+        notes = notes or {}
+        local ir = C.Item and C.Item(d.id)
+        local nm = (ir and ir.name) or (GetItemInfo and GetItemInfo(d.id)) or ("item " .. tostring(d.id))
+        notes[#notes + 1] = string.format("the AH only takes ~%d %s an hour (the rest is vendored)", math.floor(can + 0.5), nm)
+      end
+    end
+  end
+  mobs = math.max(0, mobs)
   local gpk = greensPerKill(r.npc)
   local greens = gpk * kph
   return { total = mobs + greens + nodes.total, kph = kph, how = how, paceWhy = why, notes = notes,

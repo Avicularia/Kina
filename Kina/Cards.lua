@@ -370,8 +370,17 @@ local function build(p, them)
       count:SetText(string.format("%s%d|r of %d hot mobs collected", GOLD, got, all))
     end
     local shown = {}
+    -- 2.2.3 (Taylor: "The search bar does nothing on the cards page"): match the mob's
+    -- name, zone, level and rarity
+    local q = C.SearchText and C.SearchText()
+    if q ~= state.q then state.q = q; state.page = 1 end
     for _, c in ipairs(list) do
       local ok = state.filter == "all" or (state.filter == "earned" and c.tier > 0) or (state.filter == "notyet" and c.tier == 0) or (state.filter == "hot" and c.hot)
+      if ok and q then
+        local t = CD.TIERS[c.tier]
+        ok = C.LooseMatch(q, table.concat({ tostring(c.name or ""), tostring(c.zone or ""), "level " .. tostring(c.lvl or ""),
+          t and t.name or "", c.hot and "hot" or "" }, " "))
+      end
       if ok then shown[#shown + 1] = c end
     end
     table.sort(shown, sorter(state.sort, state.desc))

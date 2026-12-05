@@ -22,6 +22,7 @@ N.ANNOUNCE_EVERY = 15 * 60
 N.DEVELOPERS = {
   "Deputize Deez",
   "Avic Hybana",
+  "Kina Hybana",
 }
 
 local function short(name)

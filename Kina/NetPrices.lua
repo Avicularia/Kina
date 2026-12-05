@@ -16,7 +16,7 @@ C.NetPrices = NP
 NP.MAX_AGE = 3 * 86400      -- network scans older than this aren't used
 NP.MAX_SOURCES = 8          -- the newest few players' scans are kept
 NP.AGREE = 0.35             -- within 35% of the middle price
-NP.NEED_WEIGHT = 2          -- two different Kinas must agree (yours counts)
+NP.NEED_WEIGHT = 1          -- 2.2.3: one fresh scan is enough (the freshest price wins)
 NP.ASK_EVERY = 20 * 60      -- ask someone for prices at most this often
 NP.ANSWER_MAX = 3           -- answer at most this many askers...
 NP.ANSWER_WINDOW = 10 * 60  -- ...per 10 minutes
@@ -253,7 +253,7 @@ local function onFinish(from, f)
   NP.Invalidate()
   if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end
   if C.NetNote then pcall(C.NetNote, string.format("got an AH scan from %s on the Kina network: %d items", from, count)) end
-  C.Print(string.format("got AH prices from the Kina network (%d items from %s). They count where several Kinas agree.", count, from))
+  C.Print(string.format("got AH prices from the Kina network (%d items from %s). The freshest prices win.", count, from))
 end
 
 ------------------------------------------------------------------ agreeing
@@ -288,28 +288,34 @@ function NP.Snapshot()
       end
     end
   end
+  -- 2.2.3 (Taylor, Dec 5: "open up the scans to no double confirmation"): the freshest scan of an
+  -- item wins, even from one Kina. Two had to agree within 35% before, so a real price move over
+  -- 35% was thrown out and an old price stayed. One guard stays: a price over 10x away from what
+  -- two or more other scans say is ignored (a made-up scan can't move a price that far).
   local items = {}
   local count = 0
   for id, list in pairs(by) do
-    if #list >= 2 then
-      table.sort(list, function(a, b) return a.m < b.m end)
-      local mid = list[math.ceil(#list / 2)].m
-      local agree, w, who, best = {}, 0, {}, nil
-      for _, e in ipairs(list) do
-        if math.abs(e.m - mid) <= mid * NP.AGREE then
-          agree[#agree + 1] = e; who[e.who or "?"] = true
-          w = w + e.w
-          if not best or e.t > best.t then best = e end
-        end
+    table.sort(list, function(a, b) return (a.t or 0) > (b.t or 0) end)
+    local pick
+    for k, e in ipairs(list) do
+      local others = {}
+      for k2, o in ipairs(list) do if k2 ~= k and o.who ~= e.who then others[#others + 1] = o.m end end
+      local ok = true
+      if #others >= 2 then
+        table.sort(others)
+        local mid = others[math.ceil(#others / 2)]
+        if mid > 0 and (e.m > mid * 10 or e.m < mid / 10) then ok = false end
       end
-      local people = 0
-      for _ in pairs(who) do people = people + 1 end
-      if people >= 2 and w >= NP.NEED_WEIGHT then
-        local m = agree[math.ceil(#agree / 2)].m
-        items[id] = { m = m, d = best.row.d or m, q = best.row.q or 0, n = best.row.n or 0, net = people }
-        if best.t > newest then newest = best.t end
-        count = count + 1
-      end
+      if ok then pick = e; break end
+    end
+    if pick then
+      local people = {}
+      for _, e in ipairs(list) do people[e.who or "?"] = true end
+      local n = 0
+      for _ in pairs(people) do n = n + 1 end
+      items[id] = { m = pick.m, d = pick.row.d or pick.m, q = pick.row.q or 0, n = pick.row.n or 0, net = n }
+      if pick.t > newest then newest = pick.t end
+      count = count + 1
     end
   end
   if count == 0 then cons = false; return nil end
