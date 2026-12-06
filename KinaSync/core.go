@@ -243,6 +243,10 @@ func accounts(wtfDirs []string) []string {
 				if real, err := filepath.EvalSymlinks(p); err == nil && !strings.EqualFold(filepath.Clean(real), filepath.Clean(p)) {
 					continue
 				}
+				sv := filepath.Join(p, "SavedVariables")
+				if real, err := filepath.EvalSymlinks(sv); err == nil && !strings.EqualFold(filepath.Clean(real), filepath.Clean(sv)) {
+					continue
+				}
 				out = append(out, p)
 			}
 		}

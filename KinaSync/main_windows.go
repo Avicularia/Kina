@@ -202,7 +202,12 @@ func sharedAccountFolders(wtf []string) []string {
 			}
 		}
 	}
+	// the link can be the account folder itself or its SavedVariables folder
+	var withSV []string
 	for _, a := range all {
+		withSV = append(withSV, a, filepath.Join(a, "SavedVariables"))
+	}
+	for _, a := range withSV {
 		if st, err := os.Lstat(a); err == nil && st.Mode()&os.ModeSymlink != 0 {
 			bad = append(bad, a)
 			continue
