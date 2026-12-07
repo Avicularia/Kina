@@ -81,6 +81,42 @@ function D.Recheck(d)
   return d
 end
 
+-- crafts an hour: the recipe's cast plus a moment between, capped by what the AH has of each
+-- reagent a merchant doesn't sell
+function D.CraftsPerHour(r)
+  local cast = 3
+  if r.spell and GetSpellInfo then
+    local _, _, _, ms = GetSpellInfo(r.spell)
+    if tonumber(ms) and ms > 0 then cast = ms / 1000 end
+  end
+  local per = math.floor(3600 / (cast + 0.5))
+  for id, q in pairs(r.reagents or {}) do
+    if not (C.MerchantPrice and C.MerchantPrice(id)) then
+      local mi = C.MarketItem and C.MarketItem(id)
+      local have = mi and (mi.q or mi.n) or 0
+      per = math.min(per, math.floor(have / math.max(1, q)))
+    end
+  end
+  return math.max(0, per)
+end
+-- your best hot mob's worth an hour (0 when nothing is hot or measured)
+local bestHot, bestHotAt
+function D.BestHot()
+  local t = GetTime and GetTime() or 0
+  if bestHotAt and t - bestHotAt < 60 then return bestHot end
+  bestHot, bestHotAt = 0, t
+  local H, FW = C.Hot, C.FarmWorth
+  if not (H and H.List and FW and FW.Worth) then return 0 end
+  local ok, rows = pcall(H.List)
+  for _, r in ipairs(ok and rows or {}) do
+    if r.tier then
+      local ok2, w = pcall(FW.Worth, r)
+      if ok2 and type(w) == "table" and (w.total or 0) > bestHot then bestHot = w.total end
+    end
+  end
+  return bestHot
+end
+
 function D.Live()
   local t = GetTime and GetTime() or 0
   if live and liveAt and t - liveAt < 60 then return live end
@@ -99,13 +135,37 @@ function D.Live()
     end
   end
   local ok2, rows = pcall(C.CraftRows, { mine = true })
+  -- 2.4.2 (Taylor, Dec 7: crafts go on the Farms page "if they are a significant source of
+  -- income": vendor sales at "as fast as you can make them", AH sales at "realistic
+  -- sell-through"): only a craft that beats your best hot mob an hour is listed
+  local floor = math.max(D.LIVE_MIN, D.BestHot())
+  local nv = 0
+  for _, r in ipairs(ok2 and rows or {}) do
+    if nv >= 3 then break end
+    if r.status == "learned" and C.CraftPrices then
+      local x = C.CraftPrices.Recipe(r)
+      local v = x and x.verdict
+      if v and v.kind == "sell" and v.where == "vendor" and v.net > 0 then
+        local per = D.CraftsPerHour(r)
+        local gph = v.net * (r.n or 1) * per
+        if gph >= floor then
+          nv = nv + 1
+          live[#live + 1] = { id = "cv" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and vendor", where = r.prof or "",
+            gph = gph, unit = "an hour", est = true, needs = { prof = { [r.prof] = r.l or 1 } }, checked = true,
+            note = C.Money(math.floor(v.net)) .. " each · as fast as you craft",
+            steps = { { text = "Buy the materials (" .. C.Money(math.floor(x.cost * (r.n or 1))) .. " a craft)" },
+              { text = string.format("Craft about %d an hour", per) }, { text = "Sell them to any vendor" } } }
+        end
+      end
+    end
+  end
   local n = 0
   for _, r in ipairs(ok2 and rows or {}) do
     if n >= 3 then break end
     local pd = perDay(r.out)
     if craftOK(r, pd) then
       local per = math.min(20, math.floor(pd * 0.25))
-      if r.profit * per >= D.LIVE_MIN then
+      if r.profit * per >= floor then
         n = n + 1
         live[#live + 1] = { id = "cr" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and sell", where = r.prof or "",
           gph = r.profit * per, unit = "a batch", est = true, needs = { prof = { [r.prof] = r.l or 1 } },

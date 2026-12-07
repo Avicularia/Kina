@@ -1,3 +1,22 @@
+# Kina 2.4.2
+
+**Prices on every profession window**
+- Beside each reagent: its cheapest price and where (your faction's AH, Booty Bay/Gadgetzan's AH, or a vendor).
+- Under the reagents: the cost to make one, where the finished item sells and what you keep, and what buying it ready costs.
+- On each recipe line: green "Sell AH 23c (20c)" is the profit over the cost to make, before and after the AH's cut and deposits; red "Buy AH 23c" means buying it ready saves that much over crafting it.
+- Updates with every scan. Settings: "Prices on profession windows".
+
+**Crafting on the Farms page**
+- Crafts you know show up when they beat your best hot mob: vendor crafts at how fast you can craft them, AH crafts only as many as really sell.
+
+**Streak counts logins**
+- Every day you log in counts, on either PC. Away more than 24 hours: halved. More than 48 hours: gone. Two days in a row at half brings it back.
+- Your streak is rebuilt once from your saved farms if that gives a longer one.
+
+**Also**
+- Cards: old cards from earlier, looser Hot Farms lists that you never killed while hot are cleared once.
+- The Kina prices window has Kina's iron frame.
+
 # Kina 2.4.1
 
 - Help explains the new "Kina scans the auction house" setting.

@@ -4,10 +4,10 @@
 local ADDON, C = ...
 C.Dialogs = C.Dialogs or {} -- 1.0.4: Kina's own question definitions (never the game's popup table)
 C.name = "Kina"
-C.version = "2.4.1"
+C.version = "2.4.2"
 -- 1.5.5 / 0.9.0 (Taylor): Kina is a beta until its CurseForge launch (1.0.0). Builds are
 -- compared by C.BUILD, which only ever goes up (the shown version went back to 0.9).
-C.BUILD = 241
+C.BUILD = 242
 -- is version a newer than b? ("1.2.10" > "1.2.9")
 function C.VersionNewer(a, b)
   local function parts(v) local t = {}; for n in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end; return t end
@@ -306,7 +306,8 @@ local defaults = {
     launchTime = 1793833200, -- Nov 4 2026 15:00 PST (23:00 UTC); /kina launch to change
     minDealProfit = 100,     -- hide deals under 1s
     hudShown = true,
-    kinaScans = true,        -- 2.4.0: off = Kina never requests a scan (still reads others')
+    kinaScans = true,
+    craftPrices = true,      -- 2.4.2: prices on the profession window        -- 2.4.0: off = Kina never requests a scan (still reads others')
     autoScan = true,         -- full AH scan when the auction house opens (15-min limit respected)
     farmSound = true,        -- start/stop fanfares on the farm widget
     farmPreset = 0,          -- farm timer in seconds (0 = no timer)

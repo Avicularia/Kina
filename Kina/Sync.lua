@@ -284,30 +284,33 @@ function Y.Merge(data)
       for k, v in pairs(type(ps.best) == "table" and ps.best or {}) do up(st.best, k, v) end
     end
   end
-  -- the streak: both PCs' farming days are one run. Replay the older one into the newer one's
-  -- day the way a farm day counts (next day +1, one missed day = half, more = over), and keep
-  -- that when it's longer. (2.4.0, Taylor: "my streak reset even though I'm swapping PCs":
-  -- taking only the newest one lost the days the other PC had counted.)
+  -- the streak: both PCs' logins are one run (2.4.2: logins, 24h half, 48h gone). The newest
+  -- save wins; if the newer one restarted while the older one was still alive when the newer
+  -- run began, the two join up.
   local ks, mine = data.streak, d.streak
-  if type(ks) == "table" and tonumber(ks.last) then
-    local a = { days = num(ks.days), half = ks.half and true or false, halfRun = num(ks.halfRun), last = num(ks.last) }
-    if type(mine) ~= "table" or not tonumber(mine.last) then d.streak = a; sum.streak = true
+  if type(ks) == "table" and (tonumber(ks.last) or tonumber(ks.seen)) then
+    local P = C.Progress
+    local seenOf = P and P.StreakSeen or function(k) return tonumber(k.seen) or 0 end
+    local function cp(k) return { days = num(k.days), half = k.half and true or false, halfRun = num(k.halfRun), last = num(k.last), seen = seenOf(k) } end
+    local a = cp(ks)
+    if type(mine) ~= "table" or not (tonumber(mine.last) or tonumber(mine.seen)) then d.streak = a; sum.streak = true
     else
-      local old, new = a, mine
-      if num(a.last) > num(mine.last) then old, new = mine, a end
-      local c = { days = num(old.days), half = old.half and true or false, halfRun = num(old.halfRun), last = num(old.last) }
-      local gap = num(new.last) - c.last
-      if gap == 0 then c.days = math.max(c.days, num(new.days))
-      elseif gap == 1 then
-        c.days = c.days + 1
-        if c.half then c.halfRun = c.halfRun + 1; if c.halfRun >= 2 then c.half, c.halfRun = false, 0 end end
-      elseif gap == 2 and not c.half then c.days, c.half, c.halfRun = c.days + 1, true, 1
-      else c = nil end
-      if c then c.last = num(new.last) end
-      local best = (c and c.days > num(new.days)) and c or new
-      if best ~= mine and (num(best.days) ~= num(mine.days) or num(best.last) ~= num(mine.last) or (best.half and true or false) ~= (mine.half and true or false)) then
-        d.streak = { days = num(best.days), half = best.half and true or false, halfRun = num(best.halfRun), last = num(best.last) }
-        sum.streak = true
+      local m = cp(mine)
+      local old, new = m, a
+      if num(a.seen) <= num(m.seen) then old, new = a, m end
+      local best = new
+      -- when the newer run began: the start of its first day
+      local startDay = num(new.last) - math.max(1, num(new.days)) + 1
+      local away = startDay * 86400 + ((C.DayOffset) or 0) - num(old.seen)
+      if num(old.seen) > 0 and away <= 48 * 3600 then
+        local overlap = (startDay <= num(old.last)) and (num(old.last) - startDay + 1) or 0
+        local j = cp(new)
+        j.days = math.max(num(new.days), num(old.days) + num(new.days) - overlap)
+        if away > 24 * 3600 and num(new.days) < 2 then j.half, j.halfRun = true, num(new.days) end
+        if j.days > num(new.days) then best = j end
+      end
+      if best.days ~= m.days or best.seen ~= m.seen or best.half ~= m.half then
+        d.streak = best; sum.streak = true
       end
     end
   end

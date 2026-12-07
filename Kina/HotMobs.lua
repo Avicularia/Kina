@@ -399,6 +399,15 @@ function H.List()
   for npc, s in pairs(hs) do
     if not now[npc] and not s.removed then s.removed = C.Now(); s.frozenG = H.HotGold(npc, s) end
   end
+  -- 2.4.2 (Taylor: "Batch in the suggested fix for the cards"): once, drop the cards left
+  -- over from the old, looser Hot Farms lists: off the list now and never killed while hot.
+  -- Only once a real list exists, so a login before any prices can't empty the binder.
+  if not C.db.cardsPruned and next(now) then
+    C.db.cardsPruned = C.Now()
+    for npc, s in pairs(hs) do
+      if not now[npc] and (tonumber(s.hk) or 0) == 0 then hs[npc] = nil end
+    end
+  end
   for _, r in ipairs(rows) do
     r.grey = r.tier and (r.mine or 0) < H.KINA_KILLS or false
   end

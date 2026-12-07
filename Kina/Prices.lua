@@ -175,7 +175,10 @@ local function build()
   f:SetScript("OnDragStart", f.StartMoving)
   f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); if C.SavePos then C.SavePos(self, "prices") end end)
   if C.RestorePos then C.RestorePos(f, "prices", "CENTER", UIParent, "CENTER", 0, 20) end
-  if f.SetBackdrop then
+  -- 2.4.2 (Taylor: "Kina prices also needs the forged iron kina border"): the same iron
+  -- frame as Kina's other windows; the old gold tooltip edge only when the skin is off
+  if C.Skin and C.Skin.On and C.Skin.On() and C.Skin.Frame then C.Skin.Frame(f, 20)
+  elseif f.SetBackdrop then
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     f:SetBackdropColor(0.04, 0.035, 0.03, 0.97); f:SetBackdropBorderColor(0.86, 0.6, 0.2, 1)
   end

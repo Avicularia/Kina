@@ -274,33 +274,75 @@ function P.Complete(st)
 end
 
 ------------------------------------------------------------------ streak
--- Taylor: +2% a day in a row (max +20%). Miss a day: half. Miss the next too: gone.
--- Two days in a row while at half: full again.
-local function today() return math.floor((C.Now() - (C.DayOffset or 0)) / DAY) end
+-- 2.4.2 (Taylor: "farm streak should be logins, so we can count that by the date data was
+-- saved and streaks should only discontinue when data is older than 24 hours where it cuts
+-- in half, and 48 hours where it resets completely"):
+-- - every day you log in (on either PC) adds a day; +2% a day, max +20%
+-- - k.seen = the last time this profile was saved or online
+-- - away more than 24 hours: half; more than 48 hours: gone
+-- - two days in a row while at half: full again
+local HALF_AFTER, GONE_AFTER = 24 * 3600, 48 * 3600
+local function dayOf(t) return math.floor((t - (C.DayOffset or 0)) / DAY) end
+local function today() return dayOf(C.Now()) end
 P.Today = today
+-- older saves only kept the day: treat them as last seen at the end of that day
+local function seenOf(k)
+  if tonumber(k.seen) then return k.seen end
+  if tonumber(k.last) then return (k.last + 1) * DAY + (C.DayOffset or 0) - 1 end
+end
+P.StreakSeen = seenOf
+-- one login (or a minute online) at time t
+function P.StreakStep(k, t)
+  local seen = seenOf(k)
+  if not seen then k.days, k.half, k.halfRun = 1, false, 0
+  else
+    local away = t - seen
+    if away > GONE_AFTER then k.days, k.half, k.halfRun = 1, false, 0
+    else
+      local newDay = dayOf(t) ~= k.last
+      if away > HALF_AFTER then k.half, k.halfRun = true, 0 end
+      if newDay then
+        k.days = (k.days or 0) + 1
+        if k.half then k.halfRun = (k.halfRun or 0) + 1; if k.halfRun >= 2 then k.half, k.halfRun = false, 0 end end
+      end
+    end
+  end
+  k.last = dayOf(t)
+  if not tonumber(k.seen) or t > k.seen then k.seen = t end
+end
 function P.StreakBonus(st)
   st = st or P.State()
   local k = st.streak
-  if not k.last then return 0 end
-  local gap = today() - k.last
-  local half = k.half or gap == 2
-  if gap > 2 or (k.half and gap >= 2) then return 0 end
+  local seen = seenOf(k)
+  if not seen then return 0 end
+  local away = C.Now() - seen
+  if away > GONE_AFTER then return 0 end
   local b = math.min(S().bonus.streakMax, (k.days or 0) * S().bonus.streakDay)
-  return half and b / 2 or b
+  return (k.half or away > HALF_AFTER) and b / 2 or b
 end
-function P.NoteDay(st)
-  local k, d = st.streak, today()
-  if k.last == d then return end
-  if not k.last then k.days, k.half, k.halfRun = 1, false, 0
-  else
-    local gap = d - k.last
-    if gap == 1 then
-      k.days = k.days + 1
-      if k.half then k.halfRun = (k.halfRun or 0) + 1; if k.halfRun >= 2 then k.half, k.halfRun = false, 0 end end
-    elseif gap == 2 and not k.half then k.days, k.half, k.halfRun = k.days + 1, true, 1
-    else k.days, k.half, k.halfRun = 1, false, 0 end
+function P.NoteLogin() pcall(P.StreakStep, P.Streak(), C.Now()) end
+P.NoteDay = function() end -- (farms no longer drive the streak: logins do)
+-- once: rebuild the streak from every farm you've saved (any length), as logins, and keep it
+-- if that's longer than what you have now (Taylor: "restore it please")
+function P.StreakRebuild()
+  local d = C.db
+  if d.streakLogins then return end
+  d.streakLogins = C.Now()
+  local ts = {}
+  for _, e in pairs(P.Hist()) do
+    if type(e) == "table" and tonumber(e.t) then
+      ts[#ts + 1] = e.t
+      if tonumber(e.secs) and e.secs > 0 then ts[#ts + 1] = e.t + e.secs end
+    end
   end
-  k.last = d
+  table.sort(ts)
+  local k = { days = 0, half = false, halfRun = 0 }
+  for _, t in ipairs(ts) do P.StreakStep(k, t) end
+  local cur = P.Streak()
+  if k.seen then P.StreakStep(k, C.Now()) end
+  if (k.days or 0) > (cur.days or 0) then
+    cur.days, cur.half, cur.halfRun, cur.last, cur.seen = k.days, k.half, k.halfRun, k.last, k.seen
+  end
 end
 
 ------------------------------------------------------------------ during a farm
@@ -437,7 +479,6 @@ function P.Credit(s, quiet)
   s.progCredited = true
   if not sc then s.progWhy = why; return nil, why end
   local st = P.State()
-  P.NoteDay(st)
   local before = { rank = P.Rank(st.renown), level = P.Level(st.xp) }
   st.renown = st.renown + sc.earned
   st.xp = st.xp + sc.earned
@@ -915,4 +956,11 @@ end
 if C.On then C.On("PLAYER_LOGIN", function()
   local function go() pcall(P.CarryOldLevel); pcall(P.Rescore); pcall(P.BackfillBanner); pcall(P.HistBackfill); pcall(P.CreditHeld) end
   if C.After then C.After(3, go) else go() end
+  -- the login counts after the other PC's save is read in (Sync reads at 3 seconds), so a
+  -- PC swap continues the streak instead of seeing this PC's old save
+  local function login() pcall(P.StreakRebuild); P.NoteLogin() end
+  if C.After then C.After(6, login) else login() end
+  -- every minute online keeps it fresh (and a session past midnight counts the new day)
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60, function() P.NoteLogin() end) end
 end) end
+if C.On then C.On("PLAYER_LOGOUT", function() P.NoteLogin() end) end

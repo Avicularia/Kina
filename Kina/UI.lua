@@ -3195,6 +3195,8 @@ local function buildSettings(f)
   column(0)
   header("Auction house")
   toggle("Open Kina with the auction house", function() return st.autoOpen ~= false end, function(v) st.autoOpen = v end)
+  toggle("Prices on profession windows", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
+    "Each reagent's cheapest price and source, where the finished item sells, and craft it or buy it.")
   toggle("Kina scans the auction house", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
     "Off: Kina never asks for an auction house scan of its own.")
   toggle("Keep scanning every 15 min after I click Scan", function() return st.autoScan ~= false end, function(v) st.autoScan = v; if not v then C.scanLoop = false end end,
