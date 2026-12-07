@@ -4,6 +4,7 @@
 -- pulls a full snapshot, Kina also reads the same rows.
 local _, C = ...
 local AH = C_AuctionHouse
+local clock = debugprofilestop
 local CHUNK = 1500 -- (2.0.5: the runner now limits each frame to 6 ms)
 local HISTORY_DAYS = 30
 C.ahOpen = false
@@ -52,7 +53,11 @@ local function velocity(m, items, now)
     if x and prev.l then
       local before = units(prev.l, x)
       local after = items[id] and units(items[id].l, x) or 0
-      local obs = math.max(0, before - after) / hours
+      -- 2.4.0: units that were within 2 hours of expiring last scan may simply have
+      -- expired: they're not counted as sales (ammo and other churn read as huge demand)
+      local gone = math.max(0, before - after)
+      if prev.sh then gone = math.max(0, gone - prev.sh) end
+      local obs = gone / hours
       local v = m.vel[id]
       if v then v.v = v.v * 0.7 + obs * 0.3; v.n = math.min(50, v.n + 1); v.t = now
       else m.vel[id] = { v = obs, n = 1, t = now } end
@@ -100,6 +105,20 @@ local function commit(acc, rows)
     end
     items[id] = { m = ladder[1] and ladder[1][1], d = depthPrice(ladder, 20), md = med,
       q = a.qty, n = a.rows, l = keep, any = anyMin, sxq = a.sxq, sl = (#sxLadder > 0) and sxLadder or nil, sxn = a.sxn }
+    -- 2.4.0: how much of the market the biggest seller holds (2+ listings' worth only),
+    -- and how many units at or under the going rate expire within 2 hours (those vanish
+    -- without being bought: the sales speed leaves them out)
+    if a.own and (a.ownQ or 0) > 0 then
+      local top, sellers = 0, 0
+      for _, q in pairs(a.own) do sellers = sellers + 1; if q > top then top = q end end
+      items[id].ow = math.floor(top * 100 / a.ownQ + 0.5)
+      items[id].sel = sellers
+    end
+    if a.short then
+      local cut, sh = med or (ladder[1] and ladder[1][1]) or 0, 0
+      for unit, q in pairs(a.short) do if unit <= cut then sh = sh + q end end
+      if sh > 0 then items[id].sh = sh end
+    end
     ids[#ids + 1] = id
     if a.quality and a.quality >= 0 then
       local r = C.db.items[id] or {}
@@ -211,8 +230,11 @@ local function readAll()
   C.Job(function()
     if not C.ahOpen then reading = false; phase("stopped"); C.Print("read stopped: auction house closed."); return true end
     local stop = math.min(i + CHUNK, n)
+    local t0 = clock and clock() or 0
     while i < stop do
-      local name, _, count, quality, _, _, _, _, _, buyout, _, _, _, _, _, saleStatus, id = AH.GetReplicateItemInfo(i)
+      local name, _, count, quality, _, _, _, _, _, buyout, _, _, _, owner, _, saleStatus, id = AH.GetReplicateItemInfo(i)
+      -- 2.4.0: time left (0 = under 30 min, 1 = under 2 h, 2 = under 8 h, 3 = longer)
+      local tl = AH.GetReplicateItemTimeLeft and AH.GetReplicateItemTimeLeft(i)
       i = i + 1
       count = count or 1
       -- saleStatus 1 = already sold (waiting for the seller's mail): not buyable, so not a
@@ -240,7 +262,17 @@ local function readAll()
           if not r then a.sxn[suf] = { unit, count } else r[1] = math.min(r[1], unit); r[2] = r[2] + count end
         end
         st[1] = st[1] + count; st[2] = st[2] + 1
+        -- 2.4.0 (from Crafter's Journal's scan): who sells it, and what's about to expire
+        if lv == a.lv then
+          if type(owner) == "string" and owner ~= "" then
+            a.own = a.own or {}; a.own[owner] = (a.own[owner] or 0) + count; a.ownQ = (a.ownQ or 0) + count
+          end
+          if tl and tl <= 1 then a.short = a.short or {}; a.short[unit] = (a.short[unit] or 0) + count end
+        end
       end
+      -- 2.4.0: Kina, ForeverForge and Crafter's Journal may all read this scan at once:
+      -- stop for this frame once its share is used, so the game doesn't stutter
+      if clock and (i % 100) == 0 and clock() - t0 > C.FrameBudget() then break end
     end
     C.scan.done = i
     if i >= n then
@@ -270,9 +302,31 @@ local function loopTick(mine)
   -- check again when the limit runs out (and every 30s in case a scan was refused)
   C.After(math.max(5, math.min(30, (C.ScanCooldown() > 0) and C.ScanCooldown() + 3 or 30)), function() loopTick(mine) end)
 end
+-- 2.4.0 (Taylor: "make it automatic so it doesn't override other scans"): with another
+-- scanning addon installed, Kina takes a back seat: no repeating scans, one scan only when you
+-- click, and it reads every scan the other addon makes.
+C.SCANNERS = { "CraftersJournal", "ForeverForge_Auction", "Auctionator" }
+function C.OtherScanner()
+  local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+  if not loaded then return nil end
+  for _, name in ipairs(C.SCANNERS) do
+    local ok, yes = pcall(loaded, name)
+    if ok and yes then return name end
+  end
+end
+local NICE = { CraftersJournal = "Crafter's Journal", ForeverForge_Auction = "ForeverForge", Auctionator = "Auctionator" }
 function C.StartScanLoop()
   if not C.ahOpen then C.Print("open the auction house first."); return end
   if C.settings.autoScan == false then C.Scan(); return end
+  local other = C.OtherScanner()
+  if other then
+    if not C.backseatSaid then
+      C.backseatSaid = true
+      C.Print(string.format("%s scans here too, so Kina takes a back seat: one scan per click, no repeats, and it reads every scan %s makes.",
+        NICE[other] or other, NICE[other] or other))
+    end
+    C.Scan(); return
+  end
   if C.scanLoop then C.Scan(); return end
   C.scanLoop = true
   local left = C.ScanCooldown()
@@ -306,12 +360,45 @@ C.GuardScript(waiter, "OnUpdate", "Market:244", function(self)
     C.Print("the auction house sent no listings for that scan.")
   end
 end)
+-- 2.4.0 (Taylor: "a text chat message stating which addon is in charge of scanning when a
+-- scan is being completed"): whoever asks the game for a full scan is noted (the addon's
+-- folder, from the call stack), and named in chat when the scan arrives.
+local function whoAsked()
+  local st = (debugstack and debugstack(3, 12, 0)) or ""
+  for name in st:gmatch("[Aa]dd[Oo]ns[/\\]([^/\\]+)[/\\]") do
+    if name ~= "Kina" and name ~= "Blizzard_AuctionHouseUI" then return name end
+  end
+end
+local hooked
+function C.HookScanRequests()
+  if not (AH and AH.ReplicateItems and hooksecurefunc) or AH.ReplicateItems == hooked then return end
+  hooksecurefunc(AH, "ReplicateItems", function()
+    if ownRequest then C.scanBy = "Kina"
+    else
+      local who = whoAsked()
+      C.scanBy = (who and (NICE[who] or who)) or "another addon"
+    end
+    C.scanByT = C.Now()
+  end)
+  hooked = AH.ReplicateItems
+end
+pcall(C.HookScanRequests)
+-- (another addon may swap the function in later: hook the current one when the AH opens)
+C.On("AUCTION_HOUSE_SHOW", function() pcall(C.HookScanRequests) end)
+function C.ScanByText(mine)
+  local by = (mine and "Kina") or ((C.scanByT and C.Now() - C.scanByT < 300) and C.scanBy) or "another addon"
+  if by == "Kina" then return "Kina is scanning the auction house (it's Kina's turn of the 15-minute limit)." end
+  return by .. " is scanning the auction house: Kina is reading the same scan."
+end
 C.On("REPLICATE_ITEM_LIST_UPDATE", function()
   local last = C.ScanBook().scanTime or 0
+  local mine = ownRequest
   ownRequest = false
   if reading or waiter:IsShown() then return end
   if C.Now() - last < 60 then return end -- same snapshot already read
   C.scanReply = C.Now()
+  C.Print(C.ScanByText(mine))
+  C.scanBy, C.scanByT = nil, nil
   C.db.lastSnapshotSeen = C.Now()
   -- a fresh snapshot, whoever asked for it, starts the shared 15-minute limit
   C.db.lastReplicate = math.max(C.db.lastReplicate or 0, C.Now())
@@ -320,6 +407,14 @@ C.On("REPLICATE_ITEM_LIST_UPDATE", function()
   waiter:Show()
 end)
 
+-- 2.4.0: "one seller has 85% of these": they set the price and can undercut you (or are
+-- walling it). Only for a real market (10+ listed) where one seller holds 60% or more.
+function C.SellerWarning(id)
+  local mi = C.market and C.market.items and C.market.items[id]
+  if not (mi and mi.ow and (mi.q or 0) >= 10 and mi.ow >= 60) then return nil end
+  if (mi.sel or 0) <= 1 then return string.format("|cffff8060one seller has all %d listed: they set the price|r", mi.q) end
+  return string.format("|cffff8060one seller has %d%% of the %d listed: they set the price|r", mi.ow, mi.q)
+end
 function C.ScanCooldown()
   local left = 900 - (C.Now() - (C.db.lastReplicate or 0))
   return left > 0 and left or 0
@@ -328,6 +423,12 @@ end
 -- Own full scan. Note: shares the client's 15-minute limit with other scanners.
 function C.Scan(auto)
   if not C.ahOpen then C.Print("open the auction house first."); return end
+  -- 2.4.0 (Taylor: "a toggle into settings that turns off kina scans"): Kina never asks the
+  -- game for a scan; it still reads every scan another addon makes
+  if C.settings.kinaScans == false then
+    if not auto then C.Print("Kina's own scans are off (Settings). Kina still reads the scans your other addons make.") end
+    return
+  end
   local left = C.ScanCooldown()
   if left > 0 then
     -- 2.0.8 (Scàrlet: "no scan yet" but a 15-minute wait): the wait is the game's, and it

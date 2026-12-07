@@ -361,7 +361,9 @@ tabs.Farms = function()
       cols = { "", dsc.name .. "|cff9d9d9d  " .. (dsc.where or "") .. "|r", dsc.lvl and tostring(dsc.lvl) or "-",
         "|cff40ff40" .. money(dsc.gph or 0) .. "|r" .. (dsc.unit and dsc.unit ~= "an hour" and ("|cff9d9d9d " .. dsc.unit .. "|r") or ""),
         string.format("%d steps%s", #(dsc.steps or {}), dsc.needsText and (" |cff9d9d9d·|r " .. dsc.needsText) or ""),
-        dsc.live and "|cff7CFC00your scans|r" or dsc.private and "|cffffc54aprivate|r" or "|cff8fd3ffKina|r", dsc.est and "|cff9d9d9destimated|r" or "|cff7CFC00measured|r" },
+        dsc.live and "|cff7CFC00your scans|r" or dsc.private and "|cffffc54aprivate|r" or "|cff8fd3ffKina|r",
+        -- 2.4.0: what one craft or item makes and how many sell a day, from your prices now
+        dsc.note and ("|cffd0d0d0" .. dsc.note .. "|r") or (dsc.est and "|cff9d9d9destimated|r" or "|cff7CFC00measured|r") },
       sort = { 0, dsc.name, 0, -3, 0, 0, 0 } }
   end
   if #ds == 0 then
@@ -2033,6 +2035,7 @@ function C.ShowItem(id)
       lines[#lines + 1] = "|cff9d9d9dVolatility: needs 3+ scans of this item|r"
     end
   end
+  do local w = C.SellerWarning and C.SellerWarning(id); if w then lines[#lines + 1] = w end end -- 2.4.0
   lines[#lines + 1] = "|cff9d9d9dType the live price below to see the profit per item.|r"
   if C.IsTracked(id) then lines[#lines + 1] = "|cff7CFC00Tracked|r" end
   setLines(lines)
@@ -2188,7 +2191,8 @@ function C.ShowHotMob(npc)
   -- sure Kina is.
   local tierText = r.tier == "hot" and (r.streak and string.format("|cffff7a1aHOT|r: %s sells %.1fx its usual price", itemName(r.streak.id), r.streak.ratio)
       or "|cffff7a1aHOT|r: best in its zone, far above its level")
-    or (r.tier == "kos" and "|cffffc54aKill on sight|r: well above mobs its level" or "Not hot right now")
+    or (r.tier == "kos" and "|cffffc54aKill on sight|r: well above mobs its level"
+      or "Not hot right now")
   local lines = {
     (r.grey and "|cff9d9d9d" or "|cffffffff") .. r.name .. "|r" .. (r.elite and "  |cffffc54aElite|r" or ""),
     string.format("Level %d   %s   %s", r.lvl, H.TYPE_NAME[r.type] or "?", r.zone or "?"),
@@ -2295,6 +2299,9 @@ function C.ShowHotMob(npc)
     local state = not hrs and "|cff9d9d9dno sales measured yet|r" or (hrs > 24 and "|cffff8060flooded: over a day's sales already listed|r"
       or (hrs < 4 and "|cff7CFC00sells fast: under 4 hours' sales listed|r" or "|cffffc54ahealthy|r"))
     lines[#lines + 1] = string.format("|cffffc54aMarket:|r %s %d listed, ~%d sell/h, %s", dropCell(top.id), listed, math.floor(sold + 0.5), state)
+    -- 2.4.0 (from Crafter's Journal's scan): one seller holding most of the market
+    local w = C.SellerWarning and C.SellerWarning(top.id)
+    if w then lines[#lines + 1] = "   " .. w end
   end
   -- how sure
   local n = r.loots or 0
@@ -3188,8 +3195,10 @@ local function buildSettings(f)
   column(0)
   header("Auction house")
   toggle("Open Kina with the auction house", function() return st.autoOpen ~= false end, function(v) st.autoOpen = v end)
+  toggle("Kina scans the auction house", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
+    "Off: Kina never asks for an auction house scan of its own.")
   toggle("Keep scanning every 15 min after I click Scan", function() return st.autoScan ~= false end, function(v) st.autoScan = v; if not v then C.scanLoop = false end end,
-    "One full scan per 15 minutes is the game's limit. Kina also reads scans ForeverForge starts.")
+    "One full scan per 15 minutes is the game's limit. Kina reads every full scan, whichever addon asks for it. With Crafter's Journal, ForeverForge's auction module or Auctionator installed, Kina doesn't repeat scans: it scans once per click and reads theirs.")
   toggle("Prices on item tooltips", function() return st.tooltip ~= false end, function(v) st.tooltip = v end)
   -- 2.1.0 (Taylor: "Foreverforge will be an incompatible addon with this feature, so we can
   -- toggle off 'auction house' in the settings")

@@ -58,7 +58,7 @@ function CD.Mine()
       local r = H.byNpc and H.byNpc[npc]
       -- (Taylor, Dec 3: card kills count only while the mob is hot)
       local k = s.hk or 0
-      out[#out + 1] = { npc = npc, name = s.nm or ("mob " .. npc), lvl = s.lvl or 1, elite = s.elite,
+      out[#out + 1] = { npc = npc, name = s.nm or ("mob " .. npc), lvl = s.lvl, elite = s.elite,
         zone = (s.area and H.ZoneName and H.ZoneName(s.area)) or "?", kills = k, tier = CD.TierOf(k),
         gold = H.HotGold and H.HotGold(npc, s) or 0, hot = r and r.tier == "hot" or false, removed = s.removed }
     end
@@ -244,20 +244,67 @@ local function makeCard(parent)
   return b
 end
 
+-- 2.4.0 (Taylor: "the mob models aren't populating correctly on the cards"): three ways the
+-- old code went wrong, all fixed here:
+--  * a model frame drops its model when its window is hidden; reopening showed blank cards
+--    because the card thought its mob was still loaded -> load again every time it's shown
+--  * the game may not have the mob's look ready the first time (it fetches it) -> try again a
+--    moment later, and a second time after that
+--  * one mob's zoom and position carried over to the next -> reset the camera each load
+local function loaded(m)
+  if m.GetModelFileID then
+    local ok, f = pcall(m.GetModelFileID, m)
+    return ok and f ~= nil and f ~= 0
+  end
+  return true -- (can't tell: trust it)
+end
+local function loadModel(b)
+  local m, npc = b.model, b.npcShown
+  if not (m and npc) then return false end
+  if m.ClearModel then pcall(m.ClearModel, m) end
+  local ok = pcall(m.SetCreature, m, npc)
+  if m.SetPortraitZoom then pcall(m.SetPortraitZoom, m, 0) end
+  if m.SetCamDistanceScale then pcall(m.SetCamDistanceScale, m, 1) end
+  if m.SetPosition then pcall(m.SetPosition, m, 0, 0, 0) end
+  pcall(m.SetFacing, m, m.facing or 0)
+  b.hasModel = ok
+  return ok
+end
+-- the game fetches a mob's look it doesn't have yet: try again a moment later if it's still empty
+local function retryLater(b, npc)
+  if not C.After then return end
+  for _, wait in ipairs({ 0.3, 1.5, 4 }) do
+    C.After(wait, function()
+      if b.npcShown == npc and b:IsVisible() and b.model and not loaded(b.model) then loadModel(b) end
+    end)
+  end
+end
 local function setModel(b, npc, earned)
   local m = b.model
   if not m then b.q:Show(); return end
-  if b.npcShown ~= npc then
+  b.earnedNow = earned
+  if b.npcShown ~= npc or not b.hasModel then
     b.npcShown = npc
-    if m.ClearModel then pcall(m.ClearModel, m) end
-    local ok = pcall(m.SetCreature, m, npc)
-    b.hasModel = ok
     m.facing = math.random() * 6.28
-    pcall(m.SetFacing, m, m.facing)
+    loadModel(b)
+    retryLater(b, npc)
+  end
+  if not b.modelHooked then
+    b.modelHooked = true
+    b:HookScript("OnShow", function(self)
+      if self.npcShown then loadModel(self); retryLater(self, self.npcShown) end
+      if self.model then self.model:SetShown(self.hasModel and true or false) end
+    end)
   end
   if b.hasModel then m:Show() else m:Hide() end
-  -- unearned: a dark shape behind a question mark
+  -- unearned: a dark shape behind a question mark. (2.4.0: the old fade didn't work in this
+  -- client, so unearned mobs showed in full colour; black fog makes a real silhouette.)
   if m.SetModelAlpha then pcall(m.SetModelAlpha, m, earned and 1 or 0.25) end
+  if earned then
+    if m.ClearFog then pcall(m.ClearFog, m) end
+  elseif m.SetFogColor then
+    pcall(m.SetFogColor, m, 0.05, 0.04, 0.03); pcall(m.SetFogNear, m, 0); pcall(m.SetFogFar, m, 0.1)
+  end
   if earned or not b.hasModel then b.q:SetShown(not earned) else b.q:Show() end
 end
 
@@ -266,7 +313,7 @@ local function paint(b, c, clickable)
   local earned = c.tier > 0
   local t = CD.TIERS[c.tier]
   b.name:SetText(earned and (CD.Hex(c.tier) .. c.name .. "|r") or (GREY .. "? ? ?|r"))
-  b.sub:SetText(string.format("Lvl %s%s", tostring(c.lvl or "?"), c.zone and c.zone ~= "?" and ("  ·  " .. c.zone) or ""))
+  b.sub:SetText(string.format("Lvl %s%s", (c.lvl and c.lvl > 1) and tostring(c.lvl) or "?", c.zone and c.zone ~= "?" and ("  ·  " .. c.zone) or ""))
   b.border:SetTexture(MEDIA .. "Cards\\card_border_" .. (earned and c.tier or 0))
   if earned and t.glow > 0 then b.glow:Show(); b.glow:SetVertexColor(t.col[1], t.col[2], t.col[3]); b.glow:SetAlpha(t.glow * 0.9) else b.glow:Hide() end
   setModel(b, c.npc, earned)

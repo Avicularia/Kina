@@ -1,3 +1,28 @@
+# Kina 2.4.0
+
+**Discoveries are worked out live**
+- Every crafting and vendor discovery on the Farms tab is checked against your current auction prices each time you look. One that stopped making money drops off the list.
+- Each row shows what one craft or one item makes and how many sell a day.
+
+**Hot Farms: only the outliers**
+- Hot Farms lists only HOT mobs (best in their zone by a wide margin, or a drop that's spiking) and kill-on-sight mobs. No more fillers: a level range with nothing that stands out shows nothing. The Farms tab still has the best for your level.
+
+**Auction house scans**
+- Chat says which addon is scanning: "Crafter's Journal is scanning the auction house: Kina is reading the same scan."
+- With Crafter's Journal, ForeverForge's auction module or Auctionator installed, Kina takes a back seat: one scan per click, no repeats, and it reads every scan they make.
+- New setting: "Kina scans the auction house". Off, Kina never asks for a scan of its own.
+- Sales speed no longer counts listings that were about to expire as sales (ammo and other churn read as huge demand).
+- New warning: "one seller has 90% of the 100 listed: they set the price".
+- Kina reads scans more gently (a quarter of each frame), so the game doesn't stutter when several addons read the same scan.
+
+**Cards**
+- Mob models load reliably: cards reload their mob when shown again, retry while the game fetches a model, and start each mob with a fresh camera.
+- Cards you haven't earned show a dark silhouette instead of the full mob.
+- A mob whose level isn't known shows "Lvl ?" instead of "Lvl 1".
+
+**Two PCs**
+- Your streak now joins up across both PCs instead of the newest PC's streak winning.
+
 # Kina 2.3.0
 
 **Play on two PCs**

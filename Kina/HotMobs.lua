@@ -529,7 +529,9 @@ end
 -- range, even if they don't meet hot mobs"): besides the HOT and kill-on-sight standouts,
 -- the best open-world, non-elite mobs of each level are listed too (r.best), so no level
 -- range is ever empty. Standouts first, then by gold per kill.
-H.BEST_PER_LEVEL = 3
+-- 2.4.0 (Taylor, Dec 6: "I don't like fillers, that dilutes my list. Let's go back to mobs
+-- that are the outliers"): no more fillers; Hot Farms lists only HOT and kill-on-sight mobs.
+H.BEST_PER_LEVEL = 0
 -- 2.1.7 (Taylor, Nov 27: "dungeon mobs and elites need toggles"): dungeon and elite mobs
 -- are left off Hot Farms, the nameplate logo and the nearby line unless their toggle at
 -- the top of Hot Farms is on (both off by default). Bosses never show.

@@ -284,12 +284,31 @@ function Y.Merge(data)
       for k, v in pairs(type(ps.best) == "table" and ps.best or {}) do up(st.best, k, v) end
     end
   end
-  -- the streak: the one with the newest day (then the longer)
+  -- the streak: both PCs' farming days are one run. Replay the older one into the newer one's
+  -- day the way a farm day counts (next day +1, one missed day = half, more = over), and keep
+  -- that when it's longer. (2.4.0, Taylor: "my streak reset even though I'm swapping PCs":
+  -- taking only the newest one lost the days the other PC had counted.)
   local ks, mine = data.streak, d.streak
   if type(ks) == "table" and tonumber(ks.last) then
-    if type(mine) ~= "table" or num(ks.last) > num(mine.last) or (num(ks.last) == num(mine.last) and num(ks.days) > num(mine.days)) then
-      d.streak = { days = num(ks.days), half = ks.half and true or false, halfRun = num(ks.halfRun), last = num(ks.last) }
-      sum.streak = true
+    local a = { days = num(ks.days), half = ks.half and true or false, halfRun = num(ks.halfRun), last = num(ks.last) }
+    if type(mine) ~= "table" or not tonumber(mine.last) then d.streak = a; sum.streak = true
+    else
+      local old, new = a, mine
+      if num(a.last) > num(mine.last) then old, new = mine, a end
+      local c = { days = num(old.days), half = old.half and true or false, halfRun = num(old.halfRun), last = num(old.last) }
+      local gap = num(new.last) - c.last
+      if gap == 0 then c.days = math.max(c.days, num(new.days))
+      elseif gap == 1 then
+        c.days = c.days + 1
+        if c.half then c.halfRun = c.halfRun + 1; if c.halfRun >= 2 then c.half, c.halfRun = false, 0 end end
+      elseif gap == 2 and not c.half then c.days, c.half, c.halfRun = c.days + 1, true, 1
+      else c = nil end
+      if c then c.last = num(new.last) end
+      local best = (c and c.days > num(new.days)) and c or new
+      if best ~= mine and (num(best.days) ~= num(mine.days) or num(best.last) ~= num(mine.last) or (best.half and true or false) ~= (mine.half and true or false)) then
+        d.streak = { days = num(best.days), half = best.half and true or false, halfRun = num(best.halfRun), last = num(best.last) }
+        sum.streak = true
+      end
     end
   end
   -- farm history, items you keep, commendations given: every entry from both

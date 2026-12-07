@@ -20,6 +20,67 @@ local function perDay(id)
   return v and (v.n or 0) >= 3 and (v.v or 0) * 24 or nil
 end
 D.PerDay = perDay
+-- 2.4.0 (Taylor, Dec 5: "how confident are we on these engineering ones?"): every crafting and
+-- vendor discovery is checked against your current prices each time the list is built: its
+-- numbers come from today's market, and one that stopped making money drops off. Each row says
+-- what one craft (or one item) makes and how many sell a day.
+local function sellsText(pd)
+  if not pd then return "sales not measured yet" end
+  if pd >= 1000 then return "1,000+ sell a day" end
+  return string.format("~%d sell a day", math.floor(pd + 0.5))
+end
+D.SellsText = sellsText
+local function craftOK(r, pd)
+  return (r.status == "learned" or r.status == "can") and r.profit and r.cost and r.cost > 0 and not r.bound
+    and pd and pd >= 4 and r.profit >= 2000 and r.profit / r.cost >= 0.3 and not r.merchant and not r.viaVendor
+end
+local craftCache, flipCache, cacheAt
+local function markets()
+  local t = GetTime and GetTime() or 0
+  if cacheAt and t - cacheAt < 60 then return craftCache, flipCache end
+  cacheAt = t
+  craftCache, flipCache = {}, {}
+  local ok, rows = pcall(C.CraftRows, { mine = true })
+  for _, r in ipairs(ok and rows or {}) do if r.spell then craftCache[r.spell] = r end end
+  local ok2, flips = pcall(C.VendorFlips)
+  for _, f in ipairs(ok2 and flips or {}) do flipCache[f.id] = f end
+  return craftCache, flipCache
+end
+function D.Recheck(d)
+  local crafts, flips = markets()
+  local kind, num = tostring(d.id):match("^(%a%a)(%d+)$")
+  num = tonumber(num)
+  if kind == "cr" and num then
+    local r = crafts[num]
+    if not r then return d end -- (a recipe this character doesn't know: kept as found)
+    local pd = perDay(r.out)
+    if not (r.profit and r.cost) then return d end
+    if not craftOK(r, pd) then return nil end
+    local per = math.min(20, math.floor(pd * 0.25))
+    if per < 1 then return nil end
+    local x = {}
+    for k, v in pairs(d) do x[k] = v end
+    x.gph, x.checked = r.profit * per, true
+    x.note = C.Money(math.floor(r.profit)) .. " a craft · " .. sellsText(pd)
+    x.why = string.format("%s profit a craft, %d%% over the materials (your prices now).", C.Money(math.floor(r.profit)), math.floor(r.profit * 100 / r.cost + 0.5))
+    return x
+  elseif kind == "vf" and num then
+    local mi = C.market and C.market.items and C.market.items[num]
+    if not mi then return d end -- (not in your scans yet: kept as found)
+    local f = flips[num]
+    local pd = perDay(num)
+    if not f or not pd then return nil end
+    local per = math.min(f.stock or 20, math.floor(pd * 0.25))
+    if per < 1 or f.net * per < D.LIVE_MIN then return nil end
+    local x = {}
+    for k, v in pairs(d) do x[k] = v end
+    x.gph, x.checked = f.net * per, true
+    x.note = C.Money(math.floor(f.net)) .. " each · " .. sellsText(pd)
+    return x
+  end
+  return d
+end
+
 function D.Live()
   local t = GetTime and GetTime() or 0
   if live and liveAt and t - liveAt < 60 then return live end
@@ -32,6 +93,7 @@ function D.Live()
     local o = C.db.offers and C.db.offers[f.id]
     if per >= 1 and f.net * per >= D.LIVE_MIN then
       live[#live + 1] = { id = "vf" .. f.id, live = true, name = name(f.id) .. ": vendor to AH", where = f.where or "", gph = f.net * per, unit = "a trip", est = true,
+        checked = true, note = C.Money(math.floor(f.net)) .. " each · " .. sellsText(pd),
         steps = { { text = string.format("Buy %d from %s (%s each)", per, f.who or "the vendor", C.Money(f.buy)), map = o and o.map, x = o and o.x, y = o and o.y },
           { text = string.format("List on the AH at about %s", C.Money(f.ah)) } } }
     end
@@ -41,13 +103,13 @@ function D.Live()
   for _, r in ipairs(ok2 and rows or {}) do
     if n >= 3 then break end
     local pd = perDay(r.out)
-    if (r.status == "learned" or r.status == "can") and r.profit and r.cost and r.cost > 0 and not r.bound
-      and pd and pd >= 4 and r.profit >= 2000 and r.profit / r.cost >= 0.3 and not r.merchant and not r.viaVendor then
+    if craftOK(r, pd) then
       local per = math.min(20, math.floor(pd * 0.25))
       if r.profit * per >= D.LIVE_MIN then
         n = n + 1
         live[#live + 1] = { id = "cr" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and sell", where = r.prof or "",
           gph = r.profit * per, unit = "a batch", est = true, needs = { prof = { [r.prof] = r.l or 1 } },
+          checked = true, note = C.Money(math.floor(r.profit)) .. " a craft · " .. sellsText(pd),
           steps = { { text = "Buy the materials (" .. C.Money(r.cost) .. " a craft)" }, { text = string.format("Craft %d", per) },
             { text = "Sell on the AH" } } }
       end
@@ -57,7 +119,12 @@ function D.Live()
 end
 local function all()
   local out, seen = {}, {}
-  for _, d in ipairs((C.Data and C.Data.discoveries) or {}) do out[#out + 1] = d; seen[d.id] = true end
+  for _, d in ipairs((C.Data and C.Data.discoveries) or {}) do
+    seen[d.id] = true
+    local ok, x = pcall(D.Recheck, d)
+    if not ok then x = d end
+    if x then out[#out + 1] = x end
+  end
   for _, d in ipairs(D.Live()) do if not seen[d.id] then out[#out + 1] = d end end
   return out
 end

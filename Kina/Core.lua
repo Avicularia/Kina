@@ -4,10 +4,10 @@
 local ADDON, C = ...
 C.Dialogs = C.Dialogs or {} -- 1.0.4: Kina's own question definitions (never the game's popup table)
 C.name = "Kina"
-C.version = "2.3.0"
+C.version = "2.4.0"
 -- 1.5.5 / 0.9.0 (Taylor): Kina is a beta until its CurseForge launch (1.0.0). Builds are
 -- compared by C.BUILD, which only ever goes up (the shown version went back to 0.9).
-C.BUILD = 230
+C.BUILD = 240
 -- is version a newer than b? ("1.2.10" > "1.2.9")
 function C.VersionNewer(a, b)
   local function parts(v) local t = {}; for n in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end; return t end
@@ -306,6 +306,7 @@ local defaults = {
     launchTime = 1793833200, -- Nov 4 2026 15:00 PST (23:00 UTC); /kina launch to change
     minDealProfit = 100,     -- hide deals under 1s
     hudShown = true,
+    kinaScans = true,        -- 2.4.0: off = Kina never requests a scan (still reads others')
     autoScan = true,         -- full AH scan when the auction house opens (15-min limit respected)
     farmSound = true,        -- start/stop fanfares on the farm widget
     farmPreset = 0,          -- farm timer in seconds (0 = no timer)
@@ -773,6 +774,13 @@ runner:Hide()
 -- 2.0.5 (Taylor: the AH scan takes over a minute): steps run for up to 6 ms a frame
 -- (not one step a frame), and an urgent job (the scan) goes ahead of the rest
 local clock = debugprofilestop
+-- 2.4.0 (from Crafter's Journal): a quarter of a frame's time, 2 to 6 ms (at 144 fps a frame
+-- is 7 ms: taking 6 of it while two other addons read the same AH scan made the game stutter)
+function C.FrameBudget()
+  local fps = GetFramerate and GetFramerate()
+  if type(fps) ~= "number" or fps ~= fps or fps <= 0 or fps == math.huge then return 4 end
+  return math.max(2, math.min(6, 250 / fps))
+end
 C.GuardScript(runner, "OnUpdate", "Core:615", function(self)
   local t0 = clock and clock() or 0
   local steps = 0
@@ -786,7 +794,7 @@ C.GuardScript(runner, "OnUpdate", "Core:615", function(self)
       done = true
     end
     if done then table.remove(jobs, 1) end
-  until not clock or (clock() - t0) > 6 or steps >= 40 -- (a job that's only waiting can't spin)
+  until not clock or (clock() - t0) > C.FrameBudget() or steps >= 40 -- (a job that's only waiting can't spin)
 end)
 function C.Job(fn, urgent)
   if urgent then
