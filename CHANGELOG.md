@@ -1,3 +1,7 @@
+# Kina 2.4.1
+
+- Help explains the new "Kina scans the auction house" setting.
+
 # Kina 2.4.0
 
 **Discoveries are worked out live**

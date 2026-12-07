@@ -101,7 +101,7 @@ local TOPICS = {
     .. "- Hover the bar to see whose scans Kina has and what's syncing.\n"
     .. "- " .. G .. "Other scanning addons|r: Kina reads every full scan, whoever asks for it, and chat says which addon is "
     .. "scanning. With Crafter's Journal, ForeverForge's auction module or Auctionator installed, Kina takes a back seat: "
-    .. "one scan per click, no repeats.\n"
+    .. "one scan per click, no repeats. Settings: \"Kina scans the auction house\" off and Kina never asks for a scan itself.\n"
     .. "- " .. G .. "Sales speed|r counts listings bought between scans; listings that were about to expire don't count.\n"
     .. "- " .. G .. "\"One seller has 90%\"|r: one player holds most of that market and sets its price.\n"
     .. "- Turn off sharing in Settings: \"Share AH prices with every Kina\".\n"
