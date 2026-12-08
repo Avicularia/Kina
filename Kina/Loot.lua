@@ -1131,6 +1131,36 @@ function C.SessionTick()
   local lk = math.max(C.LastKillAt(s), s.resumeAt or 0)
   -- 0.9.14 (Taylor): a solo farm never ends by itself; only shared farms stop when idle
   if s.sync and not s.paused and now - lk >= 3600 then C.StopSession(lk + 60, "no kills for an hour"); return end
+  -- 2.5.0 (Taylor: players who "leave the game before the farm is ended, and return before and
+  -- after it ends, or don't return at all"): nobody else from the farm in your group (left it,
+  -- or logged back on with the group gone) for 10 minutes: your part of the farm ended when you
+  -- went, and it's scored for the time you were in it. Back within 10 minutes: carry on. Someone
+  -- offline but still in the group counts as there (they may be back). Not judged in the first
+  -- minute after logging in, while the game is still loading your group.
+  if s.sync and s.sync.chain and C.FarmSync and C.FarmSync.InGroup and not (C.loginAt and now - C.loginAt < 60) then
+    local myName = ((UnitName and UnitName("player") or ""):match("^([^%-]+)") or ""):lower()
+    local others, together = 0, false
+    local seen = {}
+    for _, ev in ipairs(s.sync.chain) do
+      local o = ev.origin and ((ev.origin:match("^([^%-]+)") or ev.origin):lower())
+      if o and o ~= myName and not seen[o] then
+        seen[o] = true; others = others + 1
+        if C.FarmSync.InGroup(ev.origin:match("^([^%-]+)") or ev.origin) then together = true end
+      end
+    end
+    if others == 0 or together then s.awayAt = nil
+    else
+      s.awayAt = s.awayAt or s.lastTick or now
+      if now - s.awayAt >= 600 then
+        C.Print("|cffffc54aNobody from your farm has been in your group for 10 minutes,|r so your part of it ended when you left. It's scored for your time in it.")
+        s.sync.leftAlone = true
+        C.StopSession(s.awayAt, "left the group", nil, true)
+        return
+      end
+    end
+  end
+  -- (not in the first minute after logging in: lastTick has to keep the time you logged off)
+  if not (C.loginAt and now - C.loginAt < 60) then s.lastTick = now end
   -- group farm: the leader tells everyone the group's numbers every 5 seconds
   -- 2.0.6 (Taylor: the party post said 2s/h while he made 3g/h): a group with no other
   -- Kina in it can't share a farm, and its "group" numbers only saw the coin shares. Then

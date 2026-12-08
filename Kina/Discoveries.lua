@@ -226,7 +226,7 @@ function D.Start(id, step)
   for i = step or 1, #(d.steps or {}) do
     local s = d.steps[i]
     if s.map and s.x then
-      if C.RouteToPoint then return C.RouteToPoint(s.map, s.x, s.y, d.name .. ": " .. s.text) end
+      if C.RouteToPoint then return (C.RouteSteps or C.RouteToPoint)(s.map, s.x, s.y, d.name .. ": " .. s.text) end
       return C.Waypoint and C.Waypoint(s.map, s.x, s.y, d.name .. ": " .. s.text)
     end
   end

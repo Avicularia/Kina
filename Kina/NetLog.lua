@@ -22,7 +22,10 @@ local GROUP = { H = "hello (version, scan ages)", Q = "asks for data", B = "star
   J = "recruit claim", D = "Kina Partner request" }
 local NET = { P = "here (version)", O = "developer online", V = "version", F = "feedback", R = "feedback answer", K = "feedback receipt",
   H = "feedback hello", M = "feedback mute", PS = "has an AH scan to share", PQ = "asks for that scan",
-  PZB = "AH scan: start", PZ = "AH scan: part", PZE = "AH scan: done",
+  PZB = "AH scan: start", PZ = "AH scan: part", PZE = "AH scan: done", PL = "AH scan: price levels",
+  PI = "asks for one item's price", PA = "answers one item's price",
+  PB = "asks for fresh prices of the items in their bags", PR = "answers bag prices",
+  VC = "a commendation", VK = "a commendation arrived",
   RN = "relay check-in", W = "note passed on by a relay",
   LX = "drop data for a mob", LB = "leaderboard numbers", LD = "leaderboard: passed on",
   TS = "has a Booty Bay scan", TQ = "asks for that Booty Bay scan", TZB = "Booty Bay scan: start", TZ = "Booty Bay scan: part", TZE = "Booty Bay scan: done" }
@@ -153,7 +156,7 @@ end
 local function build()
   if L.frame then return L.frame end
   local f = CreateFrame("Frame", "KinaNetLog", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  f:SetSize(680, 470); f:SetPoint("CENTER", 0, 40)
+  f:SetSize(680, 570); f:SetPoint("CENTER", 0, 40)
   f:SetFrameStrata("FULLSCREEN_DIALOG"); f:SetFrameLevel(120); f:SetClampedToScreen(true)
   f:EnableMouse(true); f:SetMovable(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
@@ -165,14 +168,44 @@ local function build()
   if C.Cos and C.Cos.Font then C.Cos.Font(title, 15, "") end
   title:SetText(GOLD .. "Kina network log|r"); title:SetTextColor(1, 0.78, 0.34)
   local x = CreateFrame("Button", nil, f, "UIPanelCloseButton"); x:SetPoint("TOPRIGHT", -4, -4)
-  f.sum = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.sum:SetPoint("TOPLEFT", 14, -36)
+  -- 2.5.0 (from Advanced Market Tool's network monitor): four numbers and the last hour, at a
+  -- glance. Counts only: never who.
+  f.tiles = {}
+  local TW = (680 - 28 - 3 * 8) / 4
+  for i = 1, 4 do
+    local t = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    t:SetSize(TW, 44); t:SetPoint("TOPLEFT", 14 + (i - 1) * (TW + 8), -34)
+    if t.SetBackdrop then
+      t:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+      t:SetBackdropColor(0.09, 0.075, 0.05, 0.95); t:SetBackdropBorderColor(0.40, 0.29, 0.12, 1)
+    end
+    local bar = t:CreateTexture(nil, "ARTWORK"); bar:SetPoint("TOPLEFT", 1, -1); bar:SetPoint("BOTTOMLEFT", 1, 1); bar:SetWidth(3)
+    bar:SetColorTexture(0.96, 0.77, 0.29, 1)
+    t.big = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge"); t.big:SetPoint("TOPLEFT", 10, -5)
+    if C.Cos and C.Cos.Font then C.Cos.Font(t.big, 17, "") end
+    t.small = t:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); t.small:SetPoint("BOTTOMLEFT", 10, 6); t.small:SetPoint("RIGHT", -6, 0)
+    t.small:SetJustifyH("LEFT"); if t.small.SetWordWrap then t.small:SetWordWrap(false) end
+    f.tiles[i] = t
+  end
+  local ch = CreateFrame("Frame", nil, f)
+  ch:SetPoint("TOPLEFT", 14, -84); ch:SetPoint("TOPRIGHT", -14, -84); ch:SetHeight(46)
+  ch.label = ch:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); ch.label:SetPoint("TOPLEFT", 0, 0)
+  ch.label:SetText("Prices from the network, last hour")
+  ch.bars = {}
+  for i = 1, 60 do
+    local b = ch:CreateTexture(nil, "ARTWORK"); b:SetColorTexture(0.47, 0.82, 0.36, 0.9)
+    b:SetWidth(8); b:SetPoint("BOTTOMLEFT", (i - 1) * 10.85, 0); b:SetHeight(1)
+    ch.bars[i] = b
+  end
+  f.chart = ch
+  f.sum = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.sum:SetPoint("TOPLEFT", 14, -136)
   f.sum:SetWidth(650); f.sum:SetJustifyH("LEFT"); f.sum:SetSpacing(3)
   local rule = f:CreateTexture(nil, "ARTWORK"); rule:SetColorTexture(0.52, 0.35, 0.11, 0.9); rule:SetHeight(1)
-  rule:SetPoint("TOPLEFT", 12, -124); rule:SetPoint("TOPRIGHT", -12, -124)
+  rule:SetPoint("TOPLEFT", 12, -224); rule:SetPoint("TOPRIGHT", -12, -224)
   -- 2.0.15 (Taylor: "the network log needs a very smooth scroll bar"): every line sits in a
   -- scroll frame with a real scroll bar; the wheel glides there instead of jumping 3 lines
   local sf = CreateFrame("ScrollFrame", "KinaNetLogScroll", f, "UIPanelScrollFrameTemplate")
-  sf:SetPoint("TOPLEFT", 12, -128); sf:SetPoint("BOTTOMRIGHT", -32, 36)
+  sf:SetPoint("TOPLEFT", 12, -228); sf:SetPoint("BOTTOMRIGHT", -32, 36)
   local child = CreateFrame("Frame", nil, sf); child:SetSize(630, 15); sf:SetScrollChild(child)
   f.sf, f.child, f.rows = sf, child, {}
   f.offset = 0
@@ -211,9 +244,31 @@ local function build()
 end
 
 local CHATTER = { ["a kill"] = true, ["farm log"] = true, ["farm numbers"] = true, ["relay check-in"] = true }
+-- the four tiles and the chart: { big, small } x 4, and 60 minute counts (oldest first)
+function L.Dashboard()
+  local NP = C.NetPrices
+  local st = NP and NP.stats or { got = 0, answered = 0, given = 0, answerSecs = 0, perMin = {} }
+  local pct = NP and NP.FreshShare and NP.FreshShare()
+  local avg = (st.given or 0) > 0 and (st.answerSecs / st.given) or nil
+  local tiles = {
+    { BreakUpLargeNumbers and BreakUpLargeNumbers(st.got or 0) or tostring(st.got or 0), "prices from other Kinas this session" },
+    { pct and (pct .. "%") or "-", "of your fresh prices came from the network" },
+    { tostring(st.answered or 0), "requests you answered" .. (avg and string.format(", avg %.1f s", avg) or "") },
+    { tostring(NP and NP.Sharers and NP.Sharers() or 0), "Kinas sharing prices now" },
+  }
+  local m = math.floor((GetTime and GetTime() or 0) / 60)
+  local bars = {}
+  for i = 1, 60 do bars[i] = (st.perMin and st.perMin[m - 60 + i]) or 0 end
+  return tiles, bars
+end
 function L.Draw()
   local f = L.frame
   if not f then return end
+  local tiles, bars = L.Dashboard()
+  for i, t in ipairs(tiles) do f.tiles[i].big:SetText(t[1]); f.tiles[i].small:SetText(t[2]) end
+  local top = 1
+  for _, v in ipairs(bars) do if v > top then top = v end end
+  for i, v in ipairs(bars) do f.chart.bars[i]:SetHeight(v > 0 and math.max(2, 32 * v / top) or 1); f.chart.bars[i]:SetAlpha(v > 0 and 0.9 or 0.25) end
   f.sum:SetText(summary())
   local shown = {}
   for _, l in ipairs(lines) do if not (L.quiet and CHATTER[l.base or l.what]) then shown[#shown + 1] = l end end

@@ -75,7 +75,7 @@ local session = { t = T, f = { start = N, stop = N, last = N, label = S, kills =
     spent = N, kills = N, net = B, income = B } },
   gview = { t = T, f = { secs = N, net = N, coin = N, items = N, used = N, kills = N, paused = B } }, why = S, zone = S, skins = N, nodes = N,
   skinItems = NUMMAP, gather = NUMMAP, excl = { t = T, f = { coin = N, items = NUMMAP } }, sx = map(NUMMAP), byParty = B, camp = S, startBag = N,
-  minLvl = N, maxLvl = N, groupN = N, noSplit = B, apartTicks = N, togetherTicks = N, apartAsked = B },
+  minLvl = N, maxLvl = N, groupN = N, noSplit = B, apartTicks = N, togetherTicks = N, apartAsked = B, lastTick = N, awayAt = N },
   req = { "start" } }
 local SETTINGS = {}
 for _, k in ipairs({ "ahCut", "depositFloor", "vendorMargin", "killsPerHour", "launchTime", "minDealProfit", "farmPreset", "widgetAlpha",
@@ -137,7 +137,7 @@ local DB = { t = T, f = { blocked = list({ t = T, f = { t = N, ev = S, fn = S, v
   newestSeen = { t = T, f = { b = N, v = S } }, -- 2.1.10
   pair = { t = T, f = { snooze = NUMMAP } },
   mentor = { t = T, f = { eligible = B, born = N, named = S, target = S, targetUid = S, pickDismissed = N, pickShown = N, qualified = N, done = N, asked = N, recruits = map({ t = T, f = { name = S, t = N } }) } },
-  vouch = { t = T, f = { given = list({ t = T, f = { who = S, kind = N, t = N, ref = S } }), got = list({ t = T, f = { who = S, kind = N, t = N, ref = S, rep = N } }), closed = NUMMAP } },
+  vouch = { t = T, f = { given = list({ t = T, f = { who = S, kind = N, t = N, ref = S, acked = N, tries = N, lastTry = N } }), got = list({ t = T, f = { who = S, kind = N, t = N, ref = S, rep = N } }), closed = NUMMAP } },
   selftest = T, repairs = list(T), forgive = { t = T, f = { pending = list({ t = T, f = { who = S, amt = N, ref = S, t = N, kind = S }, req = { "who", "ref" } }) } },
   tradeStats = { t = T, f = { complete = N, missed = N, cancelled = N, lastMissed = N, msgs = list(S) } },
 } }

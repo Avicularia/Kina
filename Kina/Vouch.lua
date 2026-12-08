@@ -101,9 +101,10 @@ function V.Give(who, kind)
   local ok, e = V.CanVouch(who, kind)
   if not ok then C.Print("can't commend: " .. e .. "."); return false end
   local d = vdb()
-  table.insert(d.given, { who = first(who), kind = kind, t = C.Now(), ref = e.ref })
+  local g = { who = first(who), kind = kind, t = C.Now(), ref = e.ref }
+  table.insert(d.given, g)
   if C.Log then C.Log("vouch", "gave", first(who), kind, e.ref) end
-  if C.Share and C.Share.SendVouch then C.Share.SendVouch(first(who), kind, e.ref) end
+  V.SendOne(g)
   if V.IsBad(kind) then
     C.Print(string.format("%syou gave %s a bad commendation: %s.|r", V.RED, first(who), V.KINDS[kind]))
   else
@@ -112,6 +113,68 @@ function V.Give(who, kind)
   end
   return true
 end
+-- 2.5.0 (Taylor: "hopefully it can apply commendations and such at a later time when the player
+-- that logged off, logs back on"): a commendation is kept until the other Kina says it arrived.
+-- It goes to your group if they're in it, and over the Kina network ("VC"), which reaches them
+-- anywhere on the realm the moment they're back online; their Kina answers ("VK" / "vca").
+-- Tried again every 5 minutes for 2 days (commendations count for 2 days after a farm).
+V.RESEND = 300
+local function netOn() return C.Net and C.Net.Enabled and C.Net.Enabled() and C.Net.Broadcast end
+local function sendOne(g)
+  g.tries = (g.tries or 0) + 1
+  g.lastTry = C.Now()
+  if C.Share and C.Share.SendVouch then pcall(C.Share.SendVouch, g.who, g.kind, g.ref) end
+  if netOn() then
+    C.Net.Broadcast(table.concat({ "VC", first(g.who), tostring(g.kind), tostring(g.ref or ""):gsub("|", ""),
+      first(UnitName and UnitName("player")) }, "|"))
+  end
+end
+V.SendOne = sendOne
+function V.Resend(force)
+  local d = vdb()
+  for _, g in ipairs(d.given) do
+    if not g.acked and C.Now() - (g.t or 0) <= 2 * DAY and (force or C.Now() - (g.lastTry or 0) >= V.RESEND) then sendOne(g) end
+  end
+end
+-- they've got it
+function V.OnAck(from, ref)
+  for _, g in ipairs(vdb().given) do
+    if lower(g.who) == lower(from) and (g.ref or "") == (ref or "") and not g.acked then
+      g.acked = C.Now()
+      if C.Log then C.Log("vouch", "delivered", first(from), g.kind, g.ref) end
+    end
+  end
+end
+-- tell the giver it arrived (group and network: whichever reaches them)
+function V.Ack(from, ref)
+  if C.Share and C.Share.SendVouchAck then pcall(C.Share.SendVouchAck, first(from), ref) end
+  if netOn() then C.Net.Broadcast(table.concat({ "VK", first(from), tostring(ref or ""):gsub("|", ""), first(UnitName and UnitName("player")) }, "|")) end
+end
+local function me() return lower(UnitName and UnitName("player")) end
+local function onNetVouch(sender, f)
+  -- f: VC | to | kind | ref | from (the sender's own name must match who's speaking)
+  if lower(f[2]) ~= me() then return end
+  local from = f[5] ~= "" and f[5] or sender
+  if lower(from) ~= lower(sender) then return end
+  V.OnVouch(from, tonumber(f[3]), f[4])
+  V.Ack(from, f[4])
+end
+local function onNetAck(sender, f)
+  -- VK | to (the giver) | ref | from (who got it)
+  if lower(f[2]) ~= me() then return end
+  local who = f[4] ~= "" and f[4] or sender
+  if lower(who) ~= lower(sender) then return end
+  V.OnAck(who, f[3])
+end
+V._netVouch, V._netAck = onNetVouch, onNetAck
+if C.After then
+  C.After(1, function()
+    if C.Net and C.Net.On then C.Net.On("VC", onNetVouch); C.Net.On("VK", onNetAck) end
+  end)
+  local function tick() pcall(V.Resend); C.After(60, tick) end
+  C.After(90, tick)
+end
+
 -- was this player in my farm `ref` (a qualifying shared farm, ended in the last 2 days)?
 function V.FarmMate(from, ref)
   if not ref or ref == "" then return false end

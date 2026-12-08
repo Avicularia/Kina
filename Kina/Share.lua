@@ -368,7 +368,22 @@ local function hello(channel, target, force)
       local ok, st = pcall(function() return P and P.State() end)
       if not (ok and st and st.best) then return "" end
       return b36(math.floor(((C.Progress and C.Progress.BestGph and C.Progress.BestGph()) or 0) * 100)) .. "b" -- (2.0.19: your share)
+    end)(),
+    -- 2.5.0: the leaderboard name you chose (a character, or anonymous): "Name.1q" / "Anonkqzp.2q"
+    (function()
+      local Bd = C.Board
+      if not (Bd and Bd.DisplayName) then return "" end
+      local n, p = Bd.DisplayName()
+      return p and (n .. "." .. p .. "q") or ""
     end)() }, "|") -- ("x" / "s" end their fields: a hello cut short can't send a wrong number)
+  -- 2.5.0: a private leaderboard name is the last field, and it must never be the part cut off
+  -- (it would show your real name): a long hello gives up its profession list first
+  if #msg > 250 and msg:find("%.[12]q$") then
+    local parts = {}
+    for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
+    if parts[11] then parts[11] = "" end
+    msg = table.concat(parts, "|")
+  end
   if #msg > 250 then msg = msg:sub(1, 250):gsub("|[^|]*$", "") end
   enqueue(msg, channel, target, true)
   return true
@@ -850,8 +865,10 @@ local function onHello(from, rest, channel)
   local sb = (f[21] or ""):match("^(%w+)b$")
   if sb and a.season then a.season.gph = (n36(sb, 1e9) or 0) / 100 end
   -- 2.0.20: the leaderboard hears it too, first-hand
+  -- 2.5.0: a player who chose a leaderboard name is noted under that name only
+  local boardName, boardP = (f[22] or ""):match("^(%a+)%.([12])q$")
   if a.season and C.Board and C.Board.Note then
-    pcall(C.Board.Note, { n = from, r = a.season.renown or 0, g = math.floor((a.season.gph or 0) * 10000),
+    pcall(C.Board.Note, { n = boardName or from, p = tonumber(boardP), r = a.season.renown or 0, g = math.floor((a.season.gph or 0) * 10000),
       f = math.floor((a.season.gold or 0) * 100), t = C.Now(), v = a.ver,
       -- 2.1.3: a Kina older than 2.0.13 doesn't send gold per hour: shown as "-", not 0g
       ng = a.season.gph == nil and 1 or nil }, nil)
@@ -1071,7 +1088,7 @@ local function onEnd(from, rest)
     if count > 0 and ver > ((a.market and a.market.t) or 0) then
       a.market = { mkey = C.MarketKey(), t = ver, items = b.rows }
       S.InvalidateMarket()
-      C.Print(string.format("share: got %s's scan (%d prices). Kina uses the newest scan in your group.", C.Books and C.Books.Name and C.Books.Name(from) or from, count))
+      C.Print(string.format("share: got a group member's scan (%d prices). Kina uses the newest scan in your group.", count))
     end
   elseif what == "L" then
     a.loot = a.loot or { ver = 0, npcs = {} }
@@ -1164,13 +1181,25 @@ function S.MarketItem(id)
   if snapshots and snapshots.ownT ~= C.market.scanTime then snapshots = nil end
   local own = C.market.items and C.market.items[id]
   local om = own and own.m
+  -- 2.5.0: the freshest price of THIS item wins (a bag or tooltip answer from minutes ago beats
+  -- an older full scan), not the freshest scan overall; a handful of scans, so still instant
+  local best, bestName, bestT
   for _, s in ipairs(snapshots or buildSnapshots()) do
     local mi = s.items[id]
     -- 0.9.1 (security): a shared price more than 3x away from my own scan's is skipped
     -- (a made-up scan can't make loot look worthless or priceless in a split)
-    if mi and not s.own and om and om > 0 and mi.m and (mi.m > om * 3 or mi.m < om / 3) then mi = nil end
-    if mi then return mi, s.name, s.t end
+    if mi and not s.own and om and om > 0 and mi.m and (mi.m > om * 3 or mi.m < om / 3) then
+      -- 2.5.0: unless it's newer than my scan and two or more Kinas stand behind it (the market
+      -- really moved since I scanned)
+      local mine = C.market.scanTime or 0
+      if not ((mi.t or s.t or 0) > mine + 300 and (mi.net or 0) >= 2) then mi = nil end
+    end
+    if mi then
+      local t = mi.t or s.t or 0
+      if not bestT or t > bestT then best, bestName, bestT = mi, s.name, t end
+    end
   end
+  return best, bestName, bestT
 end
 -- Every price lookup in Kina (tooltips, bag advice, crafts, disenchant values)
 -- goes through C.MarketItem, so shared scans fill gaps everywhere.
@@ -1368,6 +1397,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
           C.OnDebtClock(from, tonumber(amt), label)
         elseif uid and uid ~= db().uid and action == "vch" and C.FirstName and C.FirstName(to) == mine and C.Vouch then
           C.Vouch.OnVouch(from, tonumber(amt), label)
+          if C.Vouch.Ack then C.Vouch.Ack(from, label) end
+        elseif uid and uid ~= db().uid and action == "vca" and C.FirstName and C.FirstName(to) == mine and C.Vouch and C.Vouch.OnAck then
+          C.Vouch.OnAck(from, label)
         elseif uid and uid ~= db().uid and action == "tmp" and C.InGroupName and C.InGroupName(from) then
           C.Print(string.format("|cffff4030%s's Kina found loot in the %s farm log under their name that they never looted.|r That farm's split may be wrong: check it before paying.", tostring(from), tostring(label or "group")))
         elseif uid and uid ~= db().uid and (action == "pla" or action == "exa") and C.FirstName and C.FirstName(to) == mine and C.OnForgiveAck then
@@ -1693,6 +1725,13 @@ function S.SendVouch(to, kind, ref)
   local ch = groupChannel()
   local msg = table.concat({ "T", db().uid, to or "", "vch", tostring(math.floor(kind or 1)), ((tostring(ref or "")):gsub("|", "")) }, "|")
   if ch then enqueue(msg, ch, nil, true) else enqueue(msg, "WHISPER", to) end
+end
+-- 2.5.0: "got your commendation" (so the giver's Kina stops sending it)
+function S.SendVouchAck(to, ref)
+  if not db().opts.enabled then return end
+  local ch = groupChannel()
+  local msg = table.concat({ "T", db().uid, to or "", "vca", "0", ((tostring(ref or "")):gsub("|", "")) }, "|")
+  if ch then enqueue(msg, ch, nil, true) end
 end
 function S.SendForgiveAck(to, ref, kind)
   do return end -- 1.1.0: no debts

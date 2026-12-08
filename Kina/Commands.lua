@@ -162,6 +162,7 @@ SlashCmdList.KINA = function(msg)
     if C.Feedback and C.Feedback.Check then C.Feedback.Check() end
   elseif cmd == "feedback" then C.Toggle("Help"); if C.ShowHelpTopic then C.ShowHelpTopic("Feedback") end
   elseif cmd == "net" or cmd == "network" or cmd == "log" then if C.NetLogUI then C.NetLogUI.Toggle() end
+  elseif cmd == "craftcheck" and C.CraftPrices then C.CraftPrices.Check()
   elseif cmd == "prices" or cmd == "ah" or cmd == "price" then if C.Prices then C.Prices.Toggle() end
   elseif cmd == "grant" then
     -- /kina grant <name> <amount> <reason>  (a "quoted name" can have a space)

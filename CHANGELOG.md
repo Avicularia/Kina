@@ -1,3 +1,35 @@
+# Kina 2.5.0
+
+**Kina network: faster, deeper, safer prices**
+- Your bags stay fresh: every few minutes Kina asks the network for newer prices of what you're carrying, and hovering an item with a price over 10 minutes old asks for it first. Any Kina with a newer scan answers within seconds, and the newest price wins.
+- Shared scans now carry the cheapest three price levels of everything that sells, not just the cheapest listing.
+- A new price over 3x away from the last one, from a single Kina, waits as "unconfirmed" until a second Kina's scan agrees. Real swings arrive one scan later; one tampered copy can't set a price.
+- /kina net has a dashboard: prices from other Kinas this session, how many of your fresh prices came from the network, requests you answered, Kinas sharing now, and the last hour.
+
+**Group farms: coming and going**
+- Commendations wait for the player who earned them: given while they're offline, they arrive (and count toward that farm's Renown) as soon as they're back online, anywhere on the realm.
+- Left the group mid-farm, or logged back on after the group broke up? Ten minutes on, your part of the farm ends at the moment you left and is scored for your time in it. Back within ten minutes: you carry on.
+- A farm that ended while you were offline shows its summary a few seconds after you log back on.
+
+**What's New is back**
+- A short tour of everything since 2.2 opens shortly after you log in.
+
+**Privacy**
+- Scans from other players no longer show their names anywhere ("7179 items from a Kina user").
+- New setting: Leaderboard name. Show each character as itself (as before), pick one character to show (your other characters, guild and "same account" list stay private), or hide yourself from the Leaderboard entirely.
+
+**Profession prices: the cheapest path**
+- A reagent you can craft is priced both ways (buy it, or craft it from its own materials) and the cheaper one is used for the cost to make.
+- Each recipe says whether you know its blueprint. Click [blueprint] for where to get it: trainer, vendor (with location), the auction houses, or a drop or quest, plus the fastest way there and a Start route button.
+- Profession prices find the profession window more reliably and say so in chat if something goes wrong. New: /kina craftcheck.
+
+**Fastest route, everywhere**
+- Every Kina route (farms, dungeons, discoveries, blueprints) takes the quickest way: walking or riding, the flight points this character has, your hearthstone when it's ready, and boats, zeppelins and trams.
+- Chat lists the steps; the arrow takes you through them one at a time.
+- Open any flight master once so Kina knows your flight points. Flight times become exact as you fly them.
+- A route picks up where it was after a /reload.
+- The blueprint box routes you to whichever trainer or vendor is quickest to reach.
+
 # Kina 2.4.2
 
 **Prices on every profession window**
@@ -14,6 +46,7 @@
 - Your streak is rebuilt once from your saved farms if that gives a longer one.
 
 **Also**
+- What's New is back: a short tour of everything since 2.2, shortly after you log in.
 - Cards: old cards from earlier, looser Hot Farms lists that you never killed while hot are cleared once.
 - The Kina prices window has Kina's iron frame.
 

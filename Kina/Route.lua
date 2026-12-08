@@ -188,12 +188,13 @@ function R.Update(dt)
   local yards, bearing, rough = R.Vector(t)
   if not yards then
     f.tex:SetVertexColor(0.5, 0.5, 0.5)
-    f.dist:SetText("|cff9d9d9dno direction here (another continent or indoors)|r")
+    f.dist:SetText(t.steps and ("|cff9d9d9d" .. (t.steps[t.step] and t.steps[t.step].text or "") .. "|r")
+      or "|cff9d9d9dno direction here (another continent or indoors)|r")
     hideLine()
     return
   end
   f.tex:SetVertexColor(1, 1, 1)
-  if not rough and yards <= R.ARRIVE then return R.Stop("arrived") end
+  if not rough and yards <= (t.radius or R.ARRIVE) then return R.Stop("arrived") end
   local facing = GetPlayerFacing and GetPlayerFacing() or 0
   local rel = bearing - facing
   if f.tex.SetRotation then f.tex:SetRotation(rel) end
@@ -240,21 +241,32 @@ function R.Start(t)
   f.dist:SetText("")
   f:SetScript("OnUpdate", onUpdate)
   f:Show()
-  if C.db then C.db.route = { map = t.map, x = t.x, y = t.y, title = t.title, dungeon = t.dungeon } end
-  C.Print("route: " .. (t.title or "") .. "  (right-click the arrow or /kina route stop to end it)")
+  if C.db then C.db.route = { map = t.map, x = t.x, y = t.y, title = t.title, dungeon = t.dungeon, radius = t.radius,
+    steps = t.steps, step = t.step, goal = t.goal, at = C.Now and C.Now() or 0 } end
+  if not t.quiet then C.Print("route: " .. (t.title or "") .. "  (right-click the arrow or /kina route stop to end it)") end
   R.Update(0)
   return true
 end
 
 function R.Stop(why)
   local t = R.cur
+  -- 2.5.0: a route of steps (C.RouteSteps) goes on to the next step
+  if why == "arrived" and t and t.steps and t.step < #t.steps then
+    local i = t.step + 1
+    local s = t.steps[i]
+    C.Print(string.format("route %d/%d: %s", i, #t.steps, s.text))
+    if PlaySound and SOUNDKIT and SOUNDKIT.MAP_PING then pcall(PlaySound, SOUNDKIT.MAP_PING) end
+    R.cur = nil
+    return R.Start({ map = s.map, x = s.x, y = s.y, title = string.format("%d/%d: %s", i, #t.steps, s.text), radius = s.radius,
+      steps = t.steps, step = i, goal = t.goal, dungeon = t.dungeon, quiet = true })
+  end
   R.cur = nil
   if C.db then C.db.route = nil end
   if f then f:SetScript("OnUpdate", nil); f:Hide() end
   hideLine()
   if t then
     if why == "arrived" then
-      C.Print("you're there: " .. (t.title or "route") .. ".")
+      C.Print("you're there: " .. (t.goal or t.title or "route") .. ".")
       if PlaySound and SOUNDKIT and SOUNDKIT.MAP_PING then pcall(PlaySound, SOUNDKIT.MAP_PING) end
     elseif why == "inside" then C.Print("in the dungeon: route done.")
     end
@@ -275,7 +287,7 @@ function C.RouteTo(npc)
   local r = H and H.Info and H.Info(npc)
   if r and H.IsDungeon(r) then
     local e = R.Entrance(r.zone, r.area)
-    if e then return C.RouteToPoint(e[1], e[2], e[3], (r.zone or "Dungeon") .. " entrance (" .. (r.name or "") .. ")", { dungeon = r.zone }) end
+    if e then return (C.RouteSteps or C.RouteToPoint)(e[1], e[2], e[3], (r.zone or "Dungeon") .. " entrance (" .. (r.name or "") .. ")", { dungeon = r.zone }) end
     C.Print("no entrance known for " .. tostring(r.zone) .. " yet.")
     return false
   end
@@ -284,7 +296,7 @@ function C.RouteTo(npc)
     if H and H.Waypoint then return H.Waypoint(npc) end
     return false
   end
-  return C.RouteToPoint(s.map, s.x, s.y, (r and r.name or "Farm") .. (r and r.zone and (" · " .. r.zone) or ""))
+  return (C.RouteSteps or C.RouteToPoint)(s.map, s.x, s.y, (r and r.name or "Farm") .. (r and r.zone and (" · " .. r.zone) or ""))
 end
 
 ------------------------------------------------------------------ learning entrances
@@ -293,8 +305,24 @@ local lastOut
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-ev:SetScript("OnEvent", function()
+ev:SetScript("OnEvent", function(_, e)
   if not C.db then return end
+  -- 2.5.0 review: a /reload (or a loading screen) mid-route picks the route up where it was
+  if e == "PLAYER_ENTERING_WORLD" and not R.cur and type(C.db.route) == "table" and C.db.route.map
+    and C.Now and (C.Now() - (tonumber(C.db.route.at) or 0)) < 2 * 3600 then
+    local t = {}
+    for k, v in pairs(C.db.route) do t[k] = v end
+    t.quiet = true
+    -- (a damaged save: steps that aren't a list of places are dropped, the arrow still works)
+    local okSteps = type(t.steps) == "table" and #t.steps > 0 and tonumber(t.step) and t.steps[t.step]
+    if okSteps then
+      for _, st in ipairs(t.steps) do
+        if type(st) ~= "table" or not (tonumber(st.map) and tonumber(st.x) and tonumber(st.y)) then okSteps = false; break end
+      end
+    end
+    if not okSteps then t.steps, t.step = nil, nil end
+    if tonumber(t.map) and tonumber(t.x) and tonumber(t.y) then pcall(R.Start, t) else C.db.route = nil end
+  end
   local inside, kind = false, nil
   if IsInInstance then inside, kind = IsInInstance() end
   if inside and (kind == "party" or kind == "raid") then

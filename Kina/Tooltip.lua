@@ -272,10 +272,20 @@ local function addLines(tip, id)
   if mi and scanT then
     local age = math.max(0, floor((C.Now() - scanT) / 60))
     if who or age >= 60 then
-      local whoText = who and ((Ambiguate and Ambiguate(who, "short") or who) .. "'s scan") or "your scan"
+      local whoText = who and ((who == "the Kina network") and "the Kina network" or "another Kina's scan") or "your scan"
       local ageText = age < 60 and (age .. "m") or (floor(age / 60) .. "h")
       tip:AddLine(string.format("AH price from %s, %s old", whoText, ageText), DIM[1], DIM[2], DIM[3])
     end
+    -- 2.5.0: a much different new price from one Kina waits for a second one to back it up
+    if mi.pending then
+      tip:AddLine(string.format("   New price %s from one Kina: unconfirmed until another scan agrees", C.Money(mi.pending)), DIM[1], DIM[2], DIM[3])
+    end
+  end
+  -- 2.5.0 (from Advanced Market Tool): an old or missing price asks the network for this item
+  local ir = C.Item and C.Item(id)
+  local boundIt = ir and (ir.bind == 1 or ir.bind == 4)
+  if not boundIt and C.NetPrices and C.NetPrices.Want and (not scanT or C.Now() - scanT >= (C.NetPrices.WANT_OLDER or 600)) then
+    if C.NetPrices.Want(id) then tip:AddLine("   Asking other Kinas for a fresher price...", DIM[1], DIM[2], DIM[3]) end
   end
 end
 

@@ -1,12 +1,12 @@
 -- Kina: "What's new" (1.0.5, Taylor). After an update that changes something big or adds a
--- major feature, a short tour of what's new shows once: after 5 minutes of play, or the
+-- major feature, a short tour of what's new shows once: after 90 seconds of play, or the
 -- first time you press Start farm, whichever comes first. Never in combat. A brand-new
 -- install gets the full tour instead (Tour.lua), not this.
 -- To add one: put the version in MAJOR with its pages. Small builds get no entry.
 local _, C = ...
 local W = {}
 C.WhatsNew = W
-W.AFTER = 300 -- seconds of play
+W.AFTER = 90 -- seconds of play (2.5.0: 5 minutes was long enough to miss it)
 
 local GOLD, GREY = "|cffffc54a", "|cff9d9d9d"
 W.MAJOR = {
@@ -58,6 +58,18 @@ W.MAJOR = {
     { "Hot mob cards", "Every mob that's been hot has a card under You > Cards. Kills while it's hot level it up: Common at 30, then Uncommon, Rare, Epic and Legendary at 1000. Others see your cards on your profile." },
     { "Accounts and guilds", "The Leaderboard now shows accounts and their guilds, and a profile lists the characters on that account." },
   } },
+  -- 2.5.0 (Taylor, Dec 8: "Make sure the what's new pops up with a mini tour"): nothing had an
+  -- entry since 2.2.0, so the box hadn't shown for three updates. This one covers them all.
+  { ver = "2.5.0", pages = {
+    { "Prices on every profession", "Open any profession: each reagent shows its cheapest price and where to get it, and each recipe line says Sell AH (profit) or Buy AH (cheaper than crafting). Under the reagents: cost to make, where it sells best, and craft it or buy it.", help = "Professions" },
+    { "The cheapest path", "A reagent you can craft is priced both ways and the cheaper one is used. Missing a blueprint? Click [blueprint] for where to get it, and Start route takes you there.", help = "Professions" },
+    { "The fastest way anywhere", "Every Kina route now uses walking, the flight points this character has, your hearthstone when it's ready, and boats and zeppelins only when they're quicker. Open any flight master once so Kina knows your flight points." },
+    { "Prices that keep up with you", "Kina keeps the prices of what's in your bags fresh from other Kinas, and hovering an item with an old price asks for it right away. /kina net shows the network at work.", help = "AH prices" },
+    { "Hot Farms: only the outliers", "Hot Farms lists only mobs that really stand out: a spiking drop or the best in their zone by far. No filler.", tab = "Hot Farms" },
+    { "Two PCs, one Kina", "Play on two computers? Kina Sync keeps one profile on both, and your streak now counts every day you log in, on either PC.", help = "Two PCs" },
+    { "Commendations always arrive", "Commend someone who's already logged off and it reaches them when they're back. Leave a group farm early and your part is scored for your time in it.", help = "Commendations" },
+    { "Your Leaderboard name", "Settings > Leaderboard name: show each character, pick one character to show, or hide yourself from the Leaderboard.", tab = "Settings" },
+  } },
 }
 
 local function verNum(v) local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.?(%d*)"); return a and (tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)) or 0 end
@@ -87,6 +99,9 @@ local function draw()
   f.back:SetShown(page > 1)
   f.next:SetText(page < #cur.pages and "Next" or "Done")
   f.show:SetShown(p.tab ~= nil or p.help ~= nil)
+  -- (the box grows to fit a longer page, so text never runs under the buttons)
+  local h = (f.body.GetStringHeight and f.body:GetStringHeight()) or 0
+  f:SetHeight(math.max(230, h + 140))
 end
 local function build()
   if f then return f end

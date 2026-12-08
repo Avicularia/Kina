@@ -379,6 +379,7 @@ function P.Tick()
     if P.HasCampfire() then s.prog.camp = s.prog.camp + 1 end
   end
 end
+if C.On then C.On("PLAYER_LOGIN", function() C.loginAt = C.Now() end) end
 local function loop() pcall(P.Tick); if C.After then C.After(60, loop) end end
 if C.After then C.After(60, loop) end
 for _, ev in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "LOOT_OPENED" }) do
@@ -507,11 +508,16 @@ function P.Credit(s, quiet)
   -- 2.0.5 (Taylor: XP came in but the recap never showed): a failure is said, not hidden,
   -- and /kina recap opens it again
   if C.FarmRecap and not quiet then
-    local ok, e = pcall(C.FarmRecap, s, sc)
-    if not ok then
-      if C.LogError then C.LogError("farm recap", e) end
-      C.Print("|cffff8060the farm recap couldn't open (" .. tostring(e) .. "). /kina recap tries again; tell Claude what it says.|r")
+    local function show()
+      local ok, e = pcall(C.FarmRecap, s, sc)
+      if not ok then
+        if C.LogError then C.LogError("farm recap", e) end
+        C.Print("|cffff8060the farm recap couldn't open (" .. tostring(e) .. "). /kina recap tries again; tell Claude what it says.|r")
+      end
     end
+    -- 2.5.0: a farm that ended while you were logged off is scored as you log back on: the
+    -- summary waits a few seconds so it opens over the game, not under the loading screen
+    if C.loginAt and C.Now() - C.loginAt < 20 and C.After then C.After(12, show) else show() end
   end
   return sc
 end

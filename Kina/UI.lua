@@ -532,7 +532,7 @@ tabs.Deals = function()
         C.Money(d.cost), d.kind == "Disenchant" and "materials sell now for" or "a vendor pays", C.Money(d.sell),
         C.Money(d.profit), roiText(d.roi), C.Money(d.expected), C.Money(d.overhead), d.note or "",
         d.stale and string.format("\nThese prices are %d min old (from %s): check the live listings.", d.priceAge or 0,
-          d.priceFrom and ((Ambiguate and Ambiguate(d.priceFrom, "short") or d.priceFrom) .. "'s scan") or "your last scan") or "") .. guardTip(d) .. minSellTip(d) }
+          d.priceFrom and "another Kina's scan" or "your last scan") or "") .. guardTip(d) .. minSellTip(d) }
   end
   if not ui.sort.Deals or ui.sort.Deals.auto then ui.sort.Deals = { col = 11, desc = true, auto = true } end
   local age = C.ScanAgeMinutes()
@@ -611,7 +611,7 @@ tabs.Invest = function()
         string.format("%.0f%%", (d.demand or 1) * 100), string.format("%.0f%%", (d.priceOK or 1) * 100),
         (d.available and d.available > d.units) and string.format("\n   Only %d of the %d listed (%s) reach your %d%% confidence: buying all of them is riskier.",
           d.units, d.available, C.Money(d.availableCost or 0), C.settings.minConfidence or 75) or "",
-        d.note or "", d.stale and string.format("\nThese prices are %d min old (from %s): check the live price; the detail panel works out profit at any price.", d.priceAge or 0, d.priceFrom and ((Ambiguate and Ambiguate(d.priceFrom, "short") or d.priceFrom) .. "'s scan") or "your last scan") or "") }
+        d.note or "", d.stale and string.format("\nThese prices are %d min old (from %s): check the live price; the detail panel works out profit at any price.", d.priceAge or 0, d.priceFrom and "another Kina's scan" or "your last scan") or "") }
   end
   if not ui.sort.Invest or ui.sort.Invest.col == 9 and ui.sort.Invest.auto then ui.sort.Invest = { col = 11, desc = true, auto = true } end
   -- how much history there is so far
@@ -1997,7 +1997,7 @@ function C.ShowItem(id)
       local parts = {}
       for i, st in ipairs(mi and mi.l or {}) do if i <= 4 then parts[#parts + 1] = C.Money(st[1]) .. " x" .. st[2] end end
       local _, who, t = C.MarketItem(id)
-      local src = mi and (who and ((Ambiguate and Ambiguate(who, "short") or who) .. "'s scan") or "your scan") or ""
+      local src = mi and (who and "another Kina's scan" or "your scan") or ""
       return "Cheapest: " .. (#parts > 0 and table.concat(parts, ", ") or "not listed") ..
         (t and string.format("  |cff9d9d9d(%s, %d min ago)|r", src, math.floor((C.Now() - t) / 60)) or "")
     end)(),
@@ -2828,7 +2828,7 @@ function C.ScanSourceText()
     if pr.dir == "in" then
       local who = Ambiguate and pr.who and Ambiguate(pr.who, "short") or pr.who or "?"
       local of = pr.total and (" " .. pr.n .. "/" .. pr.total) or (" " .. pr.n .. " items")
-      return "getting " .. who .. "'s AH scan" .. of .. pct .. eta
+      return "getting a group member's AH scan" .. of .. pct .. eta
     end
     return "sending your AH scan to the group" .. pct .. eta
   end
@@ -2840,7 +2840,7 @@ function C.ScanSourceText()
     for _, s in ipairs(list) do if not s.name then yours = s.t; break end end
     return "prices: Kina network (" .. nk .. " Kina" .. (nk == 1 and "" or "s") .. ") " .. ago(nt) .. (yours and (" (yours " .. ago(yours) .. ")") or "")
   end
-  local text = "prices: " .. (top.name and ((Ambiguate and Ambiguate(top.name, "short") or top.name) .. "'s") or "your") .. " scan " .. ago(top.t)
+  local text = "prices: " .. (top.name and ((top.net or top.name == "the Kina network") and "the Kina network's" or "another Kina's") or "your") .. " scan " .. ago(top.t)
   if top.name then
     for _, s in ipairs(list) do if not s.name then text = text .. " (yours " .. ago(s.t) .. ")"; break end end
   end
@@ -2878,7 +2878,7 @@ local function buildScanBar(f)
       GameTooltip:AddLine(" ")
       GameTooltip:AddLine("Scans Kina has (newest is used first)", 1, 0.82, 0)
       for _, s in ipairs(list) do
-        local who = s.name and ((Ambiguate and Ambiguate(s.name, "short") or s.name) .. "'s scan") or "Your scan"
+        local who = s.name and ((s.net or s.name == "the Kina network") and "The Kina network's scan" or "Another Kina's scan") or "Your scan"
         GameTooltip:AddDoubleLine(who, ago(s.t) .. ", " .. (s.items or 0) .. " items", 1, 1, 1, 0.8, 0.8, 0.8)
       end
       GameTooltip:AddLine("A group member's scan is fetched when it's newer than the one Kina already has from them.", 0.7, 0.7, 0.7, true)
@@ -2999,7 +2999,8 @@ tabs.Board = function()
     local _, cur = PG.Rank(x.r or 0)
     local title = (PG.QCOLOR[cur.q] or "") .. cur.title .. "|r"
     local cc = x.c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[x.c]
-    local full = C.FullName and (x.me and C.FullName(nil) or C.FullName(x.n)) or tostring(x.n)
+    local full = C.FullName and (x.me and not x.p and C.FullName(nil) or C.FullName(x.n)) or tostring(x.n)
+    if x.p == 2 then full = Bd.Shown(x) end -- (2.5.0: anonymous)
     local nm = (cc and cc.colorStr and ("|c" .. cc.colorStr) or "|cffffffff") .. full .. "|r" .. (x.me and " |cff9d9d9d(you)|r" or "")
     -- 2.1.14 (Taylor): one row per account; its other characters and its guild
     local chars = x.chars or {}
@@ -3023,7 +3024,7 @@ tabs.Board = function()
     end
     local from = x.me and "|cff6ee678you, now|r" or (Bd.Ago(x.t) .. (x.via and ("|cff9d9d9d via " .. x.via .. "|r") or "|cff9d9d9d, their Kina|r"))
     if not (q and q:find("%S")) or altHit or C.LooseMatch(q, tostring(x.n)) or C.LooseMatch(q, full) or C.LooseMatch(q, cur.title) then
-      out[#out + 1] = { who = x.n, me = x.me,
+      out[#out + 1] = { who = (x.p ~= 2) and x.n or nil, me = x.me,
         tip = x.me and "You (your numbers right now)." or ((x.via and ("Passed on by " .. x.via .. ": these are the numbers " .. x.via .. "'s Kina last heard, from " .. Bd.Ago(x.t) .. ".")
           or ("From their own Kina, " .. Bd.Ago(x.t) .. ".")) .. (x.v and ("  Kina " .. x.v .. ".") or ""))
           .. (x.gu and ("\nGuild: " .. x.gu) or "") .. charLine,
@@ -3181,6 +3182,44 @@ local function buildSettings(f)
   note(function() return C.ShareData() and "on: thanks for helping every Kina" or "|cffff8040off: your kills and scans stay on this PC|r" end)
   toggle("Also share with my guild", function() return C.Share.DB().opts.guild end, function(v) C.Share.DB().opts.guild = v; C.Share.DB().opts.guildOptOut = true end,
     "Guild members who run Kina also get your shared data.")
+  -- 2.5.0 (Taylor: "allow people to designate the character they want to be visible on the
+  -- leader boards ... want those characters to be anonymous"): one button, click to go through
+  -- the choices: each character as itself, one of your characters, or anonymous
+  do
+    local function choices()
+      local list = { false }
+      local seen = {}
+      local function add(n)
+        n = tostring(n or ""):match("^([^%-]+)")
+        if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; list[#list + 1] = n end
+      end
+      add(UnitName and UnitName("player"))
+      local rest = {}
+      for k in pairs(C.db.chars or {}) do rest[#rest + 1] = tostring(k) end
+      table.sort(rest)
+      for _, k in ipairs(rest) do add(k) end
+      list[#list + 1] = "anon"
+      return list
+    end
+    local function label()
+      local v = C.Board and C.Board.ShowAs and C.Board.ShowAs()
+      if v == "anon" then return "Leaderboard name: hidden (you're not on the Leaderboard)" end
+      if v then return "Leaderboard name: " .. v .. " (your other characters hidden)" end
+      return "Leaderboard name: each character as itself"
+    end
+    local nameBtn
+    nameBtn = action(label(), function()
+      local list, cur = choices(), (C.Board and C.Board.ShowAs and C.Board.ShowAs()) or false
+      local i = 1
+      for j, v in ipairs(list) do if v == cur or (type(v) == "string" and type(cur) == "string" and v:lower() == cur:lower()) then i = j end end
+      local nxt = list[i % #list + 1]
+      C.db.boardAs = nxt or nil
+      if C.Board and C.Board.SendMine then pcall(C.Board.SendMine) end
+      C.Print(label() .. ".")
+    end)
+    controls[#controls + 1] = function() if nameBtn and nameBtn.SetText then nameBtn:SetText(label()) end end
+    note(function() return "|cff9d9d9dClick to change: each character as itself, one character of yours, or hidden (off the Leaderboard). A chosen character also hides your other characters and your guild.|r" end)
+  end
   action("Network log", function() if C.NetLogUI then C.NetLogUI.Toggle() end end)
   y = y + 4
   header("Check Kina")
@@ -4209,7 +4248,7 @@ local function build()
       elseif d.hot and C.ShowHotMob then
         C.ShowHotMob(d.npc)
       elseif d.who then -- 2.0.20: a leaderboard row opens that player's profile
-        if d.me then ui.youView = "you"; C.Refresh() elseif C.Profile and C.Profile.Show then C.Profile.Show(d.who) end
+        if d.me then ui.youView = "you"; C.Refresh() elseif d.who and C.Profile and C.Profile.Show then C.Profile.Show(d.who) end
       elseif d.npc then
         if btn == "RightButton" then mobMenu(d) else C.ShowMob(d.npc, d.farm) end
       elseif d.syncRef and btn == "RightButton" and C.FarmSync then

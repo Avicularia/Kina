@@ -66,6 +66,40 @@ end
 
 local function me() return first(UnitName and UnitName("player")) end
 
+-- 2.5.0 (Taylor: "allow people to designate the character they want to be visible on the
+-- leader boards. Some are worried people might report their names and want those characters to
+-- be anonymous"). C.db.boardAs (account-wide): nil = each character as itself (as before); a
+-- character name = always shown as that character; "anon" = off the Leaderboard entirely
+-- (Taylor, Dec 8: "if they choose anonymous, they are removed from the leaderboards while
+-- anonymous"). Either private choice also hides your other characters, your guild and the
+-- "same account" list.
+local LETTERS = "abcdefghijklmnopqrstuvwxyz"
+function B.Alias()
+  -- stable for this account, letters only: "Anonkqzp"
+  local uid = tostring((C.Share and C.Share.UID and C.Share.UID()) or (C.db and C.db.uid) or me())
+  local h = 5381
+  for i = 1, #uid do h = (h * 33 + uid:byte(i)) % 4294967296 end
+  local suf = ""
+  for _ = 1, 4 do local r = h % 26; suf = suf .. LETTERS:sub(r + 1, r + 1); h = math.floor(h / 26) end
+  return "Anon" .. suf
+end
+function B.ShowAs()
+  local v = C.db and C.db.boardAs
+  if v == "anon" then return "anon" end
+  if type(v) == "string" and v ~= "" and C.IsMyChar and C.IsMyChar(v) then return v end
+  return nil
+end
+-- the name your numbers go out under, and the privacy mark (1 = chosen character, 2 = anonymous)
+function B.DisplayName()
+  local v = B.ShowAs()
+  if v == "anon" then return me(), 2 end
+  if v then return first(v):sub(1, 1):upper() .. first(v):sub(2), 1 end
+  return me(), nil
+end
+function B.Private() return B.ShowAs() ~= nil end
+-- how a row's name reads
+function B.Shown(x) return x and x.n end
+
 -- my own numbers, now
 function B.Mine()
   local P = C.Progress
@@ -73,21 +107,25 @@ function B.Mine()
   local st = P.State()
   local gph = (P.BestGph and P.BestGph() or 0) * 10000
   local _, cls = UnitClass and UnitClass("player")
-  return { n = me(), r = math.floor(st.renown or 0), g = math.floor(gph), f = math.floor((st.gold or 0) * 100),
-    t = C.Now(), v = C.version, c = cls, o = (C.ShareData and not C.ShareData()) and 1 or nil }
+  local n, priv = B.DisplayName()
+  return { n = n, r = math.floor(st.renown or 0), g = math.floor(gph), f = math.floor((st.gold or 0) * 100),
+    t = C.Now(), v = C.version, c = (priv ~= 2) and cls or nil, p = priv,
+    o = (priv == 2 or (C.ShareData and not C.ShareData())) and 1 or nil }
 end
 
 -- one report into the book; via = who told us (nil = the player's own Kina). Newest wins,
 -- and a report as new as the one we have only replaces it when it comes first-hand.
 function B.Note(e, via)
   if type(e) ~= "table" or not okName(e.n) then return false end
+  -- hidden (p = 2): off the Leaderboard, whatever else the report says
+  if tonumber(e.p) == 2 then e.o = 1 end
   local k = key(e.n)
   local r, g, f, t = tonumber(e.r), tonumber(e.g), tonumber(e.f), tonumber(e.t)
   if not (r and g and f and t) then return false end
   if r < 0 or r > MAX_RENOWN or g < 0 or g > MAX_GPH or f < 0 or f > MAX_GOLD then return false end
   -- 2.2.3: a report about one of your own characters: if the network knows more Renown
   -- than this save has, this save is the older one (B.RestoreMine)
-  if k == key(me()) or (C.IsMyChar and C.IsMyChar(e.n)) then pcall(B.RestoreMine, r, f); return false end
+  if k == key(me()) or k == key((B.DisplayName())) or (C.IsMyChar and C.IsMyChar(e.n)) then pcall(B.RestoreMine, r, f); return false end
   if t > C.Now() + 600 then t = C.Now() end -- (a clock running ahead)
   local book = B.Book()
   local have = book[k]
@@ -105,11 +143,12 @@ function B.Note(e, via)
   x.s = SEASON_TAG()
   x.via = via and first(via) or nil
   x.o = (e.o == 1 or e.o == "1" or e.o == true) and 1 or nil
+  x.p = (tonumber(e.p) == 1 or tonumber(e.p) == 2) and tonumber(e.p) or nil
   -- 2.1.3: no gold per hour from their Kina (older than 2.0.13); a report that has one
   -- clears it
   if e.ng then x.ng = 1 elseif g > 0 then x.ng = nil end
   if e.v and tostring(e.v):match("^%d+%.%d+") then x.v = tostring(e.v):sub(1, 12) end
-  if e.c and tostring(e.c):match("^%u+$") then x.c = tostring(e.c) end
+  if x.p == 2 then x.c = nil elseif e.c and tostring(e.c):match("^%u+$") then x.c = tostring(e.c) end
   x.h = C.Now() -- when we last heard anything about them
   book[k] = x
   B.Trim()
@@ -150,12 +189,14 @@ end
 
 ------------------------------------------------------------------ the wire
 local function entryOut(x)
-  return table.concat({ first(x.n), b36(x.r), b36(x.g), b36(x.f), b36(x.t), x.o and "1" or "" }, ",")
+  local s = table.concat({ first(x.n), b36(x.r), b36(x.g), b36(x.f), b36(x.t), x.o and "1" or "" }, ",")
+  if x.p then s = s .. "," .. tostring(x.p) end -- (2.5.0: private; older Kinas read the first six)
+  return s
 end
 local function entryIn(s)
-  local n, r, g, f, t, o = s:match("^([^,]+),(%w+),(%w+),(%w+),(%w+),?(%w*)$")
+  local n, r, g, f, t, o, p = s:match("^([^,]+),(%w+),(%w+),(%w+),(%w+),?(%w*),?([12]?)$")
   if not n then return nil end
-  return { n = n, r = n36(r), g = n36(g), f = n36(f), t = n36(t), o = (o == "1") and 1 or nil }
+  return { n = n, r = n36(r), g = n36(g), f = n36(f), t = n36(t), o = (o == "1") and 1 or nil, p = tonumber(p) }
 end
 B._entryOut, B._entryIn = entryOut, entryIn
 
@@ -166,6 +207,32 @@ function B.SendMine()
   local m = B.Mine()
   if not m then return end
   N.Broadcast(table.concat({ "LB", SEASON_TAG(), entryOut(m), tostring(C.version or ""), m.c or "" }, "|"))
+  -- private: every other character of yours is hidden everywhere (a newer report, marked hidden).
+  -- This character's own (LB: only it can speak for itself), the rest passed on (LD)
+  if m.p then
+    local hide = {}
+    for k in pairs(C.db.chars or {}) do
+      local nm = first(k)
+      if okName(nm) and key(nm) ~= key(m.n) then hide[key(nm)] = nm end
+    end
+    hide[key(me())] = me()
+    hide[key(m.n)] = nil
+    local mine = key(me())
+    if hide[mine] then
+      local h = { n = me(), r = m.r, g = m.g, f = m.f, t = m.t, o = 1 }
+      N.Broadcast(table.concat({ "LB", SEASON_TAG(), entryOut(h), tostring(C.version or ""), "" }, "|"))
+      hide[mine] = nil
+    end
+    local parts = {}
+    for _, nm in pairs(hide) do parts[#parts + 1] = entryOut({ n = nm, r = m.r, g = m.g, f = m.f, t = m.t, o = 1 }) end
+    local msg = "LD|" .. SEASON_TAG() .. "|"
+    local cnt = 0
+    for _, pt in ipairs(parts) do
+      if #msg + #pt + 1 > 250 then N.Broadcast(msg); msg, cnt = "LD|" .. SEASON_TAG() .. "|", 0 end
+      msg = msg .. (cnt > 0 and ";" or "") .. pt; cnt = cnt + 1
+    end
+    if cnt > 0 then N.Broadcast(msg) end
+  end
 end
 
 -- what you know of others: the ones passed on longest ago first, so the whole book goes
@@ -220,10 +287,21 @@ B._onLR = onLR
 local function onLB(from, f)
   if f[2] ~= SEASON_TAG() then return end
   local e = entryIn(f[3] or "")
-  if not e or key(e.n) ~= key(from) then return end -- (your own numbers only: no speaking for others)
+  -- (your own numbers only: no speaking for others; 2.5.0: a private row, chosen character or
+  -- anonymous, comes from whichever of that player's characters is online)
+  if not e or (key(e.n) ~= key(from) and not e.p) then return end
+  -- adversarial review: a "chosen character" row (p=1) from another character is refused when
+  -- Kina knows the two are on different accounts (someone speaking for a stranger)
+  if e.p == 1 and key(e.n) ~= key(from) then
+    local a1, a2 = B.AccountOf and B.AccountOf(e.n), B.AccountOf and B.AccountOf(from)
+    if a1 and a2 and a1 ~= a2 then return end
+  end
+  -- (hidden, p = 2: only a player's own character can hide itself)
+  if e.p == 2 and key(e.n) ~= key(from) then return end
   e.v, e.c = f[4], f[5]
   B.Note(e, nil)
 end
+B._onLB = onLB
 local function onLD(from, f)
   if f[2] ~= SEASON_TAG() then return end
   for part in tostring(f[3] or ""):gmatch("[^;]+") do
@@ -252,7 +330,7 @@ function B.Ranked(by)
   -- report stands for the account, the rest are listed as its characters
   local byAcct, merged = {}, {}
   for _, x in ipairs(out) do
-    local acct = B.AccountOf(x.n, x.me)
+    local acct = (not x.p) and B.AccountOf(x.n, x.me) or nil
     x.acct = acct
     if acct then
       local m = byAcct[acct]
@@ -266,8 +344,11 @@ function B.Ranked(by)
   out = merged
   local idx = B.LinkIndex()
   for _, x in ipairs(out) do
-    x.chars = B.CharsOfAccount(x.acct, x.n, idx)
-    x.gu = B.GuildOfAccount(x.chars)
+    if x.p then x.chars, x.gu = {}, nil
+    else
+      x.chars = B.CharsOfAccount(x.acct, x.n, idx)
+      x.gu = B.GuildOfAccount(x.chars)
+    end
   end
   local field = by or "r"
   table.sort(out, function(a, b)
@@ -414,6 +495,7 @@ function B.SendLink(force)
   local N = C.Net
   if not (N and N.BroadcastBulk and N.Enabled and N.Enabled()) then return end
   if C.ShareData and not C.ShareData() then return end -- (sharing off: not even this)
+  if B.Private() then return end -- (2.5.0: private: which characters are yours stays yours)
   local m = B.MyLinkEntry()
   if not (m.a and okName(m.n)) then return end
   local msg = "LK|" .. linkOut(m)
@@ -429,7 +511,7 @@ function B.GossipLinks(force)
   lastLinkGossip = C.Now()
   local list = {}
   for k, x in pairs(links()) do
-    if x.a and C.Now() - (x.t or 0) < 60 * 86400 then list[#list + 1] = { k = k, x = x } end
+    if x.a and C.Now() - (x.t or 0) < 60 * 86400 and not (B.Private() and C.IsMyChar and C.IsMyChar(x.n)) then list[#list + 1] = { k = k, x = x } end
   end
   table.sort(list, function(a, b) return (linkGossipAt[a.k] or 0) < (linkGossipAt[b.k] or 0) end)
   local i = 1

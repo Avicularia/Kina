@@ -32,6 +32,9 @@ local function leaderGone(name)
   return false
 end
 
+-- 2.5.0: someone from the farm is still in your group (online or not)
+function F.InGroup(name) return unitOf(name) ~= nil end
+
 local declined = {}
 -- 1.0.2 (Taylor: "what happens when I join a group that already has a Kina farm going and
 -- I start another one? The widgets should be synced to let me know they are in a farm"):

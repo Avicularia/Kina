@@ -5,7 +5,7 @@
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.4.2
+## Version: 2.5.0
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
 ## OptionalDeps: Kina_Sync, ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
@@ -77,6 +77,8 @@ DiscoveriesData.lua
 Discoveries.lua
 CraftPrices.lua
 Route.lua
+TravelData.lua
+Travel.lua
 AutoSell.lua
 Grant.lua
 QuestItems.lua
