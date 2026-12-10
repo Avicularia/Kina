@@ -5,7 +5,7 @@
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.5.0
+## Version: 2.5.22
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
 ## OptionalDeps: Kina_Sync, ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
@@ -27,6 +27,7 @@ NPCData.lua
 Items.lua
 Nav.lua
 Market.lua
+PriceHist.lua
 QuickScan.lua
 Vendor.lua
 Value.lua
@@ -46,6 +47,7 @@ PocketSync.lua
 PocketPins.lua
 PocketPins.xml
 Ledger.lua
+Batches.lua
 Farms.lua
 ClassFarms.lua
 HotMobs.lua
@@ -101,6 +103,7 @@ Help.lua
 Cards.lua
 Tour.lua
 TourSteps.lua
+CraftTour.lua
 Cosmetics.lua
 Showcase.lua
 Widget.lua

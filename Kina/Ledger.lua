@@ -34,14 +34,21 @@ local function ownCharacter(name)
 end
 
 ------------------------------------------------------------------ inbox
+-- 2.5.18 (Taylor's /kina mailcheck: "-1 mails"): the game's function is GetInboxNumItems.
+-- Kina called GetNumInboxItems, which doesn't exist, so it never read a single auction mail.
+local function inboxCount()
+  local f = rawget(_G, "GetInboxNumItems") or rawget(_G, "GetNumInboxItems")
+  return f and (f()) or nil
+end
+C.InboxCount = inboxCount
 local function scanInbox()
-  if not (GetNumInboxItems and GetInboxHeaderInfo) then return end
+  if not (inboxCount() and GetInboxHeaderInfo) then return end
   local led, now = L(), C.Now()
   led.seenN = led.seenN or {}
   local present = {} -- identical mails in this inbox: each one is its own sale
   local sold = (AUCTION_SOLD_MAIL_SUBJECT or "Auction successful: %s"):gsub("%%s", "")
   local won = (AUCTION_WON_MAIL_SUBJECT or "Auction won: %s"):gsub("%%s", "")
-  for i = 1, GetNumInboxItems() do
+  for i = 1, inboxCount() do
     local _, _, sender, subject, money, _, daysLeft = GetInboxHeaderInfo(i)
     if subject and daysLeft then
       -- arrival estimate is stable across visits, so each mail is recorded once
@@ -83,7 +90,25 @@ local function scanInbox()
   -- forget dedupe keys older than the mail lifetime
   for k, t in pairs(led.seen) do if now - t > (MAIL_DAYS + 1) * 86400 then led.seen[k] = nil; led.seenN[k] = nil end end
 end
-C.On("MAIL_INBOX_UPDATE", function() pcall(scanInbox) end)
+-- 2.5.10 (Taylor's saved data: 635 listings, not one sale or expiry ever recorded): a failure here
+-- was silent. Say it once, and /kina mailcheck shows what the mailbox looks like to Kina.
+C.On("MAIL_INBOX_UPDATE", function()
+  local ok, err = pcall(scanInbox)
+  if not ok and not C._mailErr then C._mailErr = err; C.Print("Kina couldn't read your auction mail: " .. tostring(err) .. " (please send this to the Kina dev)") end
+end)
+function C.MailCheck()
+  local n = inboxCount() or -1
+  C.Print("mailcheck: " .. n .. " mails; last error: " .. tostring(C._mailErr))
+  for i = 1, math.min(n, 5) do
+    local a = { GetInboxHeaderInfo(i) }
+    local inv = GetInboxInvoiceInfo and { GetInboxInvoiceInfo(i) } or {}
+    C.Print(string.format("  %d: sender=%s subject=%s money=%s daysLeft=%s | invoice=%s item=%s", i, tostring(a[3]), tostring(a[4]), tostring(a[5]), tostring(a[7]), tostring(inv[1]), tostring(inv[2])))
+  end
+  local ok, err = pcall(scanInbox)
+  local led = L()
+  local seen = 0; for _ in pairs(led.seen or {}) do seen = seen + 1 end
+  C.Print("  read: " .. (ok and "ok" or ("error " .. tostring(err))) .. "; mails recorded so far: " .. seen .. ", entries: " .. #(led.entries or {}))
+end
 
 ------------------------------------------------------------------ outgoing transfers
 -- While the mail window is open, remember what is attached and to whom; when the

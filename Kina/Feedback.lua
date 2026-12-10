@@ -43,11 +43,26 @@ function FB.Threads()
   local out = {}
   for _, t in pairs(db().threads) do out[#out + 1] = t end
   table.sort(out, function(a, b)
-    if (a.unread > 0) ~= (b.unread > 0) then return a.unread > 0 end
+    -- 2.5.21: resolved threads sink below the open ones
+    if (a.done and true or false) ~= (b.done and true or false) then return not a.done end
+    if ((a.unread or 0) > 0) ~= ((b.unread or 0) > 0) then return (a.unread or 0) > 0 end
     local la, lb = a.msgs[#a.msgs], b.msgs[#b.msgs]
     return (la and la.t or a.started) > (lb and lb.t or b.started)
   end)
   return out
+end
+-- 2.5.21 (Taylor: "a way to mark feedback / requests as resolved"): resolved or reopened,
+-- with the time, so Kina Sync keeps whichever happened last on either PC
+function FB.SetResolved(t, on)
+  if not t then return end
+  t.done = on and true or nil
+  t.doneT = C.Now()
+  if C.Refresh then C.Refresh() end
+end
+function FB.Counts()
+  local open, done = 0, 0
+  for _, t in pairs(db().threads) do if t.done then done = done + 1 else open = open + 1 end end
+  return open, done
 end
 function FB.Unread()
   local n = 0
@@ -204,6 +219,7 @@ function FB.Write(text, t)
     t = thread(newId(), nil)
   end
   table.insert(t.msgs, { mine = true, t = C.Now(), text = text })
+  if t.done then t.done = nil; t.doneT = C.Now() end -- 2.5.21: writing again reopens it
   FB.Flush()
   -- 2.1.10 (Taylor: "when the send button is pressed, the network needs to immediately
   -- send out the message to me if it can find me on the network"): not heard from the
@@ -319,7 +335,7 @@ receive = function(from, f, kind)
     end
     table.insert(t.msgs, m)
     t.unread = (t.unread or 0) + 1
-    t.done = nil
+    if t.done then t.done = nil; t.doneT = C.Now() end -- a new message reopens a resolved thread
     ding()
     if C.Toast and C.Toast.Notice then
       if kind == "R" then C.Toast.Notice("The developer answered your feedback", "Help > Feedback")
@@ -469,8 +485,20 @@ local function build(parent)
   page.discard:SetSize(110, 20); page.discard:SetPoint("BOTTOMRIGHT", eb, "TOPRIGHT", 0, 2); page.discard:SetText("Discard draft")
   page.discard:SetScript("OnClick", function() FB.DraftUsed(sel); page.fromDraft = nil; eb:SetText(""); FB.Draw() end)
   page.done = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(page.done) end
-  page.done:SetSize(110, 24); page.done:SetPoint("RIGHT", page.send, "LEFT", -6, 0)
-  page.done:SetScript("OnClick", function() if sel then sel.done = not sel.done; FB.Draw() end end)
+  page.done:SetSize(120, 24); page.done:SetPoint("RIGHT", page.send, "LEFT", -6, 0)
+  page.done:SetScript("OnClick", function() if sel then FB.SetResolved(sel, not sel.done); FB.Draw() end end)
+  page.done:SetScript("OnEnter", function(self)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine(sel and sel.done and "Reopen this thread" or "Mark this thread resolved", 1, 0.77, 0.29)
+    GameTooltip:AddLine("Resolved threads move to the bottom and hide until you press Show resolved. A new message reopens it.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  page.done:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  -- 2.5.21: resolved threads stay out of the list until you ask for them
+  page.showDone = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(page.showDone) end
+  page.showDone:SetSize(170, 22)
+  page.showDone:SetScript("OnClick", function() page.withDone = not page.withDone; FB.Draw() end)
   page.count = C.Text(page, "OVERLAY", "GameFontDisableSmall"); page.count:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 190, 14)
   -- 1.0.7: mute / ban the player in this thread
   page.mute = {}
@@ -495,7 +523,12 @@ function FB.Draw()
   page.status:SetText(dev and "|cffffc54aYour feedback inbox.|r Players see you online while you're on."
     or (on and "|cff3fd03fThe developer is online now.|r Messages go straight to them."
     or "|cff9d9d9dThe developer is offline.|r Write anyway: Kina sends it when they're next online."))
-  local ts = FB.Threads()
+  local all = FB.Threads()
+  local ts, nDone = {}, 0
+  for _, t in ipairs(all) do
+    if t.done then nDone = nDone + 1 end
+    if not t.done or page.withDone or t == sel then ts[#ts + 1] = t end
+  end
   for i, b in ipairs(page.list) do
     local t = ts[i]
     b.thread = t
@@ -503,13 +536,20 @@ function FB.Draw()
       local first = t.msgs[1] and t.msgs[1].text or "(empty)"
       local label = dev and (t.with or "?") or first
       if (t.unread or 0) > 0 then label = "|cffff4040*|r " .. label end
-      if t.done then label = "|cff9d9d9d" .. label .. "|r" end
+      if t.done then label = "|cff3fd03f+|r |cff9d9d9d" .. label .. "|r" end
       b:SetText(label); b:Show()
       if t == sel then b:LockHighlight() else b:UnlockHighlight() end
     else b:Hide() end
   end
   page.new:SetShown(not dev)
+  page.showDone:ClearAllPoints()
+  page.showDone:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -30 - 8 * 26 - 6 - (dev and 0 or 30))
+  page.showDone:SetShown(nDone > 0)
+  page.showDone:SetText(page.withDone and "Hide resolved" or ("Show resolved (" .. nDone .. ")"))
   local lines = {}
+  if sel and sel.done then
+    lines[1] = "|cff3fd03fResolved" .. (sel.doneT and (" " .. fmtTime(sel.doneT)) or "") .. ".|r |cff9d9d9dA new message reopens it.|r"
+  end
   if sel then
     for _, m in ipairs(sel.msgs) do
       -- 2.2.3 (Taylor: "it's marking Grey as the developer"): a message is only labelled
@@ -521,7 +561,7 @@ function FB.Draw()
       lines[#lines + 1] = string.format("%s  |cff9d9d9d%s|r%s\n%s", who, fmtTime(m.t), state, m.text)
     end
     page.send:SetText(dev and "Reply" or "Send")
-    page.done:SetShown(dev); page.done:SetText(sel.done and "Reopen" or "Done")
+    page.done:Show(); page.done:SetText(sel.done and "Reopen" or "Mark resolved")
   else
     lines[1] = dev and "|cff9d9d9dPick a thread on the left to read it and answer.|r"
       or "|cff9d9d9dBugs, ideas, requests: write below and press Send. Up to " .. FB.MAX .. " letters.|r"

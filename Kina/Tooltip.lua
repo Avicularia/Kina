@@ -176,15 +176,34 @@ local function addLines(tip, id)
       -- 2.1.13 (Taylor: "auctionator prices were the correct ones, kina should always show
       -- the exact price"): the line shows the exact cheapest listing, what the auction house
       -- itself shows; what a sale keeps after the cut sits under it
-      tip:AddDoubleLine("Auction price (" .. hname .. ")", C.Money(price or net), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
+      -- 2.5.20 (Taylor: "I need the actual auction price at all times"): the line is always the
+      -- cheapest listing at that house; what Kina values it at, when different, is said under it
+      local Tr0 = C.Transport
+      local shown = (house == "bb") and (Tr0 and Tr0.NeutralItem(id) or {}).m or (mi and mi.m)
+      tip:AddDoubleLine("Auction price (" .. hname .. ")", C.Money(shown or price or net), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
       local listed = (house == "bb") and Tr.NeutralItem(id) or mi
       tip:AddLine(string.format("   %d listed  ·  you keep about %s after the AH's cut and deposit", (listed and (listed.q or listed.n)) or 0,
         C.Money(net)), DIM[1], DIM[2], DIM[3])
       exactAH = price or net
+      -- 2.5.19: when the price isn't simply the cheapest listing, say why
+      local why = C.AHWhy and C.AHWhy[id]
+      if why and house ~= "bb" then
+        local msg
+        local v = C.Money(price or net)
+        if why.kind == "bait" then msg = string.format("   Kina values it at %s: that cheapest %s %d bait listing%s, well under the rest", v, (why.n or 1) == 1 and "is" or "are", why.n or 1, (why.n or 1) == 1 and "" or "s")
+        elseif why.kind == "week" then msg = "   Kina values it at " .. v .. ": few listed, so the week's typical price"
+        elseif why.kind == "thin" then msg = "   Kina values it at " .. v .. ": only " .. (why.n or 1) .. " listed, so three quarters of the week's price" end
+        if msg then tip:AddLine(msg, 1, 0.82, 0.29, true) end
+      end
       -- the other house, when both count
       if Tr and Tr.NeutralFresh() then
         local other = (house == "bb") and Tr.HomeNet(id) or Tr.BBNet(id)
         if other then tip:AddLine(string.format("   %s: %s after its cut", Tr.HouseName(house == "bb" and "home" or "bb"), C.Money(other)), DIM[1], DIM[2], DIM[3]) end
+      end
+      -- 2.5.20: the average of the cheapest 20, as its own figure at the bottom
+      local lst = (house == "bb") and Tr.NeutralItem(id) or mi
+      if lst and lst.d and lst.d ~= lst.m then
+        tip:AddDoubleLine("   Average of the cheapest 20", C.Money(lst.d), DIM[1], DIM[2], DIM[3], DIM[1], DIM[2], DIM[3])
       end
     elseif mi and mi.m then
       tip:AddDoubleLine("Auction (" .. (mi.q or mi.n or 0) .. " listed)", C.Money(mi.m), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
@@ -198,6 +217,11 @@ local function addLines(tip, id)
   -- Disenchant (gear only; the breakdown can be switched off in Settings)
   if C.IsGear(r) and C.settings.tipDE ~= false and (not C.DEOn or C.DEOn()) then addDE(tip, id, r) end
 
+  -- 2.5.8: your own craft batches of this item, and how long to list it
+  if C.Batches then
+    local ok, rec = pcall(C.Batches.Line, id)
+    if ok and rec then tip:AddLine(rec, 1, 1, 1, true) end
+  end
   -- the recommendation (1.5.4: the same call as the disenchant edge rule when it can be
   -- disenchanted: DE has to beat the best sale by 10-20%)
   local d = C.DECall and C.DECall(id)

@@ -30,9 +30,51 @@ local function sellsText(pd)
   return string.format("~%d sell a day", math.floor(pd + 0.5))
 end
 D.SellsText = sellsText
-local function craftOK(r, pd)
-  return (r.status == "learned" or r.status == "can") and r.profit and r.cost and r.cost > 0 and not r.bound
-    and pd and pd >= 4 and r.profit >= 2000 and r.profit / r.cost >= 0.3 and not r.merchant and not r.viaVendor
+-- 2.5.5 (Taylor: "kina discoveries is busted too. What prices is it even going off of?"): one price
+-- engine everywhere. A craft is priced exactly as the profession window prices it (cheapest path,
+-- the AH's cut, a thin book checked against its week, Booty Bay only while its scan is fresh); a
+-- carry between the two auction houses exactly as the Prices window's carry list does. Nothing is
+-- a discovery unless Kina has watched it sell where you'd sell it.
+local function houseListed(id, where)
+  if where == "bb" then local b = C.Transport and C.Transport.NeutralItem and C.Transport.NeutralItem(id); return b and (b.q or b.n) or 0 end
+  local mi = C.MarketItem and C.MarketItem(id)
+  return mi and (mi.q or mi.n) or 0
+end
+function D.CraftCheck(r)
+  local CP = C.CraftPrices
+  if not (CP and r and r.out and r.reagents) then return nil end
+  local x = CP.Recipe(r)
+  local v = x and x.verdict
+  if not (v and v.kind == "sell" and v.where ~= "vendor" and x.cost and x.cost > 0) then return nil end
+  local pd
+  if v.where == "bb" then
+    local sph = C.Transport and C.Transport.SoldPerHour and C.Transport.SoldPerHour(r.out, true)
+    pd = sph and sph * 24
+  else pd = perDay(r.out) end
+  if not pd or pd < 4 then return nil end
+  -- a margin over 3x the materials is only believed on a deep market (20+ listed)
+  if v.net > x.cost * 3 and houseListed(r.out, v.where) < 20 then return nil end
+  local n = math.max(1, r.n or 1)
+  local profit, cost = v.net * n, x.cost * n
+  if profit < 2000 or profit / cost < 0.3 then return nil end
+  local per = math.min(20, math.floor(pd * 0.25 / n))
+  if per < 1 then return nil end
+  local s = x.sells and x.sells[1]
+  return { profit = profit, cost = cost, per = per, pd = pd, where = v.where, sell = s and s.price, x = x }
+end
+-- buy at one auction house, sell at the other: only with a fresh Booty Bay scan and measured sales
+function D.CarryCheck(id)
+  local T = C.Transport
+  if not (T and T.NeutralFresh and T.NeutralFresh() and T.Item) then return nil end
+  local it = T.Item(id)
+  local c = it and it.carry
+  if not c or c.slow or not c.sold or not c.each or c.each <= 0 then return nil end
+  local buyAt = c.from == "bb" and it.bbLow or it.homeLow
+  if not buyAt or buyAt <= 0 then return nil end
+  if c.each > buyAt * 3 and houseListed(id, c.to == "bb" and "bb" or "home") < 20 then return nil end
+  local per = math.min(20, c.depth or 0, math.floor(c.sold * 24 * 0.25))
+  if per < 1 or c.each * per < D.LIVE_MIN then return nil end
+  return { each = c.each, per = per, pd = c.sold * 24, from = c.from, to = c.to, buy = buyAt, upTo = c.upTo, sell = c.sell }
 end
 local craftCache, flipCache, cacheAt
 local function markets()
@@ -51,18 +93,33 @@ function D.Recheck(d)
   local kind, num = tostring(d.id):match("^(%a%a)(%d+)$")
   num = tonumber(num)
   if kind == "cr" and num then
-    local r = crafts[num]
-    if not r then return d end -- (a recipe this character doesn't know: kept as found)
-    local pd = perDay(r.out)
-    if not (r.profit and r.cost) then return d end
-    if not craftOK(r, pd) then return nil end
-    local per = math.min(20, math.floor(pd * 0.25))
-    if per < 1 then return nil end
+    local rec = C.RecipeCatalog and C.RecipeCatalog()[num]
+    -- (2.5.5: a craft is only shown once Kina can price it now; a found-once number never stands)
+    if not rec then return nil end
+    local k = D.CraftCheck(rec)
+    if not k then return nil end
     local x = {}
-    for k, v in pairs(d) do x[k] = v end
-    x.gph, x.checked = r.profit * per, true
-    x.note = C.Money(math.floor(r.profit)) .. " a craft · " .. sellsText(pd)
-    x.why = string.format("%s profit a craft, %d%% over the materials (your prices now).", C.Money(math.floor(r.profit)), math.floor(r.profit * 100 / r.cost + 0.5))
+    for kk, v in pairs(d) do x[kk] = v end
+    x.gph, x.checked = math.floor(k.profit * k.per), true
+    x.note = C.Money(math.floor(k.profit)) .. " a craft · " .. sellsText(k.pd)
+    x.why = string.format("%s profit a craft, %d%% over the materials (your prices now).", C.Money(math.floor(k.profit)), math.floor(k.profit * 100 / k.cost + 0.5))
+    x.steps = { { text = "Buy the materials (" .. C.Money(math.floor(k.cost)) .. " a craft)" }, { text = string.format("Craft %d", k.per) },
+      { text = "Sell on the AH" .. (k.where == "bb" and " at Booty Bay" or "") .. (k.sell and (" (about " .. C.Money(k.sell) .. " each)") or "") } }
+    return x
+  elseif kind == "ah" and num then
+    local k = D.CarryCheck(num)
+    if not k then return nil end
+    local x = {}
+    for kk, v in pairs(d) do x[kk] = v end
+    local T = C.Transport
+    local home = T.HomeName and T.HomeName() or "your auction house"
+    local from = k.from == "bb" and "Booty Bay" or home
+    local to = k.to == "bb" and "Booty Bay" or home
+    x.gph, x.checked = math.floor(k.each * k.per), true
+    x.note = C.Money(math.floor(k.each)) .. " each · " .. sellsText(k.pd)
+    x.why = string.format("%s keeps %s more each at %s (your prices now).", name(num), C.Money(math.floor(k.each)), to)
+    x.steps = { { text = string.format("Buy up to %d at the %s AH under %s", k.per, from, C.Money(k.upTo or k.buy)) },
+      { text = "Take them to " .. to }, { text = k.sell and ("List at about " .. C.Money(k.sell)) or "List them" } }
     return x
   elseif kind == "vf" and num then
     local mi = C.market and C.market.items and C.market.items[num]
@@ -162,17 +219,15 @@ function D.Live()
   local n = 0
   for _, r in ipairs(ok2 and rows or {}) do
     if n >= 3 then break end
-    local pd = perDay(r.out)
-    if craftOK(r, pd) then
-      local per = math.min(20, math.floor(pd * 0.25))
-      if r.profit * per >= floor then
-        n = n + 1
-        live[#live + 1] = { id = "cr" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and sell", where = r.prof or "",
-          gph = r.profit * per, unit = "a batch", est = true, needs = { prof = { [r.prof] = r.l or 1 } },
-          checked = true, note = C.Money(math.floor(r.profit)) .. " a craft · " .. sellsText(pd),
-          steps = { { text = "Buy the materials (" .. C.Money(r.cost) .. " a craft)" }, { text = string.format("Craft %d", per) },
-            { text = "Sell on the AH" } } }
-      end
+    local rec = (r.status == "learned" or r.status == "can") and r.spell and C.RecipeCatalog and C.RecipeCatalog()[r.spell]
+    local k = rec and D.CraftCheck(rec)
+    if k and k.profit * k.per >= floor then
+      n = n + 1
+      live[#live + 1] = { id = "cr" .. tostring(r.spell), live = true, name = (r.name or name(r.out)) .. ": craft and sell", where = r.prof or "",
+        gph = math.floor(k.profit * k.per), unit = "a batch", est = true, needs = { prof = { [r.prof] = r.l or 1 } },
+        checked = true, note = C.Money(math.floor(k.profit)) .. " a craft · " .. sellsText(k.pd),
+        steps = { { text = "Buy the materials (" .. C.Money(math.floor(k.cost)) .. " a craft)" }, { text = string.format("Craft %d", k.per) },
+          { text = "Sell on the AH" .. (k.where == "bb" and " at Booty Bay" or "") } } }
     end
   end
   return live

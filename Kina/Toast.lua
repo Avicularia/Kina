@@ -286,6 +286,40 @@ do
     -- a few seconds: the split and the best drop are filed by then
     C.After(4, go)
   end
+  -- 2.5.15 (Taylor: "add a farm start message in party chat, similar concept as the farm end
+  -- marketing message"): one line when a farm starts in a group, from whoever started it (a shared
+  -- farm's leader). Same switch as the other group lines.
+  function C.FarmStartLine(s)
+    local users = math.max(1, C.KinaUsersInGroup and C.KinaUsersInGroup() or 1)
+    local where = (GetInstanceInfo and IsInInstance and select(2, IsInInstance()) ~= "none" and GetInstanceInfo()) or (GetRealZoneText and GetRealZoneText()) or ""
+    local msg = "Kina farm tracker (" .. users .. (users == 1 and " user" or " users") .. "): farm started" .. (where ~= "" and (" in " .. where) or "")
+      .. ". Tracking gold/h, XP/h, kills and the best drop for the group"
+    -- a hot mob nearby makes a good opener
+    local N = C.HotNudge
+    local ok, n = pcall(function() return N and N.Nearest and N.Nearest() end)
+    if ok and n and n.row and n.row.name and n.row.value and n.row.value >= 1 and not n.row.hideValue then
+      local cand = msg .. ". Hot here: " .. n.row.name .. " " .. plain(n.row.value) .. "/kill"
+      if #cand <= 250 then msg = cand end
+    end
+    return msg
+  end
+  function C.FarmStartAd(s, fromParty)
+    if fromParty or not s or C.settings.groupAd == false or not SendChatMessage then return end
+    local tries = 0
+    local function go()
+      tries = tries + 1
+      if C.session ~= s then return end -- (stopped already)
+      if not (C.GroupSize and C.GroupSize() > 1) then return end
+      if s.sync and s.sync.leader then
+        local me = UnitName and UnitName("player")
+        if (s.sync.leader:match("^[^%-]+")) ~= me then return end
+      end
+      if InCombatLockdown and InCombatLockdown() and tries < 60 then return C.After(5, go) end
+      pcall(SendChatMessage, C.FarmStartLine(s), (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
+    end
+    -- (a few seconds: the shared farm and its leader are set by then)
+    C.After(3, go)
+  end
   function C.FarmAdLine(s)
     local r = C.FarmRate(s)
     if not r then return nil end

@@ -562,7 +562,9 @@ function H.Farms(range)
   local L = (UnitLevel and UnitLevel("player")) or 1
   local out, byLvl = {}, {}
   for _, r in ipairs(H.List()) do
-    local inRange = not range or (r.lvl >= L - 2 and r.lvl <= L + range)
+    -- 2.5.13 (Taylor: "why are forest striders not on the hot mobs list"): the nearby line
+    -- calls mobs down to 3 levels below you hot, so the list goes down to 3 below too
+    local inRange = not range or (r.lvl >= L - 3 and r.lvl <= L + range)
     -- 2.1.9: a mob our data has no name, zone or level for ("NPC 258042, ?, 0") isn't listed
     local known = (r.lvl or 0) > 0 and r.zone and r.zone ~= "?" and not tostring(r.name or ""):find("^NPC %d")
     if inRange and known and H.Shown(r) then
@@ -808,6 +810,11 @@ local function show(unit)
   if cls == "rare" or cls == "rareelite" or cls == "worldboss" then return end
   local tier, grey = H.Tier(npc)
   if not tier then return end
+  -- 2.5.16 (Taylor: a level 11 Harvest Golem marked hot at level 52): the logo only goes on mobs
+  -- near your level, the same range as Hot Farms and the nearby line (3 below to 4 above)
+  local L = (UnitLevel and UnitLevel("player")) or 1
+  local ml = UnitLevel and UnitLevel(unit)
+  if ml and ml > 0 and (ml < L - 3 or ml > L + 4) then return end
   local plate = C_NamePlate.GetNamePlateForUnit(unit)
   if not plate then return end
   local f = acquire()

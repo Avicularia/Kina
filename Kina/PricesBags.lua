@@ -374,12 +374,17 @@ function PB.Attach(frame)
     prev = b
   end
   -- right to left: Transport, My bags, Browse (left of the close button)
-  tabs.trans:ClearAllPoints(); tabs.trans:SetPoint("TOPRIGHT", f, "TOPRIGHT", -34, -8)
-  tabs.bags:ClearAllPoints(); tabs.bags:SetPoint("RIGHT", tabs.trans, "LEFT", -4, 0)
+  -- 2.5.5 (Taylor: "a popup said transport tabs available, but i can't find them anywhere"): the
+  -- iron border (2.4.2) covered these; they sit below it now, on top of it
+  -- 2.5.22 (Taylor: "the transport tab is basically worthless... It was giving me items listed for
+  -- 1400 gold"): hidden until it has had a QA pass; My bags takes its place
+  tabs.trans:ClearAllPoints(); tabs.trans:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -26); tabs.trans:Hide()
+  tabs.bags:ClearAllPoints(); tabs.bags:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -26)
   tabs.browse:ClearAllPoints(); tabs.browse:SetPoint("RIGHT", tabs.bags, "LEFT", -4, 0)
-  for _, b in pairs(tabs) do b:SetFrameLevel(f:GetFrameLevel() + 30) end
+  for _, b in pairs(tabs) do b:SetFrameLevel(f:GetFrameLevel() + 40) end
   bagsP = panel(f); buildBags(bagsP)
   transP = panel(f); buildTrans(transP)
+  if state.tab == "trans" then state.tab = "browse" end
   show(state.tab or "browse")
   local tick = 0
   f:HookScript("OnUpdate", function(_, el)

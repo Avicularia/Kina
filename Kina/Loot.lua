@@ -737,6 +737,7 @@ function C.StartSession(label, fromParty, campKey)
   -- with other Kina users in the group: a shared farm (one log, same numbers everywhere)
   local synced = not fromParty and C.FarmSync and C.FarmSync.Begin(C.session, C.session.label, campKey)
   if not fromParty and not synced and C.Share and C.Share.SendFarmCmd then pcall(C.Share.SendFarmCmd, "start", C.session.label, campKey) end
+  if C.FarmStartAd then pcall(C.FarmStartAd, C.session, fromParty) end
   if C.OnSessionChange then C.OnSessionChange() end
 end
 

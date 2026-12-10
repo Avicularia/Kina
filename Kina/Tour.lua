@@ -33,6 +33,11 @@ function T.Find(id) for i, s in ipairs(T.steps) do if s.id == id then return i, 
 local GOLD, GREY, RED = "|cffffc54a", "|cff9d9d9d", "|cffff6a50"
 local CARD_W = 360
 local ov, card, idx, current
+-- 2.5.22 (Taylor: "a Kina Tour button on the profession screen"): the engine also runs other
+-- step lists (T.Start(at, list, opts)); T.list is the one running, T.steps the welcome tour
+local opts
+local function S() return T.list or T.steps end
+T.S = S
 
 ------------------------------------------------------------------ the dim and the light
 -- Four dark panes around the feature (the feature itself stays bright and clickable),
@@ -89,10 +94,13 @@ T.Shield = shield
 
 -- a frame's box on the screen, in UIParent's units
 local function rectOf(f)
-  if not (f and f.GetLeft and f:IsVisible()) then return nil end
+  if not (f and f.GetLeft and f.IsVisible and f:IsVisible()) then return nil end
   local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
   if not (l and r and t and b) then return nil end
-  local k = (f:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+  -- (a text has no scale of its own: it takes its frame's)
+  local sc = f.GetEffectiveScale and f:GetEffectiveScale()
+  if not sc and f.GetParent and f:GetParent() and f:GetParent().GetEffectiveScale then sc = f:GetParent():GetEffectiveScale() end
+  local k = (sc or 1) / (UIParent:GetEffectiveScale() or 1)
   return l * k, r * k, t * k, b * k
 end
 
@@ -169,14 +177,14 @@ local function makeCard()
   card.rbox.text = card.rbox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); card.rbox.text:SetPoint("TOPLEFT", 12, -24)
   card.rbox.text:SetWidth(CARD_W - 60); card.rbox.text:SetJustifyH("LEFT"); card.rbox.text:SetJustifyV("TOP")
   if card.rbox.text.SetSpacing then card.rbox.text:SetSpacing(2) end
-  card.back = btn(card, "Back", 76, function() T.Go(idx - 1) end)
-  card.next = btn(card, "Next", 96, function() T.Go(idx + 1) end)
+  card.back = btn(card, "Back", 76, function() T.Go(idx - 1, -1) end)
+  card.next = btn(card, "Next", 96, function() T.Go(idx + 1, 1) end)
   card.next:SetPoint("BOTTOMRIGHT", -16, 14); card.back:SetPoint("RIGHT", card.next, "LEFT", -6, 0)
   card.skip = CreateFrame("Button", nil, card); card.skip:SetSize(90, 20); card.skip:SetPoint("BOTTOMLEFT", 14, 16)
   card.skip.t = card.skip:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); card.skip.t:SetAllPoints(); card.skip.t:SetJustifyH("LEFT")
   card.skip.t:SetText(GREY .. "Skip the tour|r")
-  card.skip:SetScript("OnEnter", function(self) self.t:SetText("|cffe8d6a0Skip the tour|r") end)
-  card.skip:SetScript("OnLeave", function(self) self.t:SetText(GREY .. "Skip the tour|r") end)
+  card.skip:SetScript("OnEnter", function(self) self.t:SetText("|cffe8d6a0" .. ((opts and opts.skipText) or "Skip the tour") .. "|r") end)
+  card.skip:SetScript("OnLeave", function(self) self.t:SetText(GREY .. ((opts and opts.skipText) or "Skip the tour") .. "|r") end)
   card.skip:SetScript("OnClick", function() T.Stop(true) end)
   -- progress pips along the bottom
   card.pips = {}
@@ -185,7 +193,7 @@ end
 
 local function layoutCard(step)
   local c = makeCard()
-  c.step:SetText(string.format("KINA TOUR  ·  %d OF %d", idx, #T.steps))
+  c.step:SetText(string.format("%s  ·  %d OF %d", (opts and opts.name) or "KINA TOUR", idx, #S()))
   c.title:SetText(step.title or "")
   -- (title, body and rules can be functions, worked out when the card shows)
   local function val(v) if type(v) == "function" then local ok, r = pcall(v); return ok and r or "" end; return v end
@@ -200,11 +208,11 @@ local function layoutCard(step)
     h = h + 12 + rh
   else c.rbox:Hide() end
   -- pips
-  for i = 1, math.max(#T.steps, #c.pips) do
+  for i = 1, math.max(#S(), #c.pips) do
     local p = c.pips[i]
-    if not p and i <= #T.steps then p = c:CreateTexture(nil, "OVERLAY"); p:SetSize(6, 6); c.pips[i] = p end
+    if not p and i <= #S() then p = c:CreateTexture(nil, "OVERLAY"); p:SetSize(6, 6); c.pips[i] = p end
     if p then
-      if i <= #T.steps then
+      if i <= #S() then
         p:ClearAllPoints(); p:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 18 + (i - 1) * 9, 44); p:Show()
         if i == idx then p:SetColorTexture(1, 0.66, 0.14, 1) elseif i < idx then p:SetColorTexture(0.66, 0.44, 0.13, 1) else p:SetColorTexture(0.33, 0.28, 0.2, 1) end
       else p:Hide() end
@@ -213,7 +221,8 @@ local function layoutCard(step)
   h = h + 72
   c:SetHeight(h)
   if idx <= 1 then c.back:Disable() else c.back:Enable() end
-  c.next:SetText(idx >= #T.steps and "Finish" or (idx == 1 and "Show me" or "Next"))
+  c.next:SetText(idx >= #S() and "Finish" or (idx == 1 and "Show me" or "Next"))
+  c.skip.t:SetText(GREY .. ((opts and opts.skipText) or "Skip the tour") .. "|r")
 end
 
 -- the card goes on the side of the feature with the most room
@@ -266,12 +275,21 @@ local function leave()
   current = nil
 end
 
-function T.Go(i)
+function T.Go(i, dir)
   if i < 1 then return end
-  if i > #T.steps then T.Stop(false, true); return end
+  if i > #S() then T.Stop(false, true); return end
+  -- (a step whose part isn't on screen right now is passed over, in the direction of travel)
+  local sk = S()[i].skip
+  if sk then
+    local ok, yes = pcall(sk)
+    if ok and yes then
+      dir = dir or ((idx and i < idx) and -1 or 1)
+      if i + dir >= 1 then return T.Go(i + dir, dir) end
+    end
+  end
   leave()
   idx = i
-  local step = T.steps[i]
+  local step = S()[i]
   current = step
   if step.open then local ok, err = pcall(step.open); if not ok and C.debug then C.Print("tour: " .. tostring(err)) end end
   local target, target2
@@ -316,9 +334,23 @@ end
 
 -- what the screen looked like before, put back at the end
 local saved
-function T.Start(at)
-  if InCombatLockdown and InCombatLockdown() then C.Print("the Kina tour starts when you leave combat."); T.pending = true; return end
-  if #T.steps == 0 then return end
+function T.Start(at, list, o)
+  if T.active then T.Stop(true) end
+  T.list, opts = list, o
+  if InCombatLockdown and InCombatLockdown() then
+    C.Print("the Kina tour starts when you leave combat.")
+    if not list then T.pending = true end
+    T.list, opts = nil, nil
+    return
+  end
+  if #S() == 0 then T.list, opts = nil, nil; return end
+  if list then
+    -- another tour (the profession window's): its own screen stays as it is
+    T.active = true
+    idx = nil
+    T.Go(1, 1)
+    return
+  end
   saved = { widget = C.settings and C.settings.hudShown, main = C.UI and C.UI.frame and C.UI.frame:IsShown(), tab = C.UI and C.UI.tab }
   T.active = true
   -- the data notice waits for the tour (it covered the widget the tour was showing)
@@ -333,6 +365,12 @@ function T.Stop(skipped, finished)
   if card then card:Hide() end
   T.active = false
   shield(false)
+  if T.list then
+    local o = opts
+    T.list, opts = nil, nil
+    if o and o.done then pcall(o.done, skipped, finished) end
+    return
+  end
   -- 1.0.0 (Taylor: the data notice covered the widget the tour was showing): it waits
   -- for the tour to end
   if C.ShowDataNotice and C.After then C.After(1.5, function() pcall(C.ShowDataNotice) end) end

@@ -1,3 +1,55 @@
+# Kina 2.5.22
+
+**New: Kina Tour on profession windows**
+- Press **Kina Tour** at the top right of any profession window for a walk through Kina's prices on the recipe you have selected: the recipe list tags, each reagent's price and where it comes from, the cost to make, the Sell line and its colours, the price graph, the verdict, how long to list, your own crafting record, and a step-by-step playbook for crafting for gold.
+
+**Profession windows**
+- Prices no longer vanish while you scroll the recipe list, and recipes you've just learned get priced right away.
+- The recipe list updates smoothly as you click through.
+- Every recipe line uses one format: green **+profit** after the AH's cut, red **Buy** when buying it ready is cheaper, grey for a loss or no price yet.
+- The recipe details are tidied into aligned columns and fit above the Create buttons. Long lines wrap instead of being cut off.
+- The Sell line shows the current auction price, coloured by its move over the last day: green for steady, yellow for over 15%, red for over 50%.
+- Recipes named after their item (for example "Goblin Rocket Fuel Recipe") now get prices.
+- Recipes that make a variable number of items now count the average.
+
+**New: price graphs**
+- Click a recipe's title, a reagent or a price to open its price graph, with Hour, Day and Week views and up to 90 days of history.
+
+**New: craft batches**
+- Ledger > Crafts tracks each batch you craft: what each one cost, what sold, deposits lost on unsold listings, and whether to keep making it.
+- Kina recommends a listing length (2h, 8h or 24h) from how fast the item sells and how often it's undercut.
+- "Craft it" turns yellow when the profit wouldn't cover a few failed listings. You set how many in Settings; the default is 5.
+
+**Auction prices you can trust**
+- Tooltips always show the real cheapest listing. When Kina values an item differently, a note under the price says so and why (a bait listing skipped, or too few listed). The average of the cheapest 20 is a separate line at the bottom.
+- Items with only a few listed are priced from their usual price, instead of showing a false loss against the vendor.
+- Kina now records your auction sales and expired auctions from the mailbox. Before this, sales were never recorded.
+- Your own relisted auctions no longer count as items selling.
+- Booty Bay prices are only used from a recent scan, and a few odd high listings can't inflate them.
+- New per-character switch: "Booty Bay prices on this character", for characters that won't be going there.
+
+**Discoveries**
+- Crafting and trade ideas now use current prices and only show ideas that check out against real sales.
+
+**Hot mobs**
+- The hot mobs notice attaches under the Kina widget, or can be dragged anywhere when the widget is hidden.
+- Mobs down to 3 levels below you now make the hot list.
+- The hot badge on nameplates only shows on mobs near your level.
+
+**Farming**
+- New option: post a farm start message to group chat, alongside the end-of-farm stats.
+
+**Feedback**
+- Replies to your feedback now show on all your PCs through Kina Sync.
+- Feedback threads can be marked resolved. Resolved threads move to the bottom and hide until you press Show resolved. A new message reopens a thread.
+
+**Settings**
+- Long setting names wrap onto two lines, and hovering any setting shows its full text.
+- Newer settings that are still changing are marked **(BETA)**.
+
+**Removed**
+- The Transport tab is gone for now while it's reworked.
+
 # Kina 2.5.0
 
 **Kina network: faster, deeper, safer prices**

@@ -156,13 +156,40 @@ end
 ------------------------------------------------------------------ item value
 -- AH net for selling `qty` units now: price after cut, minus expected lost
 -- deposit (assumes ~30% of listings expire; deposit floor 1s).
+-- 2.5.19 (Taylor: "Kina is the one that's reading a random number ... I need it to reflect the real
+-- auction price, unless it's ... skipping bait, [then] some kind of indication"): the auction price
+-- is the cheapest listing, exactly as the auction house shows it. When Kina uses anything else it
+-- says why: C.AHWhy[id] = { kind = "bait" | "week", at = the price it passed over, n = units }.
+C.AHWhy = {}
+local function baitSkip(mi)
+  -- a bait listing: a handful of units (2 or fewer, and under 5% of the cheapest 20) priced 20%+
+  -- under the next price up
+  local l = mi.l
+  if not (l and l[1] and l[2]) then return nil end
+  local total = 0
+  for i = 1, #l do total = total + (l[i][2] or 0); if total >= 20 then break end end
+  local n1 = l[1][2] or 0
+  if n1 <= 2 and n1 <= math.max(1, total * 0.05) and l[1][1] < l[2][1] * 0.8 then return l[2][1], l[1][1], n1 end
+end
 function C.AHNet(id, qty)
   local mi = C.MarketItem(id)
+  C.AHWhy[id] = nil
   if not mi or not mi.m then return nil end
   local r = C.Item(id)
   -- greys go to vendors; a thin book (1-2 listings) is an asking price, not a market
   if r and r.q == 0 then return nil end
-  if not C.IsGear(r) and (mi.n or 0) < 3 then return nil end
+  -- 2.5.17 (Taylor's Truesilver Transformer: one listing up, so the window only offered the
+  -- vendor's 30s and called it a 1g 89s loss): a thin book with a week of history sells at the
+  -- lower of the two, less a quarter
+  if not C.IsGear(r) and (mi.n or 0) < 3 then
+    local wk = C.WeekMedian and C.WeekMedian(id)
+    if not wk then return nil end
+    local price = math.floor(math.min(mi.m, wk) * 0.75)
+    C.AHWhy[id] = { kind = "thin", at = mi.m, n = mi.n }
+    local cut = price * C.settings.ahCut
+    local dep = C.Econ and C.Econ.DepositFor(id, 1) or 0
+    return math.floor(price - cut - 0.3 * dep), price, math.floor(cut + 0.5), math.floor(0.3 * dep + 0.5)
+  end
   local price
   if C.IsGear(r) then
     price = mi.m
@@ -175,8 +202,17 @@ function C.AHNet(id, qty)
     -- caps a THIN book, where a few listings could be an outlier. A deep market (20+
     -- listed) is today's real price, so a price that jumps (the levelling crowd buying a
     -- material up) counts the day it happens.
-    if (mi.q or mi.n or 0) >= 20 then price = mi.d or mi.m
-    else price = math.min(mi.d or mi.m, C.WeekMedian(id) or mi.d or mi.m) end
+    -- 2.5.19: the cheapest listing itself (it used to be the average of the cheapest 20, which
+    -- read as a made-up number next to the auction house's own)
+    if (mi.q or mi.n or 0) >= 20 then
+      price = mi.m
+      local next, bait, n = baitSkip(mi)
+      if next then price = next; C.AHWhy[id] = { kind = "bait", at = bait, n = n } end
+    else
+      local wk = C.WeekMedian(id)
+      price = mi.m
+      if wk and wk < mi.m then price = wk; C.AHWhy[id] = { kind = "week", at = mi.m } end
+    end
   end
   -- 2.2.3 (Taylor's widget read -155g on a level 7 rogue: one Rhapsody Malt drunk was
   -- valued at 155g, from joke listings): nobody pays the AH more than a merchant with

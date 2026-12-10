@@ -181,6 +181,19 @@ function Y.Collect(withLoot)
         kills = copy(st.kills) or {}, best = copy(st.best) or {} }
     end
   end
+  -- 2.5.11 (Taylor: "i responded to him hours ago, its not showing up on this character"): feedback
+  -- conversations live in each PC's own saved data; a reply written on one PC now reaches the other
+  data.fb = {}
+  local fb = type(d.feedback) == "table" and type(d.feedback.threads) == "table" and d.feedback.threads or {}
+  for key, th in pairs(fb) do
+    if type(th) == "table" and type(th.msgs) == "table" and #th.msgs > 0 then
+      local msgs = {}
+      for i, m in ipairs(th.msgs) do
+        if type(m) == "table" then msgs[i] = { mine = m.mine and true or false, t = m.t, text = m.text, got = m.got and true or false, sent = m.sent and true or false, seq = m.seq } end
+      end
+      data.fb[key] = { id = th.id, with = th.with, started = th.started, done = th.done and true or false, doneT = th.doneT, msgs = msgs, gotMarks = copy(th.got) or {} }
+    end
+  end
   if withLoot then
     data.loot = {}
     for npc, r in pairs(type(d.loot) == "table" and d.loot or {}) do
@@ -335,6 +348,50 @@ function Y.Merge(data)
   end
   for k, v in pairs(type(vg.closed) == "table" and vg.closed or {}) do
     if tonumber(v) and num(v) > num(d.vouch.closed[k]) then d.vouch.closed[k] = v end
+  end
+  -- feedback conversations: every message from both PCs, oldest first (a message is the same one
+  -- when its side, time and text match); "got" from either side stands
+  if type(data.fb) == "table" then
+    d.feedback = type(d.feedback) == "table" and d.feedback or {}
+    d.feedback.threads = type(d.feedback.threads) == "table" and d.feedback.threads or {}
+    local T = d.feedback.threads
+    for key, th in pairs(data.fb) do
+      if type(key) == "string" and type(th) == "table" and type(th.msgs) == "table" then
+        local loc = T[key]
+        if type(loc) ~= "table" then
+          loc = { id = th.id, with = th.with, started = th.started, msgs = {}, unread = 0, done = th.done or nil, doneT = th.doneT }
+          T[key] = loc
+        end
+        loc.msgs = type(loc.msgs) == "table" and loc.msgs or {}
+        local have = {}
+        for _, m in ipairs(loc.msgs) do have[tostring(m.mine) .. "|" .. tostring(m.t) .. "|" .. tostring(m.text)] = m end
+        local added = false
+        for _, m in ipairs(th.msgs) do
+          if type(m) == "table" and type(m.text) == "string" then
+            local k = tostring(m.mine) .. "|" .. tostring(m.t) .. "|" .. m.text
+            local cur = have[k]
+            if cur then
+              if m.got then cur.got = true end
+              if m.sent then cur.sent = true end
+            else
+              -- (a copy from the other PC is already on its way from there: this PC never sends it again)
+              loc.msgs[#loc.msgs + 1] = { mine = m.mine, t = m.t, text = m.text, got = m.got or nil, sent = true, fromSync = true, seq = m.seq }
+              added = true
+              sum.feedback = (sum.feedback or 0) + 1
+            end
+          end
+        end
+        if added then table.sort(loc.msgs, function(a, b) return (tonumber(a.t) or 0) < (tonumber(b.t) or 0) end) end
+        -- 2.5.21: resolved or reopened, whichever happened last on either PC
+        -- (older saves have no time: a resolve still carries over, as before)
+        local rt, lt = tonumber(th.doneT), tonumber(loc.doneT)
+        if rt and (not lt or rt > lt) then loc.done = th.done and true or nil; loc.doneT = rt
+        elseif not rt and th.done and not lt then loc.done = true end
+        -- (what the other PC already received, so a message carried here again isn't added twice)
+        loc.got = type(loc.got) == "table" and loc.got or {}
+        for mk, v in pairs(type(th.gotMarks) == "table" and th.gotMarks or {}) do if v then loc.got[mk] = true end end
+      end
+    end
   end
   -- cards: a mob's whole record from the PC that has looted it more (its kill count and
   -- its drops belong together; adding just kills would skew the drop rates)

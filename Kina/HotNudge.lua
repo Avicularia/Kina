@@ -136,20 +136,43 @@ local function build()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT"); GameTooltip:SetText("Hot mob nearby")
     GameTooltip:AddLine("Worth tagging on your way: it pays far more per kill than most mobs at this level.", 1, 1, 1, true)
     GameTooltip:AddLine("Click: waypoint to where it spawns thickest.  Right-click: hide it for this zone.", 0.7, 0.7, 0.7, true)
+    if not self.attached then GameTooltip:AddLine("Drag to move it. With the Kina widget showing, it sits under the widget.", 0.7, 0.7, 0.7, true) end
     GameTooltip:Show()
   end)
   f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  -- 2.5.12 (Taylor): on its own (no widget showing) it can be dragged anywhere, and stays there
+  f:SetMovable(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", function(self) if not self.attached then self.dragging = true; self:StartMoving() end end)
+  f:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    self.dragging = nil
+    if self.attached then return end
+    local x, y = self:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if x and ux and C.settings then C.settings.hotNudgePos = { math.floor(x - ux + 0.5), math.floor(y - uy + 0.5) } end
+  end)
   f:Hide()
   return f
 end
 local function anchor()
+  if f.dragging then return end
   f:ClearAllPoints()
-  -- under the quest tracker when it's showing, else under the Kina widget, else the right side
-  local tr = rawget(_G, "ObjectiveTrackerFrame") or rawget(_G, "QuestWatchFrame")
+  -- 2.5.12 (Taylor: "needs to be ergonomically attached to the widget if the widget is visible, and
+  -- if it isn't it needs to be click-drag enabled"): with the widget showing it hangs right under it,
+  -- the widget's width, and moves with it; without it, it sits where you dragged it last
   local w = rawget(_G, "KinaWidget")
-  if tr and tr.IsShown and tr:IsShown() and tr.GetBottom and tr:GetBottom() then f:SetPoint("TOPRIGHT", tr, "BOTTOMRIGHT", 0, -6)
-  elseif w and w.IsShown and w:IsShown() then f:SetPoint("TOP", w, "BOTTOM", 0, -6)
-  else f:SetPoint("RIGHT", UIParent, "RIGHT", -40, 80) end
+  if w and w.IsShown and w:IsShown() and w.GetBottom and w:GetBottom() then
+    f.attached = true
+    f:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 0, -2)
+    f:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", 0, -2)
+  else
+    f.attached = false
+    f:SetWidth(260)
+    local p = C.settings and C.settings.hotNudgePos
+    if type(p) == "table" and tonumber(p[1]) and tonumber(p[2]) then f:SetPoint("CENTER", UIParent, "CENTER", p[1], p[2])
+    else f:SetPoint("RIGHT", UIParent, "RIGHT", -40, 80) end
+  end
 end
 
 function N.Update()

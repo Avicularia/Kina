@@ -8,7 +8,10 @@ local captureJob = false
 local function parse(id, info, s)
   if not (info and s) or info.isEnchantingRecipe then return nil end
   local count = s.quantityMin
-  if not count or count <= 0 or (s.quantityMax and s.quantityMax ~= count) then return nil end
+  if not count or count <= 0 then return nil end
+  -- 2.5.4 (Taylor: some recipes "don't even have any text at all"): a recipe that makes a range
+  -- (bombs: 2-4) was skipped, so Kina never knew it. It counts as the average it makes.
+  if s.quantityMax and s.quantityMax > count then count = (count + s.quantityMax) / 2 end
   local out = s.outputItemID
   if not out or out <= 0 then return nil end
   local reagents = {}
@@ -38,7 +41,13 @@ local function capture()
     if not profOpen then captureJob = false; return true end
     for _ = 1, 20 do
       local id = ids[i]; i = i + 1
-      if not id then captureJob = false; return true end
+      if not id then
+        captureJob = false
+        -- 2.5.3 (Taylor: "the prices aren't dynamically updating when i learn new recipes"): a
+        -- recipe learned with the window open is in Kina's list (and priced) the moment it's read
+        if C.ResetRecipeCatalog then C.ResetRecipeCatalog() end
+        return true
+      end
       local info = t.GetRecipeInfo(id)
       if info and info.learned then
         C.char.known = C.char.known or {}
@@ -60,6 +69,8 @@ end
 C.On("TRADE_SKILL_SHOW", function() profOpen = true end)
 C.On("TRADE_SKILL_CLOSE", function() profOpen = false end)
 C.On("TRADE_SKILL_LIST_UPDATE", function() if profOpen then capture() end end)
+-- learning one with the window open: read the list again (a capture already running finishes first)
+C.On("NEW_RECIPE_LEARNED", function() if profOpen then C.After(0.3, capture) end end)
 
 -- Classic-style profession windows (GetTradeSkillInfo; Enchanting uses the Craft
 -- window). Marks which recipes this character knows, matched by recipe link or name.
@@ -94,6 +105,7 @@ local function captureClassic(kind)
       if spell then C.char.known[spell] = true; found = found + 1 end
     end
   end
+  if found > 0 and C.ResetRecipeCatalog then C.ResetRecipeCatalog() end
   if found > 0 and C.Refresh then C.After(0.2, C.Refresh) end
 end
 local classic = CreateFrame("Frame")

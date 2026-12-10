@@ -57,6 +57,11 @@ local function velocity(m, items, now)
       -- expired: they're not counted as sales (ammo and other churn read as huge demand)
       local gone = math.max(0, before - after)
       if prev.sh then gone = math.max(0, gone - prev.sh) end
+      -- 2.5.17 (Taylor: "~240 sell a day" on Truesilver Transformers he was the only seller of):
+      -- your own listings coming down (cancelled, relisted, expired or sold) aren't the market's
+      -- demand; your own sales come from your mail
+      local myDrop = math.max(0, (prev.mine or 0) - ((items[id] and items[id].mine) or 0))
+      gone = math.max(0, gone - myDrop)
       local obs = gone / hours
       local v = m.vel[id]
       if v then v.v = v.v * 0.7 + obs * 0.3; v.n = math.min(50, v.n + 1); v.t = now
@@ -104,7 +109,7 @@ local function commit(acc, rows)
       for _, s in ipairs(ladder) do run = run + s[2]; if run >= half then med = s[1]; break end end
     end
     items[id] = { m = ladder[1] and ladder[1][1], d = depthPrice(ladder, 20), md = med,
-      q = a.qty, n = a.rows, l = keep, any = anyMin, sxq = a.sxq, sl = (#sxLadder > 0) and sxLadder or nil, sxn = a.sxn }
+      q = a.qty, n = a.rows, l = keep, any = anyMin, sxq = a.sxq, sl = (#sxLadder > 0) and sxLadder or nil, sxn = a.sxn, mine = a.mine }
     -- 2.4.0: how much of the market the biggest seller holds (2+ listings' worth only),
     -- and how many units at or under the going rate expire within 2 hours (those vanish
     -- without being bought: the sales speed leaves them out)
@@ -128,7 +133,10 @@ local function commit(acc, rows)
     local h = m.history[id]
     if not h then h = {}; m.history[id] = h end
     h[today] = { items[id].m, med, a.qty }
-    for d in pairs(h) do if d < today - HISTORY_DAYS then h[d] = nil end end
+    -- 2.5.5: the items you care about keep 90 days and a point an hour (PriceHist.lua)
+    local keep = C.PriceHist and C.PriceHist.KeepDays(id, HISTORY_DAYS) or HISTORY_DAYS
+    for d in pairs(h) do if d < today - keep then h[d] = nil end end
+    if C.PriceHist then C.PriceHist.Note(m, id, items[id].m, med, a.qty, now) end
     end
   end
   velocity(m, items, now)
@@ -226,6 +234,9 @@ local function readAll()
   C.scanTiming.readStart = GetTime and GetTime() or 0
   local i, acc = 0, {}
   local soldRows, soldBy = 0, {}
+  -- 2.5.17: your own characters, to leave your listings out of the sales speed
+  local mineSet = {}
+  for key in pairs(C.db.chars or {}) do local s = type(key) == "string" and key:match("^([^%-]+)"); if s then mineSet[s:lower()] = true end end
   phase("read", 0, n)
   C.Job(function()
     if not C.ahOpen then reading = false; phase("stopped"); C.Print("read stopped: auction house closed."); return true end
@@ -263,6 +274,9 @@ local function readAll()
         end
         st[1] = st[1] + count; st[2] = st[2] + 1
         -- 2.4.0 (from Crafter's Journal's scan): who sells it, and what's about to expire
+        if type(owner) == "string" and owner ~= "" and mineSet[((owner:match("^([^%-]+)")) or owner):lower()] then
+          a.mine = (a.mine or 0) + count
+        end
         if lv == a.lv then
           if type(owner) == "string" and owner ~= "" then
             a.own = a.own or {}; a.own[owner] = (a.own[owner] or 0) + count; a.ownQ = (a.ownQ or 0) + count

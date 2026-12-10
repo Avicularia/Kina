@@ -560,6 +560,8 @@ function NP.StoreItem(id, l, t, from)
   elseif cur and (cur.net or 0) >= 2 then net = 2 end
   if not have then storeCount = storeCount + 1 end
   st[id] = { m = l[1][1], q = l[1][2], l = l, t = t, got = C.Now(), mkey = C.MarketKey and C.MarketKey(), net = net }
+  -- 2.5.5: a network price is a point on the item's price graph too
+  if C.PriceHist then pcall(C.PriceHist.NoteNet, id, l[1][1], l[1][2], t) end
   -- (at most 800: the oldest go, checked now and then rather than on every answer)
   if storeCount > 820 then
     local list = {}

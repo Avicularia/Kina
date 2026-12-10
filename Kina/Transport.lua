@@ -92,7 +92,13 @@ local function netStore()
 end
 -- the newest cross-faction prices: your own scan or one from the network
 -- returns items, time, who (nil = you), own (true when it's your scan, with listing ladders)
+-- 2.5.14 (Taylor: "some characters i have won't be going to booty bay for weeks, so i need to see
+-- stormwinds prices only"): Settings > "Booty Bay prices on this character". Off: every price,
+-- profit and discovery on this character uses your own auction house only (Booty Bay scans are
+-- still kept, for when it's turned back on).
+function T.Off() return (C.char and C.char.noBooty) and true or false end
 function T.Neutral()
+  if T.Off() then return nil end
   local b = T.Book()
   local items, t, who, own = b and b.items, b and b.scanTime or 0, nil, true
   for _, s in pairs(netStore()) do
@@ -141,6 +147,14 @@ function T.BBNet(id)
   if not gear and listed < 3 then return nil end
   local price = gear and mi.m or (mi.d or mi.m)
   if gear and listed < 3 then price = math.floor(price * 0.75) end
+  -- 2.5.3 (Taylor: "significant margins on here, are those actually true?": Bronze Tube showed
+  -- 29s at Booty Bay against 6s 50c at home): a thin Booty Bay book (under 20 listed) is asking
+  -- prices, not sales, and there's no week of Booty Bay history to check it against. It counts
+  -- at most half again your own house's price.
+  if not gear and listed < 20 and homeNet then
+    local _, hp = homeNet(id, 1)
+    if hp and hp > 0 and price > hp * 1.5 then price = math.floor(hp * 1.5) end
+  end
   -- 2.2.3: never above what a merchant with unlimited stock charges (same as C.AHNet)
   if C.MerchantPrice then
     local mp, offer = C.MerchantPrice(id)
@@ -247,7 +261,21 @@ local function onFinish(from, f)
   table.sort(list, function(a, b2) return a.t > b2.t end)
   for i = 4, #list do s[list[i].k] = nil end
   if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end
-  C.Print(string.format("got Booty Bay prices from %s on the Kina network (%d items).", from, n))
+  -- 2.5.5: the items you care about get a point on their Booty Bay price graph
+  local PH = C.PriceHist
+  if PH then
+    local book, d = T.Book(), math.floor(p.t / 86400)
+    for id, row in pairs(p.rows) do
+      local low = type(row) == "table" and row.m
+      if low and PH.Watched(id) then
+        PH.Note(book, id, low, row.d, row.q or row.n, p.t)
+        book.history[id] = book.history[id] or {}
+        if not book.history[id][d] then book.history[id][d] = { math.floor(low), row.d, row.q or row.n } end
+      end
+    end
+  end
+  -- (2.5.0, Taylor: a received scan never names who sent it)
+  C.Print(string.format("got Booty Bay prices from the Kina network (%d items).", n))
   T.Check()
 end
 if C.After then
@@ -266,7 +294,9 @@ end) end
 
 ------------------------------------------------------------------ "Transport tab available"
 local saidFor
+T.TAB = false -- 2.5.22: the Transport tab is out until a QA pass, so nothing announces it
 function T.Check()
+  if not T.TAB then return end
   local left, info = T.Paired()
   if not left then return end
   local key = math.min(info.homeT, info.bbT) .. ":" .. math.max(info.homeT, info.bbT)
@@ -278,7 +308,7 @@ function T.Check()
   local function who(w, t) return (w and (C.Books and C.Books.Name and C.Books.Name(w) or w) or "you") .. ", " .. math.floor((now() - t) / 60) .. " min ago" end
   local sub = T.HomeName() .. ": " .. who(info.homeWho, info.homeT) .. "  ·  Booty Bay: " .. who(info.bbWho, info.bbT)
   if C.Toast and C.Toast.Notice then pcall(C.Toast.Notice, "Transport tab available", sub) end
-  C.Print("|cffffc54aTransport tab available|r (/kp): " .. sub .. ". Open for 30 minutes; scanning both houses again keeps it open.")
+  C.Print("|cffffc54aTransport tab available|r: " .. sub .. ". Open Kina prices (/kp, or the Prices button) and click |cffffc54aTransport|r at the top right. Open for 30 minutes; scanning both houses again keeps it open.")
 end
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(30, function() pcall(T.Check) end) end
 

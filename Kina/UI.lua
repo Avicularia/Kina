@@ -353,7 +353,7 @@ tabs.Farms = function()
   end
   -- Kina Discoveries
   out[#out + 1] = { cols = { "", " ", "", "", "", "", "" }, sort = { 0, "", 0, -1, 0, 0, 0 }, fixed = true }
-  out[#out + 1] = { cols = { "", "|cffffc54aKINA DISCOVERIES|r  |cff9d9d9dmulti-step farms Kina worked out|r", "", "", "", "", "" }, sort = { 0, "", 0, -2, 0, 0, 0 }, fixed = true }
+  out[#out + 1] = { cols = { "", "|cffffc54aKINA DISCOVERIES|r|cffff9f1a (BETA)|r  |cff9d9d9dmulti-step farms Kina worked out|r", "", "", "", "", "" }, sort = { 0, "", 0, -2, 0, 0, 0 }, fixed = true }
   local D = C.Discoveries
   local ds = D and D.List() or {}
   for _, dsc in ipairs(ds) do
@@ -1209,10 +1209,12 @@ if C.PUBLIC then
   local function money(v) return (v and v ~= 0) and C.Money(math.floor(v + 0.5)) or (GREY .. "-|r") end
   local function day(t) return t and date("%m/%d", t) or "" end
   local function period() return ui.ledgerDays and (ui.ledgerDays .. " days") or "all time" end
-  local VIEWS = { "farms", "flow", "xp" } -- 1.1.0: no debts or collections
-  local VIEWNAME = { farms = "Farms", debts = "Debts", collections = "Collections", flow = "Gold flow", xp = "XP" }
+  local VIEWS = { "farms", "crafts", "flow", "xp" } -- 1.1.0: no debts or collections; 2.5.8: Crafts
+  local VIEWNAME = { farms = "Farms", debts = "Debts", collections = "Collections", flow = "Gold flow", xp = "XP", crafts = "Crafts" }
   ui.LEDGER_VIEWS, ui.LEDGER_VIEWNAME = VIEWS, VIEWNAME
   C.LedgerViewName = function() return VIEWNAME[ui.ledgerView or "farms"] end
+  -- 2.5.8: open the Ledger on one view (the profession window's "Your record" line opens Crafts)
+  C.OpenLedgerView = function(v) ui.ledgerView = v; ui.bookOf = nil; ui.offset = 0; ui.sort.Ledger = nil; C.Toggle("Ledger") end
   C.NextLedgerView = function()
     local v = ui.ledgerView or "farms"
     for i, x in ipairs(VIEWS) do if x == v then ui.ledgerView = VIEWS[i % #VIEWS + 1] end end
@@ -1401,6 +1403,16 @@ if C.PUBLIC then
     if view == "debts" then
       -- 1.2.0: a page of its own: people on the left, one person's debts with buttons on the right
       return GOLDC .. "Debts|r " .. GREY .. "between you and the people you farmed with|r", {}, {}, {}, { panel = "debts" }
+    end
+    if view == "crafts" and C.Batches then
+      -- 2.5.8 (Taylor: "I need a way to track ROI"): every craft batch, what it cost, what it sold for
+      local rows = C.Batches.Rows()
+      local head = GOLDC .. "Crafts|r " .. GREY .. "your batches, cost to sale (Help > Craft batches)|r"
+      if #rows == 0 then
+        rows = { { cols = { GREY .. "Craft something: Kina starts a batch with the first one.|r", "", "", "", "", "", "", "", "" }, sort = { "", 0, 0, 0, 0, 0, 0, 0, 0 } } }
+      end
+      return head, { "Item / batch", "Made", "Sold", "Held", "Cost each", "Deposits", "Profit", "Each", "Verdict" },
+        { 0, 250, 300, 350, 400, 500, 580, 670, 750 }, rows, {}
     end
     if view == "flow" then
       local inn, outg = C.Books.Flow(ui.ledgerDays)
@@ -3111,6 +3123,10 @@ local function buildSettings(f)
   local function note(getText)
     local fs = C.Text(p, "OVERLAY", "GameFontDisableSmall"); at()(fs); fs:SetWidth(COLW - 10 - INSET * 2); fs:SetJustifyH("LEFT")
     if fs.SetWordWrap then fs:SetWordWrap(false) end
+    -- (2.5.5: hover a cut-off note to read all of it)
+    local hov = CreateFrame("Frame", nil, p); hov:SetAllPoints(fs); hov:EnableMouse(true)
+    hov:SetScript("OnEnter", function(self) local t = fs:GetText(); if t and t ~= "" then C.TipOwner(self); GameTooltip:AddLine(t, 1, 1, 1, true); GameTooltip:Show() end end)
+    hov:SetScript("OnLeave", function() GameTooltip:Hide() end)
     controls[#controls + 1] = function() fs:SetText(getText() or "") end
     y = y + 16
   end
@@ -3122,18 +3138,32 @@ local function buildSettings(f)
     local sw = b:CreateTexture(nil, "ARTWORK"); sw:SetSize(34, 17); sw:SetPoint("LEFT", 0, 0)
     local fs = C.Text(b, "OVERLAY", "GameFontHighlight"); fs:SetPoint("LEFT", sw, "RIGHT", 10, 0); fs:SetPoint("RIGHT", b, "RIGHT", 0, 0)
     fs:SetJustifyH("LEFT"); if fs.SetWordWrap then fs:SetWordWrap(false) end
-    local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.67, 0.17, 0.06)
-    if tip then
-      b:SetScript("OnEnter", function(self) C.TipOwner(self); GameTooltip:AddLine(tip, 1, 1, 1, true); GameTooltip:Show() end)
-      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- 2.5.5 (Taylor: "all the lines are cut off with no way to view what text may be missing"): a
+    -- label too long for one line takes two, and hovering any switch shows its whole name
+    local plain = (label:gsub("^%s+", ""))
+    fs:SetText(plain)
+    local avail = (COLW - 10 - INSET * 2) - 44
+    local extra = 0
+    if fs.GetStringWidth and (fs:GetStringWidth() or 0) > avail and fs.SetWordWrap then
+      fs:SetWordWrap(true); if fs.SetMaxLines then fs:SetMaxLines(2) end
+      extra = 16
+      b:SetHeight(ROWH - 2 + extra)
     end
+    local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.67, 0.17, 0.06)
+    b:SetScript("OnEnter", function(self)
+      C.TipOwner(self)
+      GameTooltip:AddLine(plain, 1, 0.82, 0.29, true)
+      if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     controls[#controls + 1] = function()
       local on = get() and true or false
       sw:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\" .. (on and "switch_on" or "switch_off"))
-      fs:SetText((label:gsub("^%s+", "")))
+      fs:SetText(plain)
       fs:SetTextColor(on and 0.92 or 0.70, on and 0.90 or 0.68, on and 0.86 or 0.64)
     end
-    y = y + ROWH
+    y = y + ROWH + extra
   end
   local function action(label, fn, w, sameRow)
     local b = button(p, label, w or (COLW - 10 - INSET * 2), function() fn(); C.RefreshSettings(); C.Refresh() end)
@@ -3175,7 +3205,7 @@ local function buildSettings(f)
   header("Network and sharing")
   toggle("Kina network", function() return not st.netOff end, function(v) st.netOff = not v; if v and C.Net then C.Net.Join() end end,
     "Kina's hidden channel: realm-wide AH prices, feedback to the developer, update notices. Invisible: nothing shows in chat.")
-  toggle("Share AH prices with every Kina", function() return not st.netPricesOff end, function(v) st.netPricesOff = not v; if C.NetPrices then C.NetPrices.Invalidate() end; if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end end,
+  toggle("Share AH prices with every Kina |cffff9f1a(BETA)|r", function() return not st.netPricesOff end, function(v) st.netPricesOff = not v; if C.NetPrices then C.NetPrices.Invalidate() end; if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end end,
     "Your scans help every Kina on the realm, and theirs keep your prices fresh. The freshest scan wins.")
   toggle("Share drop data and auction prices", function() return C.ShareData() end, function(v) C.SetShareData(v) end,
     "Kina collects which mobs drop what and the auction prices you see, and shares them with other Kina users. It's what fills Hot Farms and shared prices for everyone. Nothing about you, your chat or other players is collected.")
@@ -3234,10 +3264,13 @@ local function buildSettings(f)
   column(0)
   header("Auction house")
   toggle("Open Kina with the auction house", function() return st.autoOpen ~= false end, function(v) st.autoOpen = v end)
-  toggle("Prices on profession windows", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
+  toggle("Prices on profession windows |cffff9f1a(BETA)|r", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
     "Each reagent's cheapest price and source, where the finished item sells, and craft it or buy it.")
-  toggle("Kina scans the auction house", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
+  toggle("Kina scans the auction house |cffff9f1a(BETA)|r", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
     "Off: Kina never asks for an auction house scan of its own.")
+  toggle("Booty Bay prices on this character", function() return not (C.char and C.char.noBooty) end,
+    function(v) if C.char then C.char.noBooty = not v or nil end; if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end; if C.Hot and C.Hot.Invalidate then C.Hot.Invalidate() end end,
+    "Off: this character sees your own auction house's prices only (profession windows, tooltips, Prices, discoveries). For a character that won't get to Booty Bay or Gadgetzan for a while. Each character has its own switch.")
   toggle("Keep scanning every 15 min after I click Scan", function() return st.autoScan ~= false end, function(v) st.autoScan = v; if not v then C.scanLoop = false end end,
     "One full scan per 15 minutes is the game's limit. Kina reads every full scan, whichever addon asks for it. With Crafter's Journal, ForeverForge's auction module or Auctionator installed, Kina doesn't repeat scans: it scans once per click and reads theirs.")
   toggle("Prices on item tooltips", function() return st.tooltip ~= false end, function(v) st.tooltip = v end)
@@ -3303,10 +3336,14 @@ local function buildSettings(f)
     "Debts wait until every Kina user in the farm has scanned the auction house or skipped, so the split uses fresh prices.") end -- 2.1.14: gone with debts
   toggle("Split the loot in group farms", function() return st.farmNoSplit ~= true end, function(v) st.farmNoSplit = not v; if C.RefreshWidget then C.RefreshWidget() end end,
     "Off: group farms you start still share their numbers, but nobody owes anyone (for questing apart while grouped). The person who presses Start decides.")
-  toggle("Post farm stats to group chat (every 15 min)", function() return st.groupAd ~= false end, function(v) st.groupAd = v end)
+  toggle("Post farm start and stats to group chat", function() return st.groupAd ~= false end, function(v) st.groupAd = v end,
+    "When you start a farm in a group, and every 15 minutes while it runs, one line in party chat: gold/h, XP/h, kills, the best drop.")
   toggle("Leave cloth for our tailor (Kina loots for you)", function() return st.leaveCloth == true end, function(v) if C.SetLeaveCloth then C.SetLeaveCloth(v) else st.leaveCloth = v end end)
   box("Farm timer (hours, 0 = none)", function() return tostring((st.farmPreset or 0) / 3600) end,
     function(t) local h = num(t, 0, 24); if h then st.farmPreset = math.floor(h * 3600) end; if C.RefreshWidget then C.RefreshWidget() end end, 50)
+  -- 2.5.8: craft batches: a profit has to cover this many failed listings' deposits
+  box("Crafting: failed listings to cover", function() return tostring(st.failedDeposits or 5) end,
+    function(t) local n = num(t, 0, 50); if n then st.failedDeposits = math.floor(n) end end, 50)
   if not C.PUBLIC then
   box("Kills per hour (default)", function() return tostring(st.killsPerHour or 60) end,
     function(t) local n = num(t, 1, 1000); if n then st.killsPerHour = n end end, 50)
@@ -3410,7 +3447,7 @@ local function buildSettings(f)
   action("Put every Kina window back", function() C.ResetWindows() end)
   toggle("Keep Kina on top of other windows", function() return C.KeepOnTop() end, function(v) C.settings.keepOnTop = v and nil or false; if C.ApplyKeepOnTop then C.ApplyKeepOnTop() end end,
     "Kina's window and farm widget stay above other addons' windows. Off: Kina steps back when you click another window.")
-  toggle("Crafting ideas in tooltips", function() return C.CraftTipOn and C.CraftTipOn() end, function(v) C.settings.tipCraft = v and nil or false end,
+  toggle("Crafting ideas in tooltips |cffff9f1a(BETA)|r", function() return C.CraftTipOn and C.CraftTipOn() end, function(v) C.settings.tipCraft = v and nil or false end,
     "A material's tooltip says when a recipe you know turns it into clearly more money than selling the materials, and the product sells. Open each profession window once so Kina knows your recipes.")
   toggle("Auto-sell vendor items", function() return C.AutoSell and C.AutoSell.On() end, function(v) C.settings.autoSell = v and true or nil end,
     "At a merchant, Kina sells only grey junk and unbound weapons and armor the vendor pays clearly more for than your AH, Booty Bay's or disenchanting (12 at most, after your junk seller is done, so they're on top of the Buyback). Never materials, quest items or anything a quest uses, soulbound gear, tracked items, or items you keep (/kina keep <item>).")
@@ -3561,6 +3598,17 @@ local function buildSettings(f)
   closeCard()
   maxY = math.max(maxY, y)
   p:SetHeight(maxY + 20); outer:SetHeight(maxY + 20 + YOU_H)
+  -- 2.5.5 (Taylor's Settings screenshot: the right-hand column cut off under the scroll bar): the
+  -- three columns are laid out once; when the window is narrower than that (a smaller window size,
+  -- a bigger text size) the whole page shrinks to fit instead of running under the edge
+  local needW = 3 * COLW + 8
+  local function fit()
+    local have = sf.GetWidth and sf:GetWidth() or 0
+    if have and have > 100 then outer:SetScale(math.min(1, have / needW)) end
+  end
+  sf:SetScript("OnSizeChanged", fit)
+  sf:HookScript("OnShow", fit)
+  fit()
   ui.settingsPanel = sf
   local lastQ
   local function searchSettings()

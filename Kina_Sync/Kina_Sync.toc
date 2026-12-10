@@ -2,7 +2,7 @@
 ## Title: |cff4fc3f7Kina|r Sync
 ## Notes: Carries your Kina progress between your PCs (with the Kina Sync program, or /kina export and /kina import). No code: just a small saved file Kina reads and writes.
 ## Author: Taylor (Hybana)
-## Version: 2.5.0
+## Version: 2.5.22
 ## SavedVariables: KinaSyncOut, KinaSyncIn
 ## X-Category: Auction/Economy
 
