@@ -161,6 +161,61 @@ function CP.Cheapest(id, depth, memo)
   return best
 end
 
+-- 2.5.23 (Taylor: "Goblin Sapper Charge is a 25 second craft, Solid Blasting Powder is an 8 second
+-- craft. If we have craft times and totals for items we need to put them in here"): how long one
+-- craft takes. Your own measured crafts win once there are two; otherwise the game's cast time.
+function CP.CraftSecs(r)
+  if not (r and r.spell) then return nil end
+  local m = C.db and C.db.craftTimes and C.db.craftTimes[r.spell]
+  if m and (m.n or 0) >= 2 and (m.t or 0) > 0 then return m.t end
+  local ms
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, t = pcall(C_Spell.GetSpellInfo, r.spell)
+    if ok and type(t) == "table" then ms = tonumber(t.castTime) end
+  end
+  if not ms and GetSpellInfo then
+    local ok, _, _, _, c = pcall(GetSpellInfo, r.spell)
+    if ok then ms = tonumber(c) end
+  end
+  if ms and ms > 0 then return ms / 1000 end
+  if m and (m.t or 0) > 0 then return m.t end
+  return nil
+end
+-- your own crafts, timed from the cast starting to it finishing
+do
+  local castSpell, castAt
+  local function now() return GetTime and GetTime() or 0 end
+  C.On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
+    if unit ~= "player" or not spellID then return end
+    local cat = C.RecipeCatalog and C.RecipeCatalog()
+    if cat and cat[spellID] then castSpell, castAt = spellID, now() else castSpell = nil end
+  end)
+  C.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    if unit ~= "player" or not castSpell or spellID ~= castSpell or not castAt then return end
+    local dt = now() - castAt
+    castSpell = nil
+    if dt < 0.3 or dt > 120 or not C.db then return end
+    C.db.craftTimes = C.db.craftTimes or {}
+    local m = C.db.craftTimes[spellID] or { n = 0, t = dt }
+    m.n = math.min((m.n or 0) + 1, 20)
+    m.t = m.t + (dt - m.t) / m.n -- (a running average over the last twenty or so)
+    C.db.craftTimes[spellID] = m
+  end)
+end
+-- "25s", "1m 05s"
+function CP.Secs(t)
+  t = math.floor((t or 0) + 0.5)
+  if t < 60 then return t .. "s" end
+  return string.format("%dm %02ds", math.floor(t / 60), t % 60)
+end
+-- gold an hour, short: "13g", "6.5g", "45s"
+function CP.PerHour(c)
+  if not c then return nil end
+  if c >= 100000 then return string.format("%dg", math.floor(c / 10000 + 0.5)) end
+  if c >= 10000 then return (string.format("%.1fg", c / 10000):gsub("%.0g$", "g")) end
+  return math.max(0, math.floor(c / 100 + 0.5)) .. "s"
+end
+
 -- one recipe ({ out, n, reagents = { [item] = qty } }), per finished item:
 -- { cost, missing, reagents = { { id, qty, price, where, path } }, sells, ready, readyWhere, verdict }
 -- verdict: { kind = "sell", where, gross, net } | { kind = "buy", where, save } | nil
@@ -185,6 +240,32 @@ function CP.Recipe(r)
     local s = x.sells[1]
     if s and s.net > x.cost then x.verdict = { kind = "sell", where = s.where, gross = s.price - x.cost, net = s.net - x.cost } end
   end
+  -- 2.5.23: the time it takes, per finished item: this craft alone, and with the parts Kina has you
+  -- crafting too; and the gold an hour of each (buying those parts instead, when they're on sale)
+  local one = CP.CraftSecs(r)
+  if one then
+    x.secs = one / n
+    local all, made, buyCost, buyOK = x.secs, {}, x.cost, true
+    for _, rg in ipairs(x.reagents) do
+      local pth = rg.path
+      if pth and pth.where == "craft" and pth.recipe then
+        local ps = CP.CraftSecs(pth.recipe)
+        if ps and all then all = all + rg.qty * ps / math.max(1, pth.recipe.n or 1) / n else all = nil end
+        made[#made + 1] = rg.id
+        if pth.buy then buyCost = buyCost + (pth.buy - pth.price) * rg.qty / n else buyOK = false end
+      end
+    end
+    x.secsAll, x.made = all, made
+    local v = x.verdict
+    if v and v.kind == "sell" then
+      if all and all > 0 then x.gph = v.net / all * 3600 end
+      if #made > 0 and buyOK then
+        local s = x.sells[1]
+        x.buyNet = s and (s.net - buyCost) or nil
+        if x.buyNet and x.buyNet > 0 and x.secs > 0 then x.gphBuy = x.buyNet / x.secs * 3600 end
+      end
+    end
+  end
   return x
 end
 
@@ -204,8 +285,15 @@ function CP.LineText(x)
   if not v then return noVerdict(x) end
   -- 2.5.22 (Taylor: "still formatting issues"): one format on every line. "Sell AH 64s 41c (30s 36c)"
   -- read like a price and ran past the list; it's the profit after the AH's cut now, as the short form was
-  if v.kind == "buy" then return RED .. "Buy " .. C.Money(v.save) .. "|r" end
-  return GREEN .. "+" .. C.Money(v.net) .. "|r"
+  -- 2.5.23 (Taylor: "i feel like these two lines do the same thing"): buying it ready being cheaper
+  -- is a loss when selling it too, so the list says Loss for both; "Buy it" stays in the details
+  if v.kind == "buy" then return CP.BuyAsLoss(x) end
+  return GREEN .. "+" .. C.Money(v.net) .. (x.gph and (" · " .. CP.PerHour(x.gph) .. "/hr") or "") .. "|r"
+end
+function CP.BuyAsLoss(x, short)
+  local s = x and x.sells and x.sells[1]
+  if s and x.cost and s.net > x.cost then return GREEN .. "+" .. C.Money(s.net - x.cost) .. "|r" end
+  return noVerdict(x, short)
 end
 
 -- the block under the reagents: { { text, click = function } } lines, or a table row
@@ -221,10 +309,14 @@ function CP.MoveColor(s)
   if m > 0.5 then return "|cffff4040" elseif m > 0.15 then return "|cffffd000" end
   return "|cff40ff40"
 end
+CP.LOGO_S = "|TInterface\\AddOns\\Kina\\Media\\KinaLogo:11:11:0:0|t "
+CP.LOGO = "|TInterface\\AddOns\\Kina\\Media\\KinaLogo:14:14:0:0|t "
 function CP.BlockLines(x, name, withReagents)
   if not x then return nil end
   local L = {}
   local function add(t, click) L[#L + 1] = { text = t, click = click } end
+  -- 2.5.24: a Kina header over Kina's lines (never dropped for room)
+  add(CP.LOGO .. "|cffffcf55Kina|r"); L[#L].part = "kina"
   local function row(kind, a, b, c, d) L[#L + 1] = { cols = { a or "", b or "", c or "", d or "" }, kind = kind } end
   local r = x.recipe
   if r then
@@ -298,6 +390,22 @@ function CP.BlockLines(x, name, withReagents)
     add("|cffffd000Craft it: +" .. C.Money(v.net) .. " each, under " .. ((C.settings and C.settings.failedDeposits) or 5) .. " failed " .. hrs .. "h listings (" .. C.Money(math.floor(cushion)) .. ")|r")
   elseif v then add(GREEN .. "Craft it: +" .. C.Money(v.net) .. " each" .. (v.where ~= "vendor" and " after the AH's cut" or " at the vendor") .. "|r") end
   if v then L[#L].part = "verdict" end
+  -- 2.5.23: the time, and the gold an hour
+  if x.secs and v and v.kind == "sell" then
+    local what
+    if x.made and #x.made == 1 then what = "the " .. (itemName(x.made[1]) or "part") .. " you make"
+    elseif x.made and #x.made > 1 then what = "the parts you make" end
+    local t = WHITE .. CP.Secs(x.secs) .. "|r" .. GREY .. " here|r"
+    if what and x.secsAll then t = t .. GREY .. ", |r" .. WHITE .. CP.Secs(x.secsAll) .. "|r" .. GREY .. " with " .. what .. "|r" end
+    add(GREY .. "Time: |r" .. t .. (x.gph and ("   " .. GOLD .. "~" .. CP.PerHour(x.gph) .. " an hour|r") or ""))
+    L[#L].part = "time"
+    if what and x.buyNet then
+      local nm = (#x.made == 1) and ("the " .. (itemName(x.made[1]) or "part")) or "the parts"
+      if x.gphBuy then add(GREY .. "   Buying " .. nm .. ": " .. CP.Secs(x.secs) .. ", ~" .. CP.PerHour(x.gphBuy) .. " an hour|r")
+      else add(GREY .. "   Buying " .. nm .. " leaves no profit|r") end
+      L[#L].opt = true
+    end
+  end
   -- your own record beats any estimate; and how long to list
   if Bt and x.out then
     local rec = Bt.Line(x.out)
@@ -595,7 +703,7 @@ end
 function CP.LineShort(x)
   local v = x and x.verdict
   if not v then return noVerdict(x, true) end
-  if v.kind == "buy" then return RED .. "Buy " .. C.Money(v.save) .. "|r" end
+  if v.kind == "buy" then return CP.BuyAsLoss(x, true) end
   return GREEN .. "+" .. C.Money(v.net) .. "|r"
 end
 
@@ -757,14 +865,16 @@ function CP.Draw()
     local left = m.fs:GetLeft() or 0
     if m.fs ~= selFS and left < split then
       local x = CP.Recipe(m.r)
+      -- 2.5.24 (Taylor: "The kina logo needs to be somewhere around any kina data"): Kina's tags carry the logo
       local txt = CP.LineText(x)
+      if txt then txt = CP.LOGO_S .. txt end
       if txt then
         local row = m.fs:GetParent()
         local rr = row and row.GetRight and row:GetRight()
         if rr and rr < split + 40 then
           local tag = label(row, "RIGHT", "RIGHT", -6, 0, txt, "RIGHT", nil, nil, row)
           local nameEnd = left + (m.fs.GetStringWidth and m.fs:GetStringWidth() or 0)
-          if nameEnd + (tag.GetStringWidth and tag:GetStringWidth() or 0) + 10 > rr - 6 then tag:SetText(CP.LineShort(x)) end
+          if nameEnd + (tag.GetStringWidth and tag:GetStringWidth() or 0) + 10 > rr - 6 then tag:SetText(CP.LOGO_S .. CP.LineShort(x)) end
           -- (the tour lights a whole line: the first one of each kind still on screen)
           local kind = (x and x.verdict and x.verdict.kind) or "none"
           if row.IsVisible and row:IsVisible() and not parts["list_" .. kind] then parts["list_" .. kind] = row end
@@ -960,6 +1070,8 @@ drv:SetScript("OnUpdate", function(_, el)
     if not ok and not CP.saidErr then CP.saidErr = true; C.Print("profession prices hit an error (type /kina craftcheck and send it to the developer): " .. tostring(err)) end
   elseif used > 0 or (pool[1] and pool[1]:IsShown()) then
     hideRest(0); used = 0; hitUsed = 0; hitsDone()
+    -- (2.5.24 QC: the window closing ends its tour too; Draw doesn't run once it's closed)
+    if CP.TourButton then pcall(CP.TourButton, nil) end
     -- (the graph opened from the profession window closes with it)
     if C.PriceHist and C.PriceHist.FromCP and C.PriceHist.FromCP() then C.PriceHist.Hide() end
   end

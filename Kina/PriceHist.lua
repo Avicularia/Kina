@@ -240,7 +240,7 @@ function PH.Draw()
   if not (f and shownId) then return end
   local id = shownId
   local r = C.Item and C.Item(id)
-  f.title:SetText(GOLD .. ((r and r.name) or (GetItemInfo and GetItemInfo(id)) or ("item " .. id)) .. "|r")
+  f.title:SetText("|TInterface\\AddOns\\Kina\\Media\\KinaLogo:14:14:0:0|t " .. GOLD .. ((r and r.name) or (GetItemInfo and GetItemInfo(id)) or ("item " .. id)) .. "|r")
   for k, b in pairs(f.tabs) do if k == view then b:LockHighlight() else b:UnlockHighlight() end end
   local V = PH.VIEWS[view]
   f.range:SetText(GREY .. V.label .. "|r")

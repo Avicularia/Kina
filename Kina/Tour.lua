@@ -193,7 +193,7 @@ end
 
 local function layoutCard(step)
   local c = makeCard()
-  c.step:SetText(string.format("%s  ·  %d OF %d", (opts and opts.name) or "KINA TOUR", idx, #S()))
+  c.step:SetText("|TInterface\\AddOns\\Kina\\Media\\KinaLogo:14:14:0:0|t " .. string.format("%s  ·  %d OF %d", (opts and opts.name) or "KINA TOUR", idx, #S()))
   c.title:SetText(step.title or "")
   -- (title, body and rules can be functions, worked out when the card shows)
   local function val(v) if type(v) == "function" then local ok, r = pcall(v); return ok and r or "" end; return v end

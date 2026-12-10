@@ -1,3 +1,25 @@
+# Kina 2.5.24
+
+**Craft for gold an hour**
+- Each recipe that makes money shows its profit and the gold an hour of crafting it: **+13s 70c · 10g/hr**.
+- The recipe details show how long one takes, with the parts you craft yourself, and the gold an hour if you buy those parts instead.
+- Kina starts from the game's craft times and switches to your own once it has timed a couple of your crafts.
+
+**New: Create All timer**
+- Craft a batch and a timer pops up: time left, how many are made, when it'll be done and what the batch is worth when sold. Its fuse burns down toward the item, in your profession's colours.
+- Drag it anywhere; it closes itself when the batch ends. Settings > Create All timer.
+
+**Profession windows**
+- One grey **Loss** tag for anything that loses money to craft and sell. "Buy it" stays in the recipe details for when you want one yourself.
+- The Kina logo now marks Kina's lines on profession windows, the price graph, the Create All timer and the tour cards.
+- Closing a profession window now ends its Kina Tour.
+
+**Crafting ideas**
+- Crafting ideas in tooltips now use real craft times when working out how many you can make in an hour.
+
+**What's New**
+- A short tour of the new profession features shows once after you update.
+
 # Kina 2.5.22
 
 **New: Kina Tour on profession windows**

@@ -3266,6 +3266,8 @@ local function buildSettings(f)
   toggle("Open Kina with the auction house", function() return st.autoOpen ~= false end, function(v) st.autoOpen = v end)
   toggle("Prices on profession windows |cffff9f1a(BETA)|r", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
     "Each reagent's cheapest price and source, where the finished item sells, and craft it or buy it.")
+  toggle("Create All timer |cffff9f1a(BETA)|r", function() return st.craftTimer ~= false end, function(v) st.craftTimer = v; if not v and C.CraftTimer then C.CraftTimer.Hide() end end,
+    "A timer for a batch of crafts: time left, how many are made, when it's done and what the batch is worth. Drag it anywhere.")
   toggle("Kina scans the auction house |cffff9f1a(BETA)|r", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
     "Off: Kina never asks for an auction house scan of its own.")
   toggle("Booty Bay prices on this character", function() return not (C.char and C.char.noBooty) end,

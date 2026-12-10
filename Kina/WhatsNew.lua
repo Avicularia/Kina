@@ -70,6 +70,14 @@ W.MAJOR = {
     { "Commendations always arrive", "Commend someone who's already logged off and it reaches them when they're back. Leave a group farm early and your part is scored for your time in it.", help = "Commendations" },
     { "Your Leaderboard name", "Settings > Leaderboard name: show each character, pick one character to show, or hide yourself from the Leaderboard.", tab = "Settings" },
   } },
+  { ver = "2.5.24", pages = {
+    { "Kina Tour on every profession", "Open a profession and press Kina Tour (top right): a walk through every price on the window, and a playbook for crafting for gold.", help = "Professions" },
+    { "Real auction prices", "Tooltips and profession windows show the real cheapest listing. When Kina values an item differently (a bait listing skipped, only a few listed), it says why. The average of the cheapest 20 is its own line.", help = "AH prices" },
+    { "Craft for gold an hour", "Each recipe line shows its profit and the gold an hour of crafting it. The details show how long it takes, with the parts you make or buy.", help = "Professions" },
+    { "Price graphs", "Click a recipe's name, a reagent or a price for its graph: Hour, Day and Week, up to 90 days back.", help = "Professions" },
+    { "Your crafting record", "Ledger > Crafts: what each batch cost, what sold, deposits lost, and whether to keep making it. Kina now reads your auction sales from the mailbox. Open it after selling.", help = "Professions" },
+    { "Create All timer", "Craft a batch and a timer shows the time left, when it's done and what it's worth. Drag it anywhere.", help = "Professions" },
+  } },
 }
 
 local function verNum(v) local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.?(%d*)"); return a and (tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)) or 0 end

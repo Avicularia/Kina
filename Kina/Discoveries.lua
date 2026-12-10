@@ -142,10 +142,10 @@ end
 -- reagent a merchant doesn't sell
 function D.CraftsPerHour(r)
   local cast = 3
-  if r.spell and GetSpellInfo then
-    local _, _, _, ms = GetSpellInfo(r.spell)
-    if tonumber(ms) and ms > 0 then cast = ms / 1000 end
-  end
+  -- (2.5.24 QC: Forever removed the global GetSpellInfo, so this was always 3s; the craft time now
+  -- comes from the same place as the profession window's: your timed crafts, else the game's)
+  local s = C.CraftPrices and C.CraftPrices.CraftSecs and C.CraftPrices.CraftSecs(r)
+  if s and s > 0 then cast = s end
   local per = math.floor(3600 / (cast + 0.5))
   for id, q in pairs(r.reagents or {}) do
     if not (C.MerchantPrice and C.MerchantPrice(id)) then

@@ -50,16 +50,14 @@ CP.TOUR = {
 
   { id = "cp-list", title = "The recipe list: what makes money",
     body = "Each recipe has a tag at the end of its line:\n\n"
-      .. GN .. "+30s 36c|r  profit on each one, after the AH's cut, deposits and unsold listings\n"
-      .. RD .. "Buy 6s 48c|r  buying it ready is cheaper than crafting it, by that much\n"
-      .. GR .. "Loss 2g 90s|r  it sells for less than it costs to make\n"
+      .. GN .. "+30s 36c · 13g/hr|r  profit on each one after the AH's cut, and the gold an hour of crafting it\n"
+      .. GR .. "Loss 2g 90s|r  you'd lose this much selling it (or it's cheaper bought ready)\n"
       .. GR .. "No sale / No price yet|r  nobody is buying, or not scanned yet\n\n"
-      .. "Scroll the list and look for the " .. GN .. "green|r ones. Bigger isn't always better: the next steps show how fast it sells.",
+      .. "Scroll the list for the " .. GN .. "green|r ones. When your time is short, the " .. G .. "gold an hour|r matters more than the profit on one.",
     target = part("list_sell", nil), skip = missing("list_sell"), side = "LEFT" },
   { id = "cp-list2", title = "The recipe list: what makes money",
     body = "Each recipe has a tag at the end of its line:\n\n"
-      .. GN .. "+30s 36c|r  profit on each one, after the AH's cut\n"
-      .. RD .. "Buy 6s 48c|r  buying it ready is cheaper than crafting it\n"
+      .. GN .. "+30s 36c · 13g/hr|r  profit on each one after the AH's cut, and the gold an hour\n"
       .. GR .. "Loss|r, " .. GR .. "No sale|r, " .. GR .. "No price yet|r  don't craft it to sell\n\n"
       .. "Scroll the list and look for the " .. GN .. "green|r ones.",
     target = part("list", nil), skip = function() local p = CP.parts or {}; return p.list_sell ~= nil or not p.list end, side = "LEFT" },
@@ -101,6 +99,15 @@ CP.TOUR = {
       .. RD .. "Buy it|r  buy it ready instead (for your own use)." end,
     rules = "- How many failed listings to cover is yours to set: Settings, " .. G .. "Crafting: failed listings to cover|r (default 5).",
     target = part("verdict", nil), skip = missing("verdict"), side = "RIGHT" },
+
+  { id = "cp-time", title = "Time and gold an hour",
+    body = "How long one takes to craft, and the " .. G .. "gold an hour|r that makes.\n\n"
+      .. "When Kina has you crafting a part too (" .. CR .. "Craft|r beside a reagent), the line shows both times: "
+      .. G .. "25s here, 49s with the Solid Blasting Powder you make|r. The grey line under it is the gold an hour if you "
+      .. G .. "buy|r that part instead.\n\n"
+      .. "Short on time: buy the parts. Waiting for a boat: craft them.",
+    rules = "- Kina times your own crafts and uses those times once it has two.",
+    target = part("time", nil), skip = missing("time"), side = "RIGHT" },
 
   { id = "cp-duration", title = "How long to list",
     body = "Kina recommends " .. G .. "2h, 8h or 24h|r from how fast it sells, how often it's undercut, and the deposit for each.\n\n"
