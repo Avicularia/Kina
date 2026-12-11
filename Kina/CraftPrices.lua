@@ -40,7 +40,7 @@ function CP.Tag(where)
   if where == "craft" then return "|cfff5d76eCraft|r" end
   if where == "home" then return PURPLE .. homeTag() .. "|r" end
   if where == "bb" then return PINK .. "AH · BB/GZ|r" end
-  return BLUE .. "Vendor|r"
+  return BLUE .. "Vendor pays|r"
 end
 local function short(where) return where == "vendor" and "Vendor" or "AH" end
 
@@ -96,12 +96,16 @@ function CP.Sells(id)
       end
     end
   end
-  local v = C.VendorPrice and C.VendorPrice(id)
-  if v and v > 0 then out[#out + 1] = { where = "vendor", price = v, net = v } end
+  -- (called directly: "C.VendorPrice and C.VendorPrice(id)" would keep only its first answer)
+  local v, how, claimed
+  if C.VendorPrice then v, how, claimed = C.VendorPrice(id) end
+  if v and v > 0 then out[#out + 1] = { where = "vendor", price = v, net = v, seen = (how == "seen" or how == "forever") } end
+  if how == "unconfirmed" then out.vendorQ = claimed end
   local stale = out.staleBB
-  out.staleBB = nil
+  local vq = out.vendorQ
+  out.staleBB, out.vendorQ = nil, nil
   table.sort(out, function(a, b) return a.net > b.net end)
-  out.staleBB = stale
+  out.staleBB, out.vendorQ = stale, vq
   return out
 end
 
@@ -146,7 +150,7 @@ function CP.Cheapest(id, depth, memo)
           if c and c.price then cost = cost + c.price * q else ok = false; break end
         end
         if ok then
-          cost = cost / math.max(1, r.n or 1)
+          cost = cost / CP.Yield(r)
           if known(r) then
             if not best.price or cost < best.price then best.price, best.where, best.recipe = cost, "craft", r end
           elseif (not best.price or cost < best.price) and (not best.alt or cost < best.alt.price) then
@@ -217,12 +221,22 @@ function CP.PerHour(c)
 end
 
 -- one recipe ({ out, n, reagents = { [item] = qty } }), per finished item:
+-- 2.5.25 (Taylor's 100 Iron Grenades: "2-4" was counted as 3, he really got about 2.5): how many
+-- one craft really makes. A recipe that makes a range uses your own average once Kina has seen
+-- five of your crafts of it; otherwise the middle of the range.
+function CP.Yield(r)
+  if not r then return 1 end
+  local y = r.out and C.db and C.db.yield and C.db.yield[r.out]
+  if y and (y.n or 0) >= 5 and (y.avg or 0) > 0 and (r.nMax or (r.n or 1) % 1 ~= 0) then return y.avg, true end
+  return math.max(1, r.n or 1), false
+end
+
 -- { cost, missing, reagents = { { id, qty, price, where, path } }, sells, ready, readyWhere, verdict }
 -- verdict: { kind = "sell", where, gross, net } | { kind = "buy", where, save } | nil
 function CP.Recipe(r)
   if not (r and r.out and r.reagents) then return nil end
-  local n = math.max(1, r.n or 1)
-  local x = { reagents = {}, missing = 0, cost = 0, out = r.out, recipe = r }
+  local n, learned = CP.Yield(r)
+  local x = { reagents = {}, missing = 0, cost = 0, out = r.out, recipe = r, yield = n, yieldLearned = learned }
   local memo = {}
   for id, q in pairs(r.reagents) do
     local c = CP.Cheapest(id, 1, memo)
@@ -340,7 +354,15 @@ function CP.BlockLines(x, name, withReagents)
       L[#L].click = function() CP.Graph(rid) end; L[#L].tip = GRAPH_TIP; L[#L].both = true
     end
   end
-  row("money", GREY .. "Cost to make|r", x.cost and (WHITE .. C.Money(x.cost) .. "|r") or (GREY .. "?|r"), x.cost and "" or (GREY .. "a reagent has no price yet|r"))
+  -- 2.5.25 (Taylor: "these numbers make no sense"): say what the cost is per, when a craft makes more than one
+  local per = ""
+  local rr = x.recipe
+  if rr and ((rr.nMax and rr.nMax > (rr.nMin or 0)) or (x.yield or 1) > 1) then
+    local rng = (rr.nMax and rr.nMin) and (rr.nMin .. "-" .. rr.nMax) or tostring(math.floor((x.yield or 1) + 0.5))
+    local avg = string.format("%.1f", x.yield or 1):gsub("%.0$", "")
+    per = GREY .. "each: makes " .. rng .. (rng ~= avg and ((x.yieldLearned and ", yours average " or ", about ") .. avg) or "") .. "|r"
+  end
+  row("money", GREY .. "Cost to make|r", x.cost and (WHITE .. C.Money(x.cost) .. "|r") or (GREY .. "?|r"), x.cost and per or (GREY .. "a reagent has no price yet|r"))
   L[#L].part = "cost"
   if x.out then L[#L].click = function() CP.Graph(x.out, x.cost) end; L[#L].tip = GRAPH_TIP; L[#L].priceOnly = true end
   for _, rg in ipairs(x.reagents) do
@@ -368,6 +390,22 @@ function CP.BlockLines(x, name, withReagents)
     if s.where == "vendor" and i > 1 then L[#L].opt = true end
   end
   if #x.sells == 0 then row("money", GREY .. "Sell|r", GREY .. "?|r", GREY .. "no price yet|r") end
+  -- 2.5.25: a vendor price the game claims but no merchant has been seen paying, above the AH: shown,
+  -- never counted (Iron Grenades: the game says 5s, vendors pay 1s 25c)
+  if x.sells.vendorQ then
+    add(GREY .. "   Vendor: unconfirmed. The game says " .. C.Money(x.sells.vendorQ) .. ", but it's listed for less, so Kina won't count it until it sees one sold.|r")
+  end
+  -- a vendor price Kina has seen paid, above what the AH lists it for: buy them and vendor them
+  do
+    local vs, ah
+    for _, s in ipairs(x.sells) do
+      if s.where == "vendor" and s.seen then vs = s end
+      if s.where == "home" then ah = s end
+    end
+    if vs and ah and ah.price < vs.price then
+      add("|cffffd000Listed on the AH below what a vendor pays (" .. C.Money(vs.price) .. "): buy them and vendor them.|r")
+    end
+  end
   local st = x.sells.staleBB
   if st then
     local a = st.age
@@ -397,7 +435,7 @@ function CP.BlockLines(x, name, withReagents)
     elseif x.made and #x.made > 1 then what = "the parts you make" end
     local t = WHITE .. CP.Secs(x.secs) .. "|r" .. GREY .. " here|r"
     if what and x.secsAll then t = t .. GREY .. ", |r" .. WHITE .. CP.Secs(x.secsAll) .. "|r" .. GREY .. " with " .. what .. "|r" end
-    add(GREY .. "Time: |r" .. t .. (x.gph and ("   " .. GOLD .. "~" .. CP.PerHour(x.gph) .. " an hour|r") or ""))
+    add(GREY .. ((x.yield or 1) > 1 and "Time each: |r" or "Time: |r") .. t .. (x.gph and ("   " .. GOLD .. "~" .. CP.PerHour(x.gph) .. " an hour|r") or ""))
     L[#L].part = "time"
     if what and x.buyNet then
       local nm = (#x.made == 1) and ("the " .. (itemName(x.made[1]) or "part")) or "the parts"

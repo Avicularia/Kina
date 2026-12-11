@@ -40,9 +40,30 @@ function C.VendorPrice(id, conservative)
   if C.NoVendor(id) then return nil end
   local seen = C.db.vendor[id]
   if seen then return seen.p, "seen" end
+  -- 2.5.25 (Taylor: "pull vendor prices for crafted items from any source possible"): Forever's
+  -- price for every item a profession makes, from the web item database (it carries the server's
+  -- hotfixed prices: Iron Grenade 1s 25c where the game's own item data still says 5s). A price
+  -- seen paid (yours or another Kina's) still wins over it.
+  local fv = C.ForeverVendor and C.ForeverVendor[id]
+  if fv then
+    if fv <= 0 then return nil end
+    if conservative then return fv, "forever" end
+    return fv, "forever"
+  end
   local r = C.Item(id)
   local v = r and r.vend
   if not v or v <= 0 then return nil end
+  -- 2.5.25 (Taylor: 100 Iron Grenades vendored on Kina's say-so: "The vendor price didn't seem
+  -- accurate anyways". The item data said 5s, the vendor paid 1s 25c; "These are the kinds of trust
+  -- issues that will make everyone including me never look at this feature again"): a vendor price
+  -- no merchant has been seen paying doesn't count when it's above the auction house's cheapest.
+  -- Nobody lists an item below what a vendor pays, so that's the sign the item data is wrong.
+  -- It counts again the moment a sale shows the real price (yours, or another Kina's).
+  -- (gear is left out: its vendor prices match what merchants pay, short only of durability damage,
+  -- and green gear going to a vendor for more than the AH asks is normal; the wrong prices Kina has
+  -- seen are all on stacking goods: Iron Grenades paid at a quarter of the item data, throwing knives)
+  local mi = not (C.IsGear and C.IsGear(r)) and C.MarketItem and C.MarketItem(id)
+  if mi and (mi.q or 0) > 0 and mi.m and mi.m > 0 and v > mi.m then return nil, "unconfirmed", v end
   if conservative then return math.floor(v * (1 - C.settings.vendorMargin)), "client" end
   return v, "client"
 end

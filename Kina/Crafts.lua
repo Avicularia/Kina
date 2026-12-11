@@ -22,7 +22,9 @@ local function parse(id, info, s)
     if slot.required ~= false then reagents[r.itemID] = (reagents[r.itemID] or 0) + slot.quantityRequired end
   end
   if not next(reagents) then return nil end
-  return { name = info.name, out = out, n = count, reagents = reagents }
+  -- (2.5.25: the range too, so the window can say "makes 2-4")
+  local lo, hi = s.quantityMin, (s.quantityMax and s.quantityMax > s.quantityMin) and s.quantityMax or nil
+  return { name = info.name, out = out, n = count, nMin = hi and lo or nil, nMax = hi, reagents = reagents }
 end
 
 local function capture()
@@ -175,8 +177,8 @@ function C.RecipeCatalog()
   end
   for spell, r in pairs(C.db.recipes or {}) do
     local c = catalog[spell]
-    if c then c.reagents, c.n, c.out = r.reagents, r.n, r.out
-    else catalog[spell] = { spell = spell, prof = r.prof, out = r.out, n = r.n, reagents = r.reagents, name = r.name } end
+    if c then c.reagents, c.n, c.out, c.nMin, c.nMax = r.reagents, r.n, r.out, r.nMin, r.nMax
+    else catalog[spell] = { spell = spell, prof = r.prof, out = r.out, n = r.n, nMin = r.nMin, nMax = r.nMax, reagents = r.reagents, name = r.name } end
   end
   return catalog
 end

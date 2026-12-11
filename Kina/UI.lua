@@ -1407,12 +1407,12 @@ if C.PUBLIC then
     if view == "crafts" and C.Batches then
       -- 2.5.8 (Taylor: "I need a way to track ROI"): every craft batch, what it cost, what it sold for
       local rows = C.Batches.Rows()
-      local head = GOLDC .. "Crafts|r " .. GREY .. "your batches, cost to sale (Help > Craft batches)|r"
+      local head = GOLDC .. "Crafts|r " .. GREY .. "your batches, cost to sale and gold an hour (Help > Am I making money?)|r"
       if #rows == 0 then
-        rows = { { cols = { GREY .. "Craft something: Kina starts a batch with the first one.|r", "", "", "", "", "", "", "", "" }, sort = { "", 0, 0, 0, 0, 0, 0, 0, 0 } } }
+        rows = { { cols = { GREY .. "Craft something: Kina starts a batch with the first one.|r", "", "", "", "", "", "", "", "", "" }, sort = { "", 0, 0, 0, 0, 0, 0, 0, 0, 0 } } }
       end
-      return head, { "Item / batch", "Made", "Sold", "Held", "Cost each", "Deposits", "Profit", "Each", "Verdict" },
-        { 0, 250, 300, 350, 400, 500, 580, 670, 750 }, rows, {}
+      return head, { "Item / batch", "Made", "Sold", "Held", "Cost each", "Deposits", "Profit", "Each", "Gold/hr", "Verdict" },
+        { 0, 230, 280, 330, 380, 470, 545, 625, 690, 765 }, rows, {}
     end
     if view == "flow" then
       local inn, outg = C.Books.Flow(ui.ledgerDays)
@@ -4479,6 +4479,28 @@ end
 
 local function sortRows(data, s)
   if not s then return end
+  -- 2.5.26 (Taylor's Crafts page sorted by Profit: a Transformer batch sat under Sapper Charges and a
+  -- Sapper batch under Heavy Silk Bandage): rows with a group sort by their group's first row, and
+  -- the rows under it stay under it, in their order
+  local grouped = false
+  for _, r in ipairs(data) do if r.group ~= nil and not r.head then grouped = true; break end end
+  if grouped then
+    local heads, kids, order = {}, {}, {}
+    for _, r in ipairs(data) do
+      if r.group ~= nil and not r.head then
+        kids[r.group] = kids[r.group] or {}; table.insert(kids[r.group], r)
+      else heads[#heads + 1] = r end
+    end
+    local plain = {}
+    for i, r in ipairs(heads) do plain[i] = r end
+    sortRows(plain, s)
+    for i = #data, 1, -1 do data[i] = nil end
+    for _, r in ipairs(plain) do
+      data[#data + 1] = r
+      for _, k in ipairs(r.group ~= nil and kids[r.group] or {}) do data[#data + 1] = k end
+    end
+    return
+  end
   table.sort(data, function(a, b)
     local x, y = a.sort and a.sort[s.col], b.sort and b.sort[s.col]
     if type(x) ~= type(y) then x, y = tostring(x), tostring(y) end
@@ -4490,6 +4512,7 @@ local function sortRows(data, s)
   end)
 end
 
+C.SortRows = sortRows
 -- 2.2.3: what's typed in the search box for the open tab (nil when empty). Pages that
 -- aren't plain lists (cards, help, settings, debts...) filter themselves with it.
 function C.SearchText()

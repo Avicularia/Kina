@@ -1,3 +1,23 @@
+# Kina 2.5.27
+
+**Crafts page: gold an hour**
+- Ledger > Crafts has a new **Gold/hr** column: your real profit per hour of crafting each item, counting the parts you craft for it, timed on your own crafts. Sort by it to find your fastest money.
+- Sorting the Crafts page by any column keeps every batch under its own item.
+
+**Auction sales you can trust**
+- Auction sales are now counted correctly, so Ledger > Crafts shows how many you really sold and what you made on them.
+- Sales collected with Open All are recorded too.
+- Sales you'd already collected are repaired once after you update.
+
+**Vendor prices you can trust**
+- Kina now knows Forever's real vendor price for every item a profession makes, hotfixes included, without anyone having to sell one first.
+- A vendor price Kina can't confirm is marked "unconfirmed" and never drives a verdict.
+- When something on the auction house is listed below what a vendor pays, the profession window tells you to buy it and vendor it.
+
+**What a craft makes**
+- Recipes that make a random number of items now learn your real average, and cost and craft time are shown for each item made.
+- Your crafting record counts everything each craft makes (200 Thorium Shells per craft, not 1).
+
 # Kina 2.5.24
 
 **Craft for gold an hour**

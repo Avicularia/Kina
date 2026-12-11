@@ -152,10 +152,13 @@ local function addLines(tip, id)
   if C.QuestItems then pcall(C.QuestItems.Lines, tip, id) end
 
   -- Vendor
-  local v, how = C.VendorPrice(id)
+  local v, how, claimed = C.VendorPrice(id)
   if v and v > 0 then
     tip:AddDoubleLine("Vendor", C.Money(v),
       LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
+  elseif how == "unconfirmed" then
+    -- 2.5.25: the item data's price, not trusted until a sale shows it
+    tip:AddDoubleLine("Vendor", "unconfirmed (game says " .. C.Money(claimed) .. ")", LABEL[1], LABEL[2], LABEL[3], DIM[1], DIM[2], DIM[3])
   else
     tip:AddDoubleLine("Vendor", "no vendor value", LABEL[1], LABEL[2], LABEL[3], DIM[1], DIM[2], DIM[3])
   end

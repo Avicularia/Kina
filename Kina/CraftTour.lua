@@ -80,7 +80,7 @@ CP.TOUR = {
   { id = "cp-sell", title = "Sell: the real auction price now",
     body = "The " .. G .. "cheapest listing right now|r: what you'd be listing against. The colour is how much it moved in the last day:\n\n"
       .. GN .. "green|r  steady (within 15%)\n" .. YL .. "yellow|r  moved over 15%\n" .. RD .. "red|r  moved over 50%: a spike or a crash\n\n"
-      .. "A second line shows Booty Bay when that's better and freshly scanned.",
+      .. "A second line shows Booty Bay when that's better and freshly scanned, and " .. BL .. "Vendor pays|r when a vendor beats the AH.",
     rules = "- Yellow or red: open the graph before you craft. A one-day spike is a trap: by the time yours are listed, it's gone.\n"
       .. "- A lone cheap " .. G .. "bait|r listing doesn't set the price: the tooltip says when Kina skipped one.",
     target = part("sell", "sell2"), skip = missing("sell"), side = "RIGHT" },

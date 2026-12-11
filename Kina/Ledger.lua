@@ -41,7 +41,31 @@ local function inboxCount()
   return f and (f()) or nil
 end
 C.InboxCount = inboxCount
-local function scanInbox()
+-- 2.5.26 (Taylor: "am I even making money?"; Ledger > Crafts said 4 of 88 Sapper Charges sold).
+-- Forever's sale invoice puts the stack count where the bid should be, and its count slot is 0,
+-- so every sale was recorded as 0 sold. The real gross is what arrived minus the deposit refund
+-- plus the house cut; the count is that gross over the price you listed it at.
+local function listedEach(id, before)
+  local list = C.Trades and C.Trades() or {}
+  for i = #list, 1, -1 do
+    local e = list[i]
+    if e.kind == "post" and e.id == id and (e.each or 0) > 0 and (not before or e.t <= before) then return e.each end
+  end
+end
+local function saleCount(id, gross, count, bid, subject)
+  if count and count >= 1 then return count end
+  local n = subject and tonumber(subject:match("%((%d+)%)%s*$"))
+  if n and n >= 1 then return n end
+  local each = id and listedEach(id)
+  if each and gross and gross > 0 then
+    local q = math.floor(gross / each + 0.5)
+    if q >= 1 and math.abs(q * each - gross) <= math.max(2, gross * 0.02) then return q end
+  end
+  if bid and bid >= 1 and gross and gross > 0 and bid < gross and gross % bid == 0 then return bid end
+  return 1
+end
+C.SaleCount = saleCount
+local function scanInbox(force)
   if not (inboxCount() and GetInboxHeaderInfo) then return end
   local led, now = L(), C.Now()
   led.seenN = led.seenN or {}
@@ -63,10 +87,26 @@ local function scanInbox()
         local isAH = subject:find(sold, 1, true) or subject:find(won, 1, true)
         local wait = isAH and not invType
         local e
-        if invType == "seller" then
-          count = count or tonumber(subject:match("%((%d+)%)")) or 1
-          e = { kind = "sale", item = itemName, id = idByName(itemName), qty = count,
-            gross = (buyout and buyout > 0) and buyout or bid, cut = cut, deposit = deposit, net = money, who = buyer }
+        local soldMail = subject:find(sold, 1, true)
+        if wait and soldMail and force and force[i] and (money or 0) > 0 then
+          -- 2.5.26: the mail is being taken right now (Open All) before its invoice loaded: record it
+          -- from the header, or the sale is lost (Taylor's 21g of Sapper Charges at 4:48 was)
+          local name = subject:sub(#sold + 1):gsub("%s*%(%d+%)%s*$", ""):match("^%s*(.-)%s*$")
+          local id = idByName(name)
+          local each = id and listedEach(id)
+          local q = each and math.max(1, math.floor(money / (each * 0.95) + 0.5)) or saleCount(id, nil, nil, nil, subject)
+          e = { kind = "sale", item = name, id = id, qty = q, gross = each and each * q, net = money, fromHeader = true }
+          wait = false
+        elseif invType == "seller" and (money or 0) <= 0 then
+          -- the money was already taken: this sale was recorded when it still had it
+          e = nil
+        elseif invType == "seller" then
+          local id = idByName(itemName)
+          local gross = (money or 0) - (deposit or 0) + (cut or 0)
+          if gross <= 0 then gross = (buyout and buyout > 0) and buyout or bid end
+          count = saleCount(id, gross, count, bid, subject)
+          e = { kind = "sale", item = itemName, id = id, qty = count,
+            gross = gross, cut = cut, deposit = deposit, net = money, who = buyer }
         elseif invType == "buyer" then
           count = count or tonumber(subject:match("%((%d+)%)")) or 1
           e = { kind = "buy", item = itemName, id = idByName(itemName), qty = count, cost = (buyout and buyout > 0) and buyout or bid }
@@ -92,6 +132,15 @@ local function scanInbox()
 end
 -- 2.5.10 (Taylor's saved data: 635 listings, not one sale or expiry ever recorded): a failure here
 -- was silent. Say it once, and /kina mailcheck shows what the mailbox looks like to Kina.
+-- 2.5.26: taking a mail (one click or Open All) reads it first, while it's still in the inbox
+local function onTake(i)
+  if type(i) ~= "number" then return end
+  local ok, err = pcall(scanInbox, { [i] = true })
+  if not ok and not C._mailErr then C._mailErr = err end
+end
+for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem", "TakeInboxItem" }) do
+  if hooksecurefunc and type(rawget(_G, fn)) == "function" then pcall(hooksecurefunc, fn, onTake) end
+end
 C.On("MAIL_INBOX_UPDATE", function()
   local ok, err = pcall(scanInbox)
   if not ok and not C._mailErr then C._mailErr = err; C.Print("Kina couldn't read your auction mail: " .. tostring(err) .. " (please send this to the Kina dev)") end
@@ -254,13 +303,25 @@ C.On("CHAT_MSG_LOOT", function(_, text)
     local link, n = p[1] and text:match(p[1])
     if link then
       local id = C.ItemIDFromLink(link)
-      n = p[2] and tonumber(n) or 1
+      n = p[2] and tonumber(n) or nil
+      -- 2.5.25 (Taylor: 118 Iron Grenade crafts were logged as 118 grenades; they made 298): Forever's
+      -- line didn't match the game's "x%d" pattern, so the count fell back to 1. Read it off the
+      -- line itself: "...|h|rx3." or "... x3."
+      if not n then n = tonumber(text:match("|r%s*[xX×]%s*(%d+)") or text:match("%]%s*[xX×]%s*(%d+)") or text:match("[xX×](%d+)%.?%s*$")) end
+      n = n or 1
       local r = id and recipeFor(id)
       if r then
-        local crafts = math.max(1, math.floor(n / (r.n or 1) + 0.5))
+        -- one "You create" line is one craft: learn what a craft of it really makes
+        if r.nMax or (r.n or 1) % 1 ~= 0 then
+          C.db.yield = C.db.yield or {}
+          local y = C.db.yield[id] or { n = 0, avg = 0 }
+          y.n = math.min((y.n or 0) + 1, 200)
+          y.avg = (y.avg or 0) + (n - (y.avg or 0)) / y.n
+          C.db.yield[id] = y
+        end
         local used = {}
-        for mat, q in pairs(r.reagents) do used[mat] = q * crafts end
-        addTrade({ kind = "craft", id = id, qty = n, used = used })
+        for mat, q in pairs(r.reagents) do used[mat] = q end
+        addTrade({ kind = "craft", id = id, qty = n, used = used, y = 1 })
       end
       return
     end
@@ -268,6 +329,53 @@ C.On("CHAT_MSG_LOOT", function(_, text)
 end)
 C.AddTrade = addTrade
 function C.Trades() return T() end
+-- 2.5.25: crafts logged before the count fix, of recipes that make a range (Iron Grenade 2-4), were
+-- logged as making one each. Once, they're set to the recipe's average, marked as estimated (y = 0).
+function C.FixCraftCounts()
+  -- 2.5.26: fixed-yield recipes too (Thorium Shells make 200; they were recorded as 1)
+  if not C.db or C.db.craftCountFix2526 then return 0 end
+  local cat = C.RecipeCatalog and C.RecipeCatalog()
+  if not cat or not next(cat) then return 0 end
+  local fixed = 0
+  for _, e in ipairs(T() or {}) do
+    if e.kind == "craft" and not e.y and (e.qty or 1) == 1 then
+      local r = recipeFor(e.id)
+      if r and (r.n or 1) > 1 then e.qty = r.n; e.y = 0; fixed = fixed + 1 end
+    end
+  end
+  C.db.craftCountFix2525 = true; C.db.craftCountFix2526 = true
+  return fixed
+end
+-- 2.5.26: sales recorded before the fix say 0 sold (the count sat in "gross"), and each taken mail
+-- left a second copy worth 0. Repair them once.
+function C.FixSaleCounts()
+  if not C.db or C.db.saleCountFix2526 then return 0 end
+  local list, fixed, keep = T() or {}, 0, {}
+  for _, e in ipairs(list) do
+    local drop = false
+    if e.kind == "ahsale" and (e.qty or 0) <= 0 then
+      if (e.total or 0) <= 0 then drop = true
+      else
+        local gross = (e.total or 0) - (e.deposit or 0) + (e.cut or 0)
+        local q = saleCount(e.id, gross, nil, e.gross)
+        e.qty = q; e.each = (e.total or 0) / q; e.gross = gross; fixed = fixed + 1
+      end
+    end
+    if not drop then keep[#keep + 1] = e end
+  end
+  for i = #list, 1, -1 do list[i] = nil end
+  for i, e in ipairs(keep) do list[i] = e end
+  for _, e in ipairs(C.db.ledger and C.db.ledger.entries or {}) do
+    if e.kind == "sale" and (e.qty or 0) <= 0 and (e.net or 0) > 0 then
+      local gross = e.net - (e.deposit or 0) + (e.cut or 0)
+      e.qty = saleCount(e.id, gross, nil, e.gross); e.gross = gross
+    end
+  end
+  C.db.saleCountFix2526 = true
+  if C.Batches and C.Batches.Forget then C.Batches.Forget() end
+  return fixed
+end
+C.On("PLAYER_LOGIN", function() if C.After then C.After(15, function() pcall(C.FixCraftCounts); pcall(C.FixSaleCounts) end) end end)
 
 local function snap()
   local s = {}

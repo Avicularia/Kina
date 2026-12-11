@@ -160,7 +160,7 @@ function CT.Start(r, total)
   batch = { r = r, spell = r.spell, total = math.max(1, total or 1), done = 0, secs = secs, started = now() }
   local x = CP and CP.Recipe and CP.Recipe(r)
   if x and x.verdict and x.verdict.kind == "sell" then
-    batch.net = x.verdict.net * math.max(1, r.n or 1) -- (per craft: a craft can make several)
+    batch.net = x.verdict.net * ((CP.Yield and CP.Yield(r)) or math.max(1, r.n or 1)) -- (per craft: a craft can make several)
     batch.perHour = (secs > 0) and (batch.net / secs * 3600) or nil
   end
   f.icon:SetTexture(th.icon)

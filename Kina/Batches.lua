@@ -297,6 +297,23 @@ end
 
 ------------------------------------------------------------------ the Ledger's Crafts page
 -- rows for UI.lua: one per item (all batches), then one per batch under it
+-- 2.5.27 (Taylor: "I need to know what made money the fastest"): seconds of crafting per finished
+-- item, the parts Kina has you making included (measured times when it has them)
+function B.SecsEach(id)
+  local CP = C.CraftPrices
+  if not (CP and CP.Recipe and C.RecipeCatalog) then return nil end
+  local best
+  for sp, r in pairs(C.RecipeCatalog()) do
+    if r.out == id and (not best or (C.IsKnown and C.IsKnown(sp))) then best = r end
+  end
+  if not best then return nil end
+  local ok, x = pcall(CP.Recipe, best)
+  return ok and x and (x.secsAll or x.secs) or nil
+end
+function B.PerHour(perUnit, secs)
+  if not perUnit or not secs or secs <= 0 then return nil end
+  return perUnit / secs * 3600
+end
 function B.Rows()
   local out = {}
   local GREY, GOLD = "|cff9d9d9d", "|cffffc54a"
@@ -310,12 +327,14 @@ function B.Rows()
   table.sort(items, function(a, b) return a.last > b.last end)
   for _, it in ipairs(items) do
     local s, v = B.Summary(it.id), B.Verdict(it.id)
+    local secs = B.SecsEach(it.id)
+    local gph = s.sold >= 3 and B.PerHour(s.perUnit, secs) or nil -- (one sale is noise, as for the verdict)
     local r = C.Item and C.Item(it.id)
     local nm = (r and r.name) or (GetItemInfo and GetItemInfo(it.id)) or ("item " .. it.id)
     local word = v.kind == "keep" and "|cff40ff40keep making|r" or v.kind == "thin" and "|cffffd000thin|r" or v.kind == "stop" and "|cffff4040stop|r"
       or v.kind == "done" and (GREY .. "used, not sold|r") or v.kind == "stuck" and "|cffff8040not selling|r" or (GREY .. "still selling|r")
     out[#out + 1] = { cols = { GOLD .. nm .. "|r" .. (s.est and (GREY .. " est.|r") or ""), tostring(s.made), tostring(s.sold), tostring(s.held), "",
-      money(s.deposits), signed(s.profit), signed(s.perUnit), word }, sort = { nm, s.made, s.sold, s.held, 0, s.deposits, s.profit, s.perUnit or 0, 0 }, id = it.id }
+      money(s.deposits), signed(s.profit), signed(s.perUnit), signed(gph), word }, sort = { nm, s.made, s.sold, s.held, 0, s.deposits, s.profit, s.perUnit or 0, gph or -math.huge, 0 }, id = it.id, group = it.id, head = true }
     local bs = B.For(it.id)
     for i = #bs, 1, -1 do
       local b = bs[i]
@@ -323,8 +342,8 @@ function B.Rows()
       if b.expired > 0 then notes[#notes + 1] = b.expired .. " expired" end
       if (b.gone or 0) > 0 then notes[#notes + 1] = b.gone .. " used or gone" end
       out[#out + 1] = { cols = { GREY .. "   " .. date("%b %d %H:%M", b.t) .. (#notes > 0 and (", " .. table.concat(notes, ", ")) or "") .. "|r",
-        tostring(b.made), tostring(b.sold), tostring(b.held), money(b.each) .. (b.est and (GREY .. " est.|r") or ""), money(b.deposits), signed(b.profit), signed(b.perUnit), "" },
-        sort = { nm, b.made, b.sold, b.held, b.each, b.deposits, b.profit, b.perUnit or 0, 0 }, id = it.id }
+        tostring(b.made), tostring(b.sold), tostring(b.held), money(b.each) .. (b.est and (GREY .. " est.|r") or ""), money(b.deposits), signed(b.profit), signed(b.perUnit), signed(b.sold >= 3 and B.PerHour(b.perUnit, secs) or nil), "" },
+        sort = { nm, b.made, b.sold, b.held, b.each, b.deposits, b.profit, b.perUnit or 0, (b.sold >= 3 and B.PerHour(b.perUnit, secs)) or -math.huge, 0 }, id = it.id, group = it.id }
     end
   end
   return out
