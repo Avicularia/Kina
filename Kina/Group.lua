@@ -525,10 +525,19 @@ do
   function C.ChatLogoOn() return not (C.settings and C.settings.chatLogo == false) end
   local function filter(_, _, msg, sender, ...)
     if not C.ChatLogoOn() or type(msg) ~= "string" then return false end
+    -- 2.5.53 (Taylor: "kina logo isn't showing up on chat for me, but i've seen it on other
+    -- people"): Forever's first-and-last-name characters ("Deputy Hybana") didn't always match
+    -- your own name, so your own lines are now known by the message's sender GUID (or any of
+    -- your characters' names)
+    local guid = select(10, ...)
+    local mine = (type(guid) == "string" and UnitGUID and guid == UnitGUID("player"))
+      or (C.IsMyChar and type(sender) == "string" and pcall(C.IsMyChar, sender) and C.IsMyChar(sender))
+    if mine then return false, LOGO .. msg, sender, ... end
     local ok, yes = pcall(hasKina, sender)
     if ok and yes then return false, LOGO .. msg, sender, ... end
     return false
   end
+  C._chatFilter = filter
   if ChatFrame_AddMessageEventFilter then
     for _, ev in ipairs({ "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_PARTY",
       "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",

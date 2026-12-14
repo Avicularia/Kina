@@ -61,7 +61,7 @@ C.Season = {
     -- then the difficulty curve gets quite a bit extended up to level 10" - medium overall,
     -- since it changes each season. Not part of Master of Coin (noMaster).
     { id = "pets",   name = "Pets",            stat = "petXP", noMaster = true,
-      tiers = { 200, 450, 800, 1300, 2000, 3000, 4200, 5600, 7200, 9000 } },
+      tiers = { 200, 500, 900, 1200, 1500, 2400, 3500, 4800, 6300, 8000 } },
   },
   -- the season's 20 card mobs (a fixed list, so rotating the hot list never strands a
   -- card). Until Taylor picks them, the current hot list stands in.

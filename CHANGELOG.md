@@ -1,3 +1,16 @@
+# Kina 2.5.53
+
+- **Scarlet track rebuilt.** Every WoW Forever pet is now weighted by how it's earned: vendor pets ×1, crafted pets and holiday gifts ×2, tradeable drops ×3 to ×6 (rarer is more), Black Market pets ×3, quest pets ×8, reputation and Legacy pets ×10, and the bind-on-pickup rare-spawn pets ×20. Pets bought with real money still show in your list but count ×0. Level 5 now takes about 15 cheap vendor pets; level 10 takes most vendor pets, the quest pets and a couple of drops.
+- Your Scarlet track level, titles, rings and skins are recounted on the new weights: if the new count puts you below a cosmetic's level, it waits until you reach that level again.
+- Pets your Pet Journal names differently (like "Bombay" for "Bombay Cat") no longer count twice, and renaming a pet doesn't count it again.
+- Pet XP never resets and keeps adding up past level 10. Next season's levels will be set from how far Kina players got this season.
+- **Season cosmetics:** a season's titles, skins and rings can only be earned during that season. What you reach is yours forever; what you haven't reached when the season ends is gone for good.
+- **Scarlet fanfare:** reaching a new Scarlet track level plays a fanfare in the Scarlet look. Type /kina fanfare to see it.
+- The Pets tab says how to get every quest, reputation, rare-spawn and Black Market pet.
+- **Scarlet Obsession skin:** the roses on the window borders, headers, tabs, buttons and tiles now match the roses on the profile ring, on a rose vine with real leaves.
+- **Scarlet Obsession ring:** the animation runs at half speed, and the necklace's emeralds glint after the last flash.
+- The Kina logo now shows at the start of your own chat lines too.
+
 # Kina 2.5.52
 
 - **Skins:** choosing **Use skin** now offers to reload right away, so the skin goes on every Kina window straight away.

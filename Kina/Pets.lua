@@ -12,7 +12,9 @@ PT.XP_EACH = 100
 -- the Pets track's titles, one a level (Taylor: "very on-theme kina/WoW titles")
 PT.TITLES = { "the Critter Whisperer", "the Pocket Zookeeper", "the Cage Collector", "the Featherfriend", "the Scarlet Rose",
   "the Menagerie Warden", "the Gilded Keeper", "the Rarefinder", "Master of a Thousand Whistles", "Scarlet's Obsession" }
-PT.SRC = { vendor = { "Vendor", "7fb8ff" }, craft = { "Craft", "40c040" }, drop = { "Drop", "c58cff" }, unknown = { "Unconfirmed", "9d9d9d" } }
+PT.SRC = { vendor = { "Vendor", "7fb8ff" }, craft = { "Craft", "40c040" }, drop = { "Drop", "c58cff" }, unknown = { "Unconfirmed", "9d9d9d" },
+  rare = { "Rare spawn", "ff8000" }, standing = { "Earned standing", "ffd24a" }, quest = { "Quest", "ffe066" },
+  market = { "Black Market", "c58cff" }, gift = { "Holiday gift", "40c0ff" }, store = { "Real-money store", "808080" } }
 
 local function db()
   C.db.pets = C.db.pets or {}
@@ -24,19 +26,103 @@ end
 -- 2.5.49 (Taylor: "the pets tab only says i have 3 pets. but i have a bunch"): every pet in your
 -- Pet Journal counts, not only the ones on Kina's list. Pets Kina doesn't know yet count at x3
 -- (like Unconfirmed ones); the ones below are known rarities.
-PT.EXTRA = {
-  ["Azure Whelpling"] = { mult = 6, src = "drop" },       -- rare drop, Winterspring/Azshara dragonkin
-  ["Smolderweb Hatchling"] = { mult = 4, src = "drop" },  -- Upper Blackrock Spire
-  ["Mini Diablo"] = { mult = 6, src = "unknown" },        -- collector's edition / promotion
-  ["Panda Cub"] = { mult = 6, src = "unknown" },
-  ["Zergling"] = { mult = 6, src = "unknown" },
-  ["Pachimari"] = { mult = 4, src = "unknown" },          -- promotion
+-- 2.5.53 (Taylor, Dec 14: "Hunt every pet down, verify with two different sources how they are
+-- obtained, and then rank the scale again"): every WoW Forever pet, weighted by how it's earned.
+-- Checked against the Fextralife WoW Forever wiki, wowforever.be, Zockify and wow-forever.gg.
+-- Pets bought with real money are x0 (still listed); bind-on-pickup rare spawns count most by
+-- far; quest pets carry the climb. A pet nobody has a source for yet counts x1.
+local W = {}
+local function w(mult, src, names) for _, n in ipairs(names) do W[n] = { mult = mult, src = src } end end
+w(20, "rare", { "Baby Crocolisk", "Condor Hatchling", "Tallstrider Hatchling", "Minfernal", "Spawn of Grubthor", "Bitter Baitling" })
+w(10, "standing", { "Shadowgale Squirrel", "Minimule", "Spectral Bear Cub" })
+w(8, "quest", { "Worg Pup", "Smolderweb Hatchling", "Mechanical Chicken", "Sprite Darter Hatchling", "Prairie Chicken",
+  "Excitable Slime", "Weevil K. Neevil", "Spirit of Summer", "Jubling", "Speedy", "Mr. Wiggles", "Whiskers the Rat",
+  "Frosty Lashling", "Shen'dorei Wisp", "Wild Chicken" })
+w(6, "drop", { "Emerald Whelpling", "Dark Whelpling", "Hyacinth Macaw", "Azure Whelpling" })
+w(4, "drop", { "Crimson Whelpling", "Black Tabby", "Corrupted Kitten" })
+w(4, "quest", { "Musical Gustjumper" })
+w(3, "drop", { "Siamese", "Green Wing Macaw", "Disgusting Oozeling" })
+w(3, "market", { "Bronze Whelpling", "Hippogryph Hatchling", "Flowery Lashling", "Wilted Lashling" })
+w(3, "craft", { "Tranquil Mechanical Yeti" })
+w(2, "craft", { "Mechanical Squirrel", "Lil' Smoky", "Tiny Walking Bomb", "Lifelike Toad" })
+w(2, "gift", { "Tiny Snowman", "Winter Reindeer", "Winter's Little Helper", "Father Winter's Helper", "Peddlefeet" })
+w(1, "vendor", { "Bombay", "Cornish Rex", "Orange Tabby", "Silver Tabby", "White Kitten", "Great Horned Owl", "Hawk Owl",
+  "Eagle Owl", "Snowshoe Rabbit", "Arctic Hare", "Brown Rabbit", "Black Kingsnake", "Brown Snake", "Crimson Snake",
+  "Jungle Boa", "Cockroach", "Plagued Cockroach", "Undercity Cockroach", "Brown Prairie Dog", "Brown Ground Squirrel",
+  "Red Ground Squirrel", "Prairie Wolf Pup", "Cockatiel", "Senegal", "Ancona Chicken", "Tree Frog", "Wood Frog" })
+w(0, "store", { "Mini Diablo", "Panda Cub", "Zergling", "Pachimari", "Azurky", "Poley", "Terky" })
+PT.WEIGHTS = W
+PT.ALIAS = { ["Pet Bombling"] = "Tiny Walking Bomb", ["Prairie Dog"] = "Brown Prairie Dog", ["Lifelike Mechanical Toad"] = "Lifelike Toad" }
+PT.EXTRA_MULT = 1
+function PT.WeightOf(name)
+  name = tostring(name or "")
+  local n = PT.ALIAS[name] or name
+  local x = W[n] or W[(n:gsub(" Cat$", ""))] or W[(n:gsub("^Tiny ", ""))]
+  return x
+end
+PT.EXTRA = setmetatable({}, { __index = function(_, k) return PT.WeightOf(k) end })
+-- how to get the pets that aren't plain vendor buys (sources above)
+PT.HOW = {
+  ["Baby Crocolisk"] = "Drops from the rare Sewer Beast in the Stormwind canals.",
+  ["Condor Hatchling"] = "Shaking Egg: drops from the rare Lord Condar in south-east Loch Modan.",
+  ["Tallstrider Hatchling"] = "Drops from the rare Strider Clutchmother in southern Darkshore.",
+  ["Minfernal"] = "Drops from the rare elite Immolatus in Felwood. Bring help.",
+  ["Spawn of Grubthor"] = "Drops from the rare Grubthor in southern Silithus (level 50 to learn).",
+  ["Bitter Baitling"] = "Finish among the first 250 Master Anglers in the Stranglethorn Fishing Extravaganza, then trade the coin to Jang in Booty Bay.",
+  ["Shadowgale Squirrel"] = "Revered with the Nightclaw Druids: Vayn Moongaze, Shadowgale Forest, Zephras Isle.",
+  ["Minimule"] = "Revered with your faction's commerce authority: 1,500 Merchant's Favor from Tamelyn Aldridge (Redridge) or Gishah (Barrens).",
+  ["Spectral Bear Cub"] = "Legacy reward at 25 Legacy points: Innkeeper Wiley in Ratchet.",
+  ["Worg Pup"] = "Quest: Kibler's Exotic Pets, from Kibler in Burning Steppes: capture a pup in Lower Blackrock Spire.",
+  ["Smolderweb Hatchling"] = "Quest: En-Ay-Es-Tee-Why, from Kibler in Burning Steppes: spider eggs in Lower Blackrock Spire.",
+  ["Mechanical Chicken"] = "Quest: rescue the OOX robots in Feralas, Tanaris and the Hinterlands, then An OOX of Your Own in Booty Bay.",
+  ["Sprite Darter Hatchling"] = "Quest chain (Alliance): Freedom for All Creatures from Kindal Moonweaver in Feralas, to Becoming a Parent.",
+  ["Prairie Chicken"] = "Quest (Alliance): buy Special Chicken Feed from Farmer Saldean in Westfall, /chicken at a chicken until it offers CLUCK!",
+  ["Excitable Slime"] = "Quest (Horde): buy Nutritious Slime Sludge from Boyle in Undercity, /dance at the slime in the canals until it offers WRIGGLE.",
+  ["Weevil K. Neevil"] = "Quest (level 25): My Little Friends, from Amaryllis Webb in Swamp of Sorrows.",
+  ["Spirit of Summer"] = "Midsummer quest (level 50): A Light in Dark Places, the dungeon bonfires.",
+  ["Jubling"] = "Darkmoon Faire quest: Spawn of Jubjub from Morja; the egg hatches in seven days.",
+  ["Speedy"] = "Children's Week: the orphan questline's reward (one of three).",
+  ["Mr. Wiggles"] = "Children's Week: the orphan questline's reward (one of three).",
+  ["Whiskers the Rat"] = "Children's Week: the orphan questline's reward (one of three).",
+  ["Frosty Lashling"] = "Quest: Feeding Time! in Blackmaw Hold (one source so far).",
+  ["Shen'dorei Wisp"] = "Quest: the Dawn Waker secret on Zephras Isle (one source so far).",
+  ["Wild Chicken"] = "Wild Chicken Egg, found in the world on Mount Hyjal (one source so far).",
+  ["Musical Gustjumper"] = "The frogs above the waterfall on Zephras Isle (about 51, 72): target one, /sing, talk to the frog that appears.",
+  ["Azure Whelpling"] = "Drops from Cobalt Whelps and Broodlings around Mazthoril, Winterspring.",
+  ["Corrupted Kitten"] = "Drops from Ashen Acolytes at the cultist camp in southern Mount Hyjal.",
+  ["Bronze Whelpling"] = "Madam Swyndle's Black Market auctions, Powderfuse Port, the Riverglades.",
+  ["Hippogryph Hatchling"] = "Madam Swyndle's Black Market auctions, Powderfuse Port, the Riverglades.",
+  ["Flowery Lashling"] = "Madam Swyndle's Black Market auctions, Powderfuse Port, the Riverglades.",
+  ["Wilted Lashling"] = "Madam Swyndle's Black Market auctions; also reported from Feeding Time! seed pods.",
+  ["Disgusting Oozeling"] = "Inside Oozing Bags from high-level oozes (Felwood, Un'Goro, Eastern Plaguelands).",
+  ["Mini Diablo"] = "Bought with real money (Skyborne Epic Pack): listed, but it doesn't count.",
+  ["Panda Cub"] = "Bought with real money (Skyborne Epic Pack): listed, but it doesn't count.",
+  ["Zergling"] = "Bought with real money (Skyborne Epic Pack): listed, but it doesn't count.",
+  ["Pachimari"] = "Bought with real money (Skyborne Epic Pack): listed, but it doesn't count.",
+  ["Azurky"] = "Comes with a real-money subscription offer: listed, but it doesn't count.",
 }
-PT.EXTRA_MULT = 3
-local function dataByName(name)
-  for _, d in ipairs(PT.Data()) do if d.pet == name then return d end end
+PT.SRC_NAME = { rare = "rare spawn", standing = "reputation / Legacy", quest = "quest", drop = "drop", market = "Black Market",
+  craft = "crafted", gift = "holiday gift", vendor = "vendor", store = "bought with real money", unknown = "source not confirmed" }
+-- 2.5.53 (Taylor: "I hit level 10 very fast and very cheap"): Forever's journal names some pets
+-- differently from Kina's list ("Bombay" for "Bombay Cat"), so they were counted twice: once from
+-- the list and again as an unknown journal pet. A journal pet is matched to the list by its
+-- creature first, then by name with or without " Cat".
+local function dataByName(name, npc)
+  npc = tonumber(npc)
+  for _, d in ipairs(PT.Data()) do
+    if (npc and d.npc == npc) or d.pet == name or d.pet == tostring(name) .. " Cat" then return d end
+  end
+end
+PT._dataByName = dataByName
+-- drop doubles saved by 2.5.49 - 2.5.52
+function PT.CleanExtras()
+  local p = db()
+  for name, e in pairs(p.extra) do
+    if type(e) ~= "table" or dataByName(name, e.npc) then p.extra[name] = nil end
+  end
 end
 function PT.ExtraList()
+  PT.CleanExtras()
   local out = {}
   for name, e in pairs(db().extra) do
     local x = PT.EXTRA[name] or {}
@@ -45,12 +131,23 @@ function PT.ExtraList()
   table.sort(out, function(a, b) return a.pet < b.pet end)
   return out
 end
-function PT.Data() return C.Data and C.Data.pets or {} end
+local weighed
+function PT.Data()
+  local d = C.Data and C.Data.pets or {}
+  if not weighed and #d > 0 then
+    weighed = true
+    for _, p in ipairs(d) do
+      local x = PT.WeightOf(p.pet)
+      if x then p.mult = x.mult; p.wsrc = x.src else p.mult = 1; p.wsrc = "unknown" end
+    end
+  end
+  return d
+end
 function PT.Get(item)
   for _, p in ipairs(PT.Data()) do if p.item == item then return p end end
 end
 function PT.Owned(item) return db().owned[item] ~= nil end
-function PT.XPOf(p) return PT.XP_EACH * (p.mult or 1) end
+function PT.XPOf(p) return PT.XP_EACH * math.max(0, tonumber(p.mult) or 1) end
 
 -- the track: XP from every pet the account has learned
 function PT.XP()
@@ -59,9 +156,12 @@ function PT.XP()
   for _, e in ipairs(PT.ExtraList()) do n = n + PT.XPOf(e) end
   return n
 end
+-- 2.5.53 (Taylor: "5 achievable with cheap vendor bought pets (20 gold or so max investment),
+-- and level 10 being almost all vendor pets, quest pets, and a couple drop pets")
+PT.TIERS_S1 = { 200, 500, 900, 1200, 1500, 2400, 3500, 4800, 6300, 8000 }
 function PT.Tiers()
   for _, tr in ipairs(C.Season and C.Season.tracks or {}) do if tr.id == "pets" then return tr.tiers end end
-  return { 200, 450, 800, 1300, 2000, 3000, 4200, 5600, 7200, 9000 }
+  return PT.TIERS_S1
 end
 function PT.Level(xp)
   xp = xp or PT.XP()
@@ -77,12 +177,31 @@ function PT.Count()
 end
 -- titles earned (forever: Taylor, "Titles and all earned cosmetics from any track stays yours
 -- forever"): the best level ever reached is kept
-function PT.BestLevel()
+-- 2.5.53 (Taylor: "If a cosmetic was not achieved by season end, they lose the ability to get
+-- the higher cosmetics forever. All tracks that have cosmetics work this way"): the best level is
+-- kept per season. This season's titles, rings and skins come from this season's best; when the
+-- season changes, the last one's best is frozen, so what you reached stays yours and what you
+-- didn't is gone. Pet XP itself never resets: next season's goals are just higher.
+PT.COS_SEASON = "S1" -- the season the ten titles, Scarlet Rose and Scarlet Obsession belong to
+local function seasonId() return tostring(C.Season and C.Season.id or "S1") end
+function PT.BestIn(sid)
   local p = db()
+  p.bestBy = type(p.bestBy) == "table" and p.bestBy or {}
+  -- (Taylor, Dec 14: "My rings do not stay, they follow the new track"): once, on 2.5.53, season 1's
+  -- best is set to the level the rebuilt track gives, so cosmetics reached only by the old
+  -- weights or the old double count are taken back
+  if not p.rescaled2553 then
+    p.rescaled2553 = true; p.bestBy.S1 = nil
+    -- (and the level-up lines start again from there, so reaching 9 and 10 again is announced)
+    local ms = C.db and C.db.milestones
+    if type(ms) == "table" then ms.petTitles = nil; for k in pairs(ms) do if type(k) == "string" and k:find("pets") then ms[k] = nil end end end
+  end
+  local cur = seasonId()
   local lv = PT.Level()
-  if lv > (p.best or 0) then p.best = lv end
-  return p.best or 0
+  if lv > (tonumber(p.bestBy[cur]) or 0) then p.bestBy[cur] = lv end
+  return tonumber(p.bestBy[sid or cur]) or 0
 end
+function PT.BestLevel() return PT.BestIn(PT.COS_SEASON) end
 function PT.TitlesEarned()
   local out = {}
   for i = 1, PT.BestLevel() do out[#out + 1] = { key = "pet" .. i, title = PT.TITLES[i] } end
@@ -173,7 +292,9 @@ function PT.Scan(quiet)
       for _, g in ipairs(list) do
         local okName = type(g.name) == "string" and #g.name > 0 and #g.name <= 60 and not g.name:find("|", 1, true)
         local count = 0; for _ in pairs(p.extra) do count = count + 1 end
-        if okName and count < 500 and not dataByName(g.name) and not p.extra[g.name] then
+        local listed = dataByName(g.name, g.npc)
+        if listed and not p.owned[listed.item] then p.owned[listed.item] = C.Now() end -- (it's on Kina's list: count it there)
+        if okName and count < 500 and not listed and not p.extra[g.name] then
           p.extra[g.name] = { t = C.Now(), npc = tonumber(g.npc), icon = g.icon }
           if not firstExtra then
             local x = PT.EXTRA[g.name] or {}
@@ -187,6 +308,10 @@ function PT.Scan(quiet)
   p.baseline = true
   if not first and not quiet then
     for _, pet in ipairs(fresh) do PT.Celebrate(pet, beforeLv) end
+    -- 2.5.53 (Taylor: "a fanfare animation when you level up the scarlet track. Same cosmetic
+    -- themes"): after the pet's card, the level-up fanfare
+    local nowLv = PT.Level()
+    if #fresh > 0 and nowLv > (beforeLv or nowLv) and C.After then C.After(4.2, function() PT.LevelUp(nowLv) end) end
   end
   PT.BestLevel()
   if #fresh > 0 and C.Refresh then pcall(C.Refresh) end
@@ -256,7 +381,8 @@ function PT.Celebrate(pet, beforeLv)
   if not pop then buildPop() end
   local xpNow = PT.XP()
   local gain = PT.XPOf(pet)
-  pop.name:SetText((pet.src == "drop" or pet.src == "unknown") and ("|cffc58cff" .. pet.pet .. "|r") or ("|cffffffff" .. pet.pet .. "|r"))
+  local ws = pet.wsrc or pet.src
+  pop.name:SetText((ws == "drop" or ws == "rare" or ws == "quest" or ws == "standing") and ("|cffc58cff" .. pet.pet .. "|r") or ("|cffffffff" .. pet.pet .. "|r"))
   pop.xp:SetText(string.format("|cffffd24a+%d Pets XP|r  |cff9d9d9dx%d|r", gain, pet.mult or 1))
   local f0 = frac(xpNow - gain)
   local f1, lv = frac(xpNow)
@@ -280,6 +406,79 @@ function PT.Celebrate(pet, beforeLv)
     local f = (up and k < 1) and (f0 + (1 - f0) * k) or (up and f1 or (f0 + (f1 - f0) * k))
     self.bar:SetWidth(math.max(1, 220 * math.min(1, f)))
     if t >= 4 then self:Hide(); self:SetScript("OnUpdate", nil) end
+  end)
+end
+
+------------------------------------------------------------------ the level-up fanfare
+-- The Scarlet look: the track's ring round your portrait (Scarlet Obsession at level 10, Scarlet
+-- Rose below), red rays turning behind it, rose petals falling, a heartbeat flash on the ring,
+-- then the level, the title and what it unlocked. Six seconds, or a click.
+local fan
+local COS = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Cos\\"
+local function buildFan()
+  fan = CreateFrame("Button", "KinaScarletFanfare", UIParent)
+  fan:SetSize(440, 400); fan:SetPoint("TOP", UIParent, "TOP", 0, -110)
+  fan:SetFrameStrata("FULLSCREEN_DIALOG")
+  local bg = fan:CreateTexture(nil, "BACKGROUND"); bg:SetPoint("CENTER", 0, 40); bg:SetSize(520, 520)
+  bg:SetTexture(COS .. "fx_rays"); bg:SetBlendMode("ADD"); bg:SetVertexColor(0.85, 0.08, 0.1, 0.75); fan.rays = bg
+  local bg2 = fan:CreateTexture(nil, "BACKGROUND", nil, 1); bg2:SetPoint("CENTER", 0, 40); bg2:SetSize(380, 380)
+  bg2:SetTexture(COS .. "fx_rays"); bg2:SetBlendMode("ADD"); bg2:SetVertexColor(1, 0.7, 0.35, 0.35); fan.rays2 = bg2
+  fan.port = fan:CreateTexture(nil, "ARTWORK"); fan.port:SetSize(120, 120); fan.port:SetPoint("CENTER", 0, 40)
+  if fan.port.SetMask then pcall(fan.port.SetMask, fan.port, "Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+  fan.ring = fan:CreateTexture(nil, "OVERLAY"); fan.ring:SetSize(156, 156); fan.ring:SetPoint("CENTER", fan.port, "CENTER")
+  fan.flash = fan:CreateTexture(nil, "OVERLAY", nil, 1); fan.flash:SetAllPoints(fan.ring); fan.flash:SetBlendMode("ADD")
+  fan.petals = {}
+  for i = 1, 16 do
+    local pt = fan:CreateTexture(nil, "OVERLAY", nil, 2)
+    pt:SetTexture("Interface\\AddOns\\" .. ADDON .. "\\Media\\UI\\obsession\\petal"); pt:SetSize(14, 14)
+    fan.petals[i] = { t = pt, x = (i * 53) % 400 - 200, d = (i * 0.37) % 1, s = 0.6 + (i % 5) * 0.12, r = (i % 7) - 3 }
+  end
+  local function fs(size, y, flags)
+    local f = fan:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f:SetPoint("TOP", fan, "CENTER", 0, y)
+    if C.Cos and C.Cos.Font then C.Cos.Font(f, size, flags or "OUTLINE") end
+    return f
+  end
+  fan.kicker = fs(13, -48); fan.big = fs(34, -66, "THICKOUTLINE"); fan.title = fs(16, -108); fan.unlock = fs(12, -132)
+  fan:SetScript("OnClick", function(self) self:Hide() end)
+  fan:Hide()
+end
+function PT.LevelUp(lv)
+  if not CreateFrame then return end
+  lv = tonumber(lv) or PT.Level()
+  if not fan then buildFan() end
+  local tex = lv >= 10 and "ring_scarlet_obsession" or "ring_scarlet_rose"
+  fan.ring:SetTexture(COS .. tex); fan.flash:SetTexture(COS .. tex .. "_flash")
+  if SetPortraitTexture then pcall(SetPortraitTexture, fan.port, "player") end
+  fan.kicker:SetText("|cffffc9a3SCARLET TRACK|r")
+  fan.big:SetText("|cffff3b3bLEVEL " .. lv .. "|r")
+  fan.title:SetText(PT.TITLES[lv] and ("|cffffe3a3Title: " .. PT.TITLES[lv] .. "|r") or "")
+  local un = lv == 5 and "Scarlet Rose ring and window skin unlocked" or (lv == 10 and "Scarlet Obsession ring and window skin unlocked") or string.format("+%d%% Renown on every farm", lv)
+  fan.unlock:SetText("|cffffd24a" .. un .. "|r")
+  fan:SetAlpha(0); fan:Show()
+  if PlaySound then pcall(PlaySound, 888); if lv == 5 or lv >= 10 then pcall(PlaySound, 12867) end end
+  local t = 0
+  fan:SetScript("OnUpdate", function(self, el)
+    t = t + (el or 0)
+    self:SetAlpha(t < 0.35 and t / 0.35 or (t > 5.4 and math.max(0, (6 - t) / 0.6) or 1))
+    if self.rays.SetRotation then pcall(self.rays.SetRotation, self.rays, t * 0.25); pcall(self.rays2.SetRotation, self.rays2, -t * 0.4) end
+    -- the ring lands (scale 1.6 -> 1 in 0.45 s), then beats
+    local k = math.min(1, t / 0.45)
+    local sc = 1.6 - 0.6 * (1 - (1 - k) * (1 - k))
+    self.ring:SetSize(156 * sc, 156 * sc)
+    local ph = (t * 0.8) % 1
+    local beat = math.exp(-((ph - 0.05) / 0.07) ^ 2) + 0.6 * math.exp(-((ph - 0.25) / 0.07) ^ 2)
+    self.flash:SetAlpha(math.min(1, (t < 0.5 and 1 or 0) + 0.9 * beat))
+    -- the big number punches in
+    local kb = math.min(1, math.max(0, (t - 0.25) / 0.3))
+    self.big:SetAlpha(kb); if self.big.SetScale then self.big:SetScale(1 + 0.5 * (1 - kb)) end
+    -- petals drift down and sway
+    for _, p in ipairs(self.petals) do
+      local y = ((t * 60 * p.s + p.d * 400) % 420)
+      p.t:ClearAllPoints(); p.t:SetPoint("CENTER", self, "TOP", p.x + 18 * math.sin(t * 1.6 + p.d * 6), -y)
+      if p.t.SetRotation then pcall(p.t.SetRotation, p.t, t * p.r * 0.6) end
+      p.t:SetAlpha(math.min(1, y / 40, (420 - y) / 60) * math.min(1, t * 2))
+    end
+    if t >= 6 then self:Hide(); self:SetScript("OnUpdate", nil) end
   end)
 end
 
@@ -318,6 +517,12 @@ function PT.Steps(p)
   local ah = mi and mi.m
   local myFaction = UnitFactionGroup and UnitFactionGroup("player")
   local mine = myFaction == "Alliance" and "A" or myFaction == "Horde" and "H" or nil
+  local how = PT.HOW[p.pet] or PT.HOW[(tostring(p.pet):gsub(" Cat$", ""))] or PT.HOW[(tostring(p.pet):gsub("^Tiny ", ""))]
+  if how and p.src ~= "vendor" and p.src ~= "craft" then
+    L[#L + 1] = how
+    if ah then L[#L + 1] = string.format("|cff9d9d9dOr on the AH: %s|r", C.Money(ah)) end
+    return L
+  end
   if p.src == "vendor" then
     local priceTxt = p.price and (C.Money(p.price) .. (p.classic and " |cff9d9d9d(the original game's price)|r" or "")) or "?"
     if p.faction and mine and p.faction ~= mine then
@@ -358,7 +563,7 @@ function PT.Show(item)
   local kina = C.ui and C.ui.frame
   fly:ClearAllPoints()
   if kina and kina:IsShown() then fly:SetPoint("TOPLEFT", kina, "TOPRIGHT", 6, 0) else fly:SetPoint("CENTER") end
-  local s = PT.SRC[p.src] or PT.SRC.unknown
+  local s = PT.SRC[p.wsrc or p.src] or PT.SRC[p.src] or PT.SRC.unknown
   local own = PT.Owned(p.item)
   fly.title:SetText((own and "|cff40ff40" or "|cffffffff") .. p.pet .. "|r" .. (own and "  |cff40ff40(you have it)|r" or ""))
   local lines = { string.format("|cff%s%s|r  ·  |cffffd24a+%d Pets XP|r |cff9d9d9d(x%d)|r", s[2], s[1], PT.XPOf(p), p.mult or 1), "" }
@@ -412,7 +617,7 @@ function PT.GameList()
     if ok and n then
       for i = 1, n do
         local ok2, _, _, owned, custom, _, _, _, species, icon, _, cid = pcall(C_PetJournal.GetPetInfoByIndex, i)
-        if ok2 and owned then add(custom or species, tonumber(cid), icon) end
+        if ok2 and owned then add(species or custom, tonumber(cid), icon) end
       end
     end
   end

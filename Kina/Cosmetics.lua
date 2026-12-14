@@ -54,7 +54,9 @@ local FX = {
   -- 2.5.49: its band is a red koru (kowhaiwhai) pattern engraved in black stone: the light runs
   -- around it one section at a time, and on each heartbeat the whole pattern flares; Scarlet's
   -- necklace and the roses stay on top
-  ScarletObsession = { beat = 0.5, heart = true, segs = 10, tex = "ring_scarlet_obsession", mode = "beat" },
+  -- 2.5.53 (Taylor: "too fast, halve it. And after the last flash ... make the green emeralds
+  -- glint"): half the speed, and the necklace's emeralds glint in three steps down the necklace
+  ScarletObsession = { beat = 0.25, heart = true, segs = 10, tex = "ring_scarlet_obsession", mode = "beat", gems = 3 },
   -- 2.5.50 (Taylor: "start at the rose and swirl down through the swirls and finish with a nice big
   -- flash"): Scarlet Rose's long wind swirls light neon blue from the rose down both sides; where
   -- they meet at the bottom, the tridents and feather strokes flash, then it all fades to gold
@@ -154,6 +156,12 @@ function K.Portrait(box, portrait, opts)
   -- necklace sit a layer above the glow, and the level plate above them
   o.heartTop = top:CreateTexture(nil, "OVERLAY", nil, 4)
   o.heartTop:SetPoint("CENTER", portrait, "CENTER", 0, 0); o.heartTop:SetSize(W * 1.30, W * 1.30); o.heartTop:Hide()
+  o.gems = {}
+  for i = 1, 3 do
+    local g = top:CreateTexture(nil, "OVERLAY", nil, 5)
+    g:SetPoint("CENTER", portrait, "CENTER", 0, 0); g:SetSize(W * 1.30, W * 1.30); g:SetBlendMode("ADD"); g:Hide()
+    o.gems[i] = g
+  end
   o.vig = top:CreateTexture(nil, "OVERLAY", nil, 1); o.vig:SetAllPoints(portrait); o.vig:SetTexture(P .. "fx_vig2"); o.vig:Hide()
   o.glint = addTex("OVERLAY", 3, "fx_glint", W * 1.30)
   o.cracks = top:CreateTexture(nil, "OVERLAY", nil, 1); o.cracks:SetAllPoints(portrait); o.cracks:SetTexture(P .. "fx_cracks")
@@ -191,6 +199,12 @@ function K.Portrait(box, portrait, opts)
         for i = 1, fx.segs do
           local d = math.abs(((ph - (i - 0.5) / fx.segs + 0.5) % 1) - 0.5)
           o.segs[i]:SetAlpha(0.92 * math.exp(-(d / 0.07) * (d / 0.07)))
+        end
+        -- the glints: after the second (last) flash of each beat, one step after another
+        for i = 1, (fx.gems or 0) do
+          local c = 0.30 + (i - 1) * 0.06
+          local d = (ph - c) / 0.025
+          o.gems[i]:SetAlpha(math.min(1, math.exp(-d * d)))
         end
       elseif fx.heart and o.heart and fx.mode == "pour" then
         local T = 0.55
@@ -327,12 +341,16 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
     if fx and fx.heart then
       o.heart:SetTexture(P .. fx.tex .. "_flash"); o.heart:Show()
       o.heartTop:SetTexture(P .. fx.tex .. "_top"); o.heartTop:Show()
+      for i, g in ipairs(o.gems or {}) do
+        if i <= (fx.gems or 0) then g:SetTexture(P .. fx.tex .. "_gem" .. i); g:SetAlpha(0); g:Show() else g:Hide() end
+      end
       for i, sg in ipairs(o.segs) do
         if i <= fx.segs then sg:SetTexture(P .. fx.tex .. "_seg" .. i); sg:Show() else sg:Hide() end
       end
     else
       o.heart:Hide(); o.heartTop:Hide()
       for _, sg in ipairs(o.segs) do sg:Hide() end
+      for _, g in ipairs(o.gems or {}) do g:Hide() end
     end
   end
   local W = o.W or 80
@@ -447,7 +465,7 @@ function K.SetPlain(o, on)
       o.plus:SetPoint("CENTER", o.portrait, "CENTER", W * 0.38, -W * 0.36); o.plus:SetTexture(P .. "kina_plus")
     end
     o.ring:Hide(); o.plate:Hide(); o.num:Hide(); o.badge:Hide(); o.badgeGlow:Hide()
-    if o.heart then o.heart:Hide(); o.heartTop:Hide(); for _, sg in ipairs(o.segs) do sg:Hide() end end
+    if o.heart then o.heart:Hide(); o.heartTop:Hide(); for _, sg in ipairs(o.segs) do sg:Hide() end; for _, g in ipairs(o.gems or {}) do g:Hide() end end
     if o.ringShadow then o.ringShadow:Hide(); o.ringLight:Hide() end
     if o.halo then o.halo:Hide() end; if o.halo2 then o.halo2:Hide() end; if o.rays then o.rays:Hide() end
     o.rim:Show(); o.plus:Show()
@@ -459,7 +477,8 @@ function K.SetPlain(o, on)
   else
     if o.rim then o.rim:Hide(); o.plus:Hide() end
     o.ring:Show()
-    if o.heart and o.fx and o.fx.heart then o.heart:Show(); o.heartTop:Show(); for i, sg in ipairs(o.segs) do if i <= o.fx.segs then sg:Show() end end end
+    if o.heart and o.fx and o.fx.heart then o.heart:Show(); o.heartTop:Show(); for i, sg in ipairs(o.segs) do if i <= o.fx.segs then sg:Show() end end
+      for i, g in ipairs(o.gems or {}) do if i <= (o.fx.gems or 0) then g:Show() end end end
     if o.ringShadow then o.ringShadow:Show(); o.ringLight:Show() end
     o.plain = nil
   end
