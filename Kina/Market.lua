@@ -497,7 +497,10 @@ function C.LastKnown(id)
   local h = C.market and C.market.history and C.market.history[id]
   if not h then return nil end
   local bd
-  for d, pt in pairs(h) do if type(pt) == "table" and pt[1] and pt[1] > 0 and (not bd or d > bd) then bd = d end end
+  for d, pt in pairs(h) do
+    local v = type(pt) == "table" and tonumber(pt[1])
+    if type(d) == "number" and v and v == v and v > 0 and v < 1e10 and (not bd or d > bd) then bd = d end
+  end
   if not bd then return nil end
   return h[bd][1], bd * 86400 + 43200
 end

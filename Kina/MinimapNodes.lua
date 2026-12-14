@@ -21,6 +21,8 @@ MN.MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 MN.TICK = 0.15
 
 local function on() return not (C.settings and C.settings.minimapNodes == false) end
+-- 2.5.52 (Taylor: "theres nodes showing in the big cities"): no spawn spots in a capital, whatever the data says
+MN.CITY = { [1453] = true, [1455] = true, [1457] = true, [1454] = true, [1456] = true, [1458] = true }
 
 -- the node behind a material: name, profession, skill, node object id
 local byItem
@@ -44,7 +46,16 @@ end
 
 -- every point on this map you can gather, with world yards (worked out once per map)
 local cache = {}
+-- 2.5.52 (Taylor: "theres flowers right in front of someone that doesn't have a circle"): the shipped
+-- spawn list (the same one every gathering addon uses) misses some of Forever's spots. Every node
+-- you gather that isn't near a known spot is learned where you stood, and shared over the Kina
+-- network, so the gaps fill in as people play. C.db.nodeLearn[map] = { { item, x, y, rich }, ... }
+local function learned(map)
+  C.db.nodeLearn = type(C.db.nodeLearn) == "table" and C.db.nodeLearn or {}
+  return C.db.nodeLearn[map]
+end
 function MN.Points(map)
+  if MN.CITY[map] then return {} end
   local skills = (skillOf("Mining") or -1) .. ":" .. (skillOf("Herbalism") or -1)
   local c = cache[map]
   if c and c.skills == skills then return c.list end
@@ -65,6 +76,20 @@ function MN.Points(map)
         local col = MN.COLOR[item] or (n and n.prof == "Herbalism" and { 0.55, 1, 0.45 }) or { 1, 0.85, 0.4 }
         if wn then list[#list + 1] = { item = item, rich = key < 0, n = wn, w = ww, node = n, need = need, rr = col[1], rg = col[2], rb = col[3] } end
       end
+    end
+  end
+  for _, e in ipairs(learned(map) or {}) do
+    local item, rich = e[1], e[4] == 1
+    -- (final adversarial pass: a spot only one other player reported waits for a second
+    -- player, so nobody can paint fake nodes on everyone's minimap)
+    local n = MN.Shown(e) and nodeOf(item)
+    local mine = n and skillOf(n.prof)
+    local need = rich and 275 or (n and n.skill) or 999
+    if mine and mine >= need then
+      local wn, ww
+      if R and R.World then wn, ww = R.World(map, e[2] / 1000, e[3] / 1000) end
+      local col = MN.COLOR[item] or (n and n.prof == "Herbalism" and { 0.55, 1, 0.45 }) or { 1, 0.85, 0.4 }
+      if wn then list[#list + 1] = { item = item, rich = rich, n = wn, w = ww, node = n, need = need, rr = col[1], rg = col[2], rb = col[3], learned = true } end
     end
   end
   -- one spot per place: the most valuable node you can mine there leads, the others ride along
@@ -260,3 +285,112 @@ do
   end
 end
 C.On("SKILL_LINES_CHANGED", function() cache = {} end)
+
+------------------------------------------------------------------ learning new spots
+MN.LEARN_NEAR = 15   -- yards: a gather this close to a known spot of the same node is that spot
+MN.CONFIRM_NEAR = 6  -- yards: another player's report this close confirms a spot
+local function knownNear(map, item, rich, wn, ww)
+  local R = C.Route
+  local function near(fx, fy)
+    local a, b = R.World(map, fx, fy)
+    return a and ((a - wn) ^ 2 + (b - ww) ^ 2) <= MN.LEARN_NEAR * MN.LEARN_NEAR
+  end
+  local area = C.Data and C.Data.nodeGridMap and C.Data.nodeGridMap[map]
+  local str = C.Data and C.Data.nodePoints and area and C.Data.nodePoints[area] and C.Data.nodePoints[area][rich and -item or item]
+  if str then for x, y in str:gmatch("(%d+),(%d+)") do if near(tonumber(x) / 1000, tonumber(y) / 1000) then return true end end end
+  for _, e in ipairs(learned(map) or {}) do
+    if e[1] == item and (e[4] == 1) == rich and near(e[2] / 1000, e[3] / 1000) then
+      local a, b = R.World(map, e[2] / 1000, e[3] / 1000)
+      return e, math.sqrt((a - wn) ^ 2 + (b - ww) ^ 2)
+    end
+  end
+  return false
+end
+-- which node a gathered object is: by its object id, or by name (Forever's weaker variants
+-- carry the base node's name inside theirs)
+function MN.ItemOfNode(oid, name)
+  local G = C.Gather and C.Gather.NODES
+  local n = G and oid and G[oid]
+  if n then return n[4], n[1]:find("^Rich") ~= nil end
+  if type(name) == "string" and G then
+    local best
+    for _, v in pairs(G) do if not v[1]:find("^Ooze") and name:find(v[1], 1, true) and (not best or #v[1] > #best[1]) then best = v end end
+    if best then return best[4], best[1]:find("^Rich") ~= nil end
+  end
+end
+-- a learned spot shows when you gathered it yourself (e[5] == true) or two different
+-- players reported it (e[5] = { [name] = true, ... })
+function MN.Shown(e)
+  local r = e[5]
+  if r == nil or r == true then return true end -- (yours, or learned before 2.5.52's sharing)
+  if type(r) ~= "table" then return false end
+  local k = 0
+  for _ in pairs(r) do k = k + 1; if k >= 2 then return true end end
+  return false
+end
+local function who(from) return (tostring(from or ""):match("^([^%-]+)") or ""):lower() end
+function MN.Add(map, item, x, y, rich, share, from)
+  if not (map and item and x and y) or MN.CITY[map] then return false end
+  if not (C.Data and C.Data.nodeGridMap and C.Data.nodeGridMap[map]) then return false end
+  local R = C.Route
+  local wn, ww
+  if R and R.World then wn, ww = R.World(map, x / 1000, y / 1000) end
+  if not (wn and ww) then return false end
+  local near, dist = knownNear(map, item, rich, wn, ww)
+  if near then
+    -- a known spot: someone else's report confirms it; your own gather makes it yours
+    if type(near) == "table" and type(near[5]) == "table" then
+      if not from then near[5] = true
+      elseif not MN.Shown(near) and (dist or 99) <= MN.CONFIRM_NEAR then near[5][who(from)] = true end
+      cache[map] = nil
+    end
+    return false
+  end
+  C.db.nodeLearn[map] = C.db.nodeLearn[map] or {}
+  local l = C.db.nodeLearn[map]
+  if #l >= 400 then
+    -- full: the oldest spot only one player vouched for makes room (yours and confirmed ones stay)
+    local drop
+    for i, e in ipairs(l) do if not MN.Shown(e) then drop = i; break end end
+    if not drop then return false end
+    table.remove(l, drop)
+  end
+  l[#l + 1] = { item, x, y, rich and 1 or nil, from and { [who(from)] = true } or true }
+  cache[map] = nil
+  if share and C.Net and C.Net.Broadcast and C.Net.Enabled and C.Net.Enabled() then
+    pcall(C.Net.Broadcast, table.concat({ "NL", map, item, x, y, rich and 1 or 0 }, "|"))
+  end
+  return true
+end
+-- you gathered a node: learn its spot if Kina didn't know it (Loot.lua calls this)
+function MN.Learn(oid, name)
+  local item, rich = MN.ItemOfNode(oid, name)
+  if not item or not C.PlayerPos then return false end
+  local map, x, y = C.PlayerPos()
+  if not (map and x and y) then return false end
+  return MN.Add(map, item, math.floor(x * 1000 + 0.5), math.floor(y * 1000 + 0.5), rich, true)
+end
+-- someone else's Kina learned one: a sane spot, at most 60 an hour from one player
+local heardFrom = {}
+if C.After then
+  C.After(0, function()
+    local N = C.Net
+    if not (N and N.On) then return end
+    N.On("NL", function(from, f) return MN._onNL(from, f) end)
+  end)
+end
+function MN._onNL(from, f)
+  do
+      local map, item, x, y, rich = tonumber(f[2]), tonumber(f[3]), tonumber(f[4]), tonumber(f[5]), f[6] == "1"
+      if not (map and item and x and y) or x < 0 or x > 1000 or y < 0 or y > 1000 then return end
+      if not (nodeOf(item)) then return end
+      local now = GetTime and GetTime() or 0
+      from = who(from)
+      if from == "" then return end
+      local h = heardFrom[from] or { t = now, n = 0 }
+      if now - h.t > 3600 then h.t, h.n = now, 0 end
+      if h.n >= 60 then return end
+      h.n = h.n + 1; heardFrom[from] = h
+      pcall(MN.Add, map, item, x, y, rich, false, from)
+  end
+end

@@ -171,8 +171,10 @@ function PT.Scan(quiet)
     local ok, list = pcall(PT.GameList)
     if ok and type(list) == "table" then
       for _, g in ipairs(list) do
-        if g.name and not dataByName(g.name) and not p.extra[g.name] then
-          p.extra[g.name] = { t = C.Now(), npc = g.npc, icon = g.icon }
+        local okName = type(g.name) == "string" and #g.name > 0 and #g.name <= 60 and not g.name:find("|", 1, true)
+        local count = 0; for _ in pairs(p.extra) do count = count + 1 end
+        if okName and count < 500 and not dataByName(g.name) and not p.extra[g.name] then
+          p.extra[g.name] = { t = C.Now(), npc = tonumber(g.npc), icon = g.icon }
           if not firstExtra then
             local x = PT.EXTRA[g.name] or {}
             fresh[#fresh + 1] = { pet = g.name, npc = g.npc, icon = g.icon, mult = x.mult or PT.EXTRA_MULT, src = x.src or "unknown", extra = true }
@@ -684,7 +686,15 @@ function PT.OpenCosmetics(anchor, onChange)
     t.useR:SetText(ringUse and "Ring on" or "Use ring"); t.useR:SetShown(earned)
     t.use:SetScript("OnClick", function()
       C.db.skin = key
-      if C.Print then C.Print((key and SK[key] and SK[key].name or "Forged Iron") .. " window skin: type /reload to put it on every Kina window.") end
+      if C.settings and C.settings.look == "classic" and key then C.settings.look = nil end
+      -- 2.5.52 (Taylor: "Use Skin isn't swapping the skin on the ui"): the windows are built with
+      -- their skin, so it goes on with a reload: ask for it right here
+      if StaticPopupDialogs and StaticPopup_Show then
+        StaticPopupDialogs.KINA_SKIN_RELOAD = StaticPopupDialogs.KINA_SKIN_RELOAD or {
+          text = "%s\n\nReload now to put it on every Kina window?", button1 = "Reload now", button2 = "Later",
+          OnAccept = function() if ReloadUI then ReloadUI() end end, timeout = 0, whileDead = true, hideOnEscape = true }
+        StaticPopup_Show("KINA_SKIN_RELOAD", (key and SK[key] and SK[key].name or "Forged Iron") .. " window skin chosen.")
+      elseif C.Print then C.Print((key and SK[key] and SK[key].name or "Forged Iron") .. " window skin: type /reload to put it on every Kina window.") end
       PT.OpenCosmetics(anchor, onChange); PT.OpenCosmetics(anchor, onChange); if onChange then onChange() end
     end)
     t.useR:SetScript("OnClick", function()

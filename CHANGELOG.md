@@ -1,3 +1,16 @@
+# Kina 2.5.52
+
+- **Skins:** choosing **Use skin** now offers to reload right away, so the skin goes on every Kina window straight away.
+- **Rings for everyone:** other Kina players now see the ring you chose on your portrait, on their widget and on your profile.
+- **Pets on the Leaderboard** come through for everyone you meet on the Kina network.
+- **Hot mob tooltips:** hover a hot mob and the top right of its tooltip shows its Kina logo (grey until it lights up for you, on fire after) and your card kills toward the next level, like 14/30 or 31/100.
+- Darker, higher-contrast backgrounds for the Scarlet Rose and Scarlet Obsession skins (Scarlet Obsession darker and calmer still, so text reads easily).
+- **Clean lines between rows** on the Ledger and every other table, with a clearer stripe on every other row.
+- **Gathering map:** no more ore and herb spots inside capital cities. When you gather a node that isn't on Kina's map, Kina learns its spot and shares it with the Kina players online; a spot someone else found shows once a second player has gathered there too, so nobody can put fake spots on your map. Only nodes your skill can gather are shown, and Grave Moss spots now show too.
+- Settings has new **Professions** and **Gathering** sections: profession-window prices, the Create All timer, the minimap ore and herb spots and the sparkles can all be switched on or off.
+- Settings fits any text size: rows grow with the text, long labels wrap instead of being cut off, and at large sizes the page flows into fewer columns. The page waits until you let go of the slider (and until combat ends) before it lays itself out again.
+- Level-up lines in chat never repeat a level you already reached this season.
+
 # Kina 2.5.51
 
 **New: the Pets track**

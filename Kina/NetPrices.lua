@@ -716,7 +716,10 @@ function NP.KnownCraftItems()
   return set
 end
 local profWanted, lastProf = {}, 0
-function NP.WantProf(id) if id then profWanted[id] = true end end
+function NP.WantProf(id)
+  id = tonumber(id)
+  if id and id > 0 and id < 10000000 and id == math.floor(id) then profWanted[id] = true end
+end
 local function profIds()
   local out, newest = {}, 0
   local seen = {}

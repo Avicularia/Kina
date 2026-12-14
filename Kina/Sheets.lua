@@ -455,7 +455,7 @@ local function youPage(p, them)
     -- the leaderboard have no pr.season, so RingOf gave nothing and the ring said I while
     -- the title said Prospector. The ring is the rank of the Renown shown, wherever it came from.
     if sea then klv = (sea.renown and (PG.Rank(sea.renown))) or PG.RingOf(pr) end
-    if cos then C.Cos.UpdatePortrait(cos, sname, (klv and klv > 0) and klv or 1, pr and pr.recruits); if not (klv and klv > 0) then cos.plate:Hide(); cos.num:Hide() else cos.plate:Show(); cos.num:Show() end
+    if cos then C.Cos.UpdatePortrait(cos, C.Cos.TheirRing(pr, sname), (klv and klv > 0) and klv or 1, pr and pr.recruits); if not (klv and klv > 0) then cos.plate:Hide(); cos.num:Hide() else cos.plate:Show(); cos.num:Show() end
       if C.Cos.SetFounder then C.Cos.SetFounder(cos, pr and pr.dev) end
       if C.Cos.SetBond then C.Cos.SetBond(cos, C.Cos.BondFor(who)) end
       cos.xpF:Hide(); cos.stF:Hide() end

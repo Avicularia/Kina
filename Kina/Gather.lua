@@ -27,6 +27,7 @@ G.NODES = {
   [123310] = { "Ooze Covered Thorium Vein", "Mining", 245, 10620 }, [177388] = { "Ooze Covered Rich Thorium Vein", "Mining", 275, 10620 },
   [1618] = { "Peacebloom", "Herbalism", 1, 2447 }, [3724] = { "Peacebloom", "Herbalism", 1, 2447 },
   [1617] = { "Silverleaf", "Herbalism", 1, 765 }, [3725] = { "Silverleaf", "Herbalism", 1, 765 },
+  [1628] = { "Grave Moss", "Herbalism", 120, 3369 }, -- 2.5.52: its spots were in the map data but never shown
   [1619] = { "Earthroot", "Herbalism", 15, 2449 }, [3726] = { "Earthroot", "Herbalism", 15, 2449 },
   [1620] = { "Mageroyal", "Herbalism", 50, 785 }, [3727] = { "Mageroyal", "Herbalism", 50, 785 },
   [1621] = { "Briarthorn", "Herbalism", 70, 2450 }, [3729] = { "Briarthorn", "Herbalism", 70, 2450 },

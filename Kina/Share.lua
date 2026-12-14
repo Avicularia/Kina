@@ -376,18 +376,44 @@ local function hello(channel, target, force)
       local n, p = Bd.DisplayName()
       return p and (n .. "." .. p .. "q") or ""
     end)() }, "|") -- ("x" / "s" end their fields: a hello cut short can't send a wrong number)
-  -- 2.5.0: a private leaderboard name is the last field, and it must never be the part cut off
-  -- (it would show your real name): a long hello gives up its profession list first
-  if #msg > 250 and msg:find("%.[12]q$") then
+  -- 2.5.52 (Taylor: "the ring is showing for her, but its not showing it to others"; "The Pet info
+  -- needs to be sent through the network"): field 23, your chosen ring and pets: "rose.9c". Added
+  -- only when it fits whole, so it can never push the leaderboard name off the end.
+  do
+    local ring = ""
+    if C.db and C.db.ring and C.Skin and C.Skin.Earned and C.Skin.Earned(C.db.ring) then ring = C.db.ring end
+    local pets = 0
+    if C.Pets and C.Pets.Count then local ok, n = pcall(C.Pets.Count); if ok and n then pets = n end end
+    local cos = ring .. "." .. b36(pets) .. "c"
     local parts = {}
     for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
-    if parts[11] then parts[11] = "" end
+    while #parts < 22 do parts[#parts + 1] = "" end
+    local withCos = table.concat(parts, "|") .. "|" .. cos
+    -- (adversarial pass: a long profession list gives way, so your ring and pets still go out)
+    if #withCos > 250 and parts[12] and parts[12] ~= "" then
+      parts[12] = ""; withCos = table.concat(parts, "|") .. "|" .. cos
+    end
+    if #withCos <= 250 then msg = withCos end
+  end
+  -- 2.5.0: a private leaderboard name is the last field, and it must never be the part cut off
+  -- (it would show your real name): a long hello gives up its profession list first
+  if #msg > 250 and (msg:find("%.[12]q$") or msg:find("%.[12]q|[%a]*%.%w+c$")) then
+    local parts = {}
+    for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
+    if parts[12] then parts[12] = "" end -- (field 12 is the profession list; 11 is your level)
     msg = table.concat(parts, "|")
+  end
+  if #msg > 250 then
+    -- (adversarial pass: a long profession list cut the season, banner and name fields off the end)
+    local parts = {}
+    for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
+    if parts[12] and parts[12] ~= "" then parts[12] = ""; msg = table.concat(parts, "|") end
   end
   if #msg > 250 then msg = msg:sub(1, 250):gsub("|[^|]*$", "") end
   enqueue(msg, channel, target, true)
   return true
 end
+S._hello = hello
 
 -- 1.0.5: the digest: every Kina's data I hold and how new it is ("D|me|uid.ver,uid.ver").
 -- A guildmate missing something newer asks me for just the difference.
@@ -732,7 +758,7 @@ function S.ProfileOf(name)
   local nt = S.Notable(name)
   return { stand = best.stand, kinaLv = best.rep and best.rep.lv, seen = best.seen, char = ch, ver = best.ver, build = best.build,
     scar = ((best.flags and best.flags:find("b")) or (nt and nt.scar)) and true or nil, reset = nt and nt.reset or nil,
-    recruits = best.recruits, xp = best.xp, dev = best.dev, season = best.season }
+    recruits = best.recruits, xp = best.xp, dev = best.dev, season = best.season, ring = best.ring, pets = best.pets }
 end
 function S.CharOf(name)
   local best, want = authorFor(name)
@@ -867,9 +893,15 @@ local function onHello(from, rest, channel)
   -- 2.0.20: the leaderboard hears it too, first-hand
   -- 2.5.0: a player who chose a leaderboard name is noted under that name only
   local boardName, boardP = (f[22] or ""):match("^(%a+)%.([12])q$")
+  -- 2.5.52: their ring and pets
+  local cr, cp = (f[23] or ""):match("^(%a*)%.(%w+)c$")
+  if cp then
+    a.ring = (cr == "rose" or cr == "obsession") and cr or nil
+    a.pets = n36(cp, 999)
+  end
   if a.season and C.Board and C.Board.Note then
     pcall(C.Board.Note, { n = boardName or from, p = tonumber(boardP), r = a.season.renown or 0, g = math.floor((a.season.gph or 0) * 10000),
-      f = math.floor((a.season.gold or 0) * 100), t = C.Now(), v = a.ver,
+      f = math.floor((a.season.gold or 0) * 100), t = C.Now(), v = a.ver, pt = a.pets,
       -- 2.1.3: a Kina older than 2.0.13 doesn't send gold per hour: shown as "-", not 0g
       ng = a.season.gph == nil and 1 or nil }, nil)
   end
@@ -934,6 +966,7 @@ local function onHello(from, rest, channel)
   if channel ~= "WHISPER" and channel ~= "GUILD" then hello(channel, nil, false)
   elseif channel == "GUILD" then hello("WHISPER", from, false) end
 end
+S._onHello = onHello
 
 ------------------------------------------------------------------ dumps (incoming)
 incoming = {}   -- [from..uid..what] = buffer

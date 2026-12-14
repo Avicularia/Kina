@@ -29,7 +29,8 @@ end
 local current
 function S.Current()
   if current == nil then
-    local k = C.db and C.db.skin
+    if not C.db then return nil end -- (2.5.52: not before your saved data is loaded)
+    local k = C.db.skin
     current = (k and S.Earned(k)) and k or false
   end
   return current or nil

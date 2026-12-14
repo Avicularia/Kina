@@ -329,7 +329,7 @@ local function partyStrip()
       local stand = pr and pr.stand
       local sname = type(stand) == "number" and C.Rep and C.Rep.StandingOf(stand) or nil
       local klv = (C.Progress and C.Progress.RingOf and C.Progress.RingOf(pr)) or (pr and pr.kinaLv) -- 2.0.14: Renown rank
-      C.Cos.UpdatePortrait(c.cos, sname or "Unproven", (klv and klv > 0) and klv or 1, pr and pr.recruits)
+      C.Cos.UpdatePortrait(c.cos, C.Cos.TheirRing(pr, sname or "Unproven"), (klv and klv > 0) and klv or 1, pr and pr.recruits)
       if C.Cos.SetFounder then C.Cos.SetFounder(c.cos, pr and pr.dev) end
       if C.Cos.SetBond then C.Cos.SetBond(c.cos, C.Cos.BondFor(m.name)) end
       if klv and klv > 0 then c.cos.plate:Show(); c.cos.num:Show() else c.cos.plate:Hide(); c.cos.num:Hide() end

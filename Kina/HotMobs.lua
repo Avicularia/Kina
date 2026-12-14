@@ -884,3 +884,77 @@ C.On("INIT", function()
     end)
   end
 end)
+
+------------------------------------------------------------------ the mob's tooltip
+-- 2.5.52 (Taylor: "on the mobs tooltip, in the top right needs to be the grey or fire variant of
+-- the kina logo that tells us how many we have killed and how many to the next level. For
+-- example, 14/30 or 31/100"): a hot mob's tooltip carries its logo (grey until your 30th kill,
+-- on fire after) and your kills toward the next card tier (30, 100, 250, 500, 1000)
+local badge
+local function tipBadge()
+  if badge or not (CreateFrame and GameTooltip) then return badge end
+  badge = CreateFrame("Frame", nil, GameTooltip)
+  badge:SetSize(20, 20)
+  badge.fire = badge:CreateTexture(nil, "ARTWORK"); badge.fire:SetTexture(FIRE); badge.fire:SetBlendMode("ADD")
+  badge.fire:SetPoint("CENTER"); badge.fire:SetSize(32, 32)
+  badge.logo = badge:CreateTexture(nil, "OVERLAY"); badge.logo:SetTexture(LOGO); badge.logo:SetAllPoints()
+  badge:Hide()
+  if GameTooltip.HookScript then
+    GameTooltip:HookScript("OnHide", function() badge:Hide() end)
+    if GameTooltip:HasScript("OnTooltipCleared") then GameTooltip:HookScript("OnTooltipCleared", function() badge:Hide() end) end
+  end
+  return badge
+end
+function H.TipLine(npc)
+  local tier, grey = H.Tier(npc)
+  if not tier then return nil end
+  -- the card's count (kills made while it's hot), the same number as You > Cards
+  local seen = type(C.db.hotSeen) == "table" and C.db.hotSeen[npc]
+  local kills = type(seen) == "table" and tonumber(seen.hk) or 0
+  if kills ~= kills or kills < 0 then kills = 0 end
+  kills = math.floor(math.min(kills, 9999999))
+  local T = C.Cards and C.Cards.TIERS or { { at = 30 }, { at = 100 }, { at = 250 }, { at = 500 }, { at = 1000 } }
+  local nxt
+  for _, x in ipairs(T) do if kills < x.at then nxt = x; break end end
+  local col = grey and "|cffbebebe" or ((nxt and nxt.hex) and ("|c" .. nxt.hex) or "|cffff8000")
+  local text = nxt and string.format("%d/%d", kills, nxt.at) or tostring(kills)
+  return col .. text .. "|r", grey and true or false, tier
+end
+local function onUnitTip(tip)
+  if tip ~= GameTooltip then return end
+  if C.settings and C.settings.hotPlates == false then return end
+  local _, unit = tip:GetUnit()
+  if not unit or (UnitIsPlayer and UnitIsPlayer(unit)) then return end
+  local npc = npcOf(unit)
+  if not npc then return end
+  local text, grey, tier = H.TipLine(npc)
+  local right = _G.GameTooltipTextRight1
+  if not (text and right) then return end
+  right:SetText("        " .. text) -- (the spaces keep room for the logo beside the count)
+  right:Show()
+  local b = tipBadge()
+  if not b then return end
+  b.logo:SetDesaturated(grey and true or false)
+  b.fire:SetShown(not grey)
+  b:SetFrameLevel((tip:GetFrameLevel() or 0) + 5)
+  b:Show()
+  -- the logo sits just left of the count, inside the spaces
+  b:ClearAllPoints()
+  b:SetPoint("RIGHT", right, "RIGHT", -(H.TipCountWidth and H.TipCountWidth(text) or 30) - 4, 0)
+  tip:Show()
+end
+-- how wide the count is, measured once with a hidden string in the tooltip's font
+local meas
+function H.TipCountWidth(text)
+  if not (GameTooltip and GameTooltip.CreateFontString) then return 30 end
+  if not meas then meas = GameTooltip:CreateFontString(nil, "OVERLAY", "GameTooltipText"); meas:Hide() end
+  local r = _G.GameTooltipTextRight1
+  if r and r.GetFont and meas.SetFont then local f, s, fl = r:GetFont(); if f then meas:SetFont(f, s, fl) end end
+  meas:SetText(text)
+  return (meas:GetStringWidth() or 30)
+end
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+  pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Unit, function(tip) pcall(onUnitTip, tip) end)
+elseif GameTooltip and GameTooltip.HasScript and GameTooltip:HasScript("OnTooltipSetUnit") then
+  GameTooltip:HookScript("OnTooltipSetUnit", function(tip) pcall(onUnitTip, tip) end)
+end

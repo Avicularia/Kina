@@ -368,6 +368,7 @@ local function readLoot()
           local nm = GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() and GameTooltipTextLeft1 and GameTooltipTextLeft1:GetText()
           if type(nm) == "string" and not (issecretvalue and issecretvalue(nm)) and nm ~= "" then n.name = nm end
           C.SessionLog("opened", oid, n.name)
+          if C.MinimapNodes and C.MinimapNodes.Learn then pcall(C.MinimapNodes.Learn, oid, n.name) end
         end
         if id then
           addItem(n.items, id, qty); attr(id, qty, "node")

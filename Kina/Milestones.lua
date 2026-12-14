@@ -38,9 +38,30 @@ local function rankTitle(r)
 end
 
 -- what changed between two snapshots, in the order it happened (lowest level first)
+local function lvOf(x) local n = type(x) == "table" and tonumber(x.lv); return (n and n == n and n >= 0 and n < 1000) and math.floor(n) or nil end
+local function clean(s)
+  local out = {}
+  if type(s) ~= "table" then return nil end
+  for k, v in pairs(s) do
+    local lv = lvOf(v)
+    if type(k) == "string" and lv then out[k] = { lv = lv, name = type(v.name) == "string" and v.name or nil } end
+  end
+  return out
+end
+M.MAX_LINES = 6
 function M.Diff(old, new)
   local out = {}
-  if not old then return out end
+  old, new = clean(old), clean(new)
+  if not (old and new) then return out end
+  local full = M.DiffRaw(old, new)
+  -- (adversarial pass: a big jump, or a corrupted save, never floods chat)
+  if #full <= M.MAX_LINES then return full end
+  for i = 1, M.MAX_LINES - 1 do out[i] = full[#full - M.MAX_LINES + 1 + i] end
+  table.insert(out, 1, string.format("%s|r and %d more level-ups and unlocks: see your profile.", ORANGE .. "Kina", #full - (M.MAX_LINES - 1)))
+  return out
+end
+function M.DiffRaw(old, new)
+  local out = {}
   if new.rank and old.rank and new.rank.lv > old.rank.lv then
     for r = old.rank.lv + 1, new.rank.lv do
       local ti = rankTitle(r)
@@ -72,13 +93,28 @@ function M.Diff(old, new)
   return out
 end
 
+-- (final adversarial pass) the saved snapshot keeps the highest level each ladder has reached this
+-- season, so a ladder that reads low for a while (data still loading at login, a new partner's
+-- bond) never announces the same level again when it climbs back
+local function season() return tostring(C.Season and C.Season.id or "") end
+function M.Keep(old, new)
+  local o = clean(old)
+  if not (o and type(old) == "table" and old._season == season()) then new._season = season(); return new end
+  local keep = { _season = season() }
+  for k, v in pairs(o) do keep[k] = v end
+  for k, v in pairs(clean(new) or {}) do
+    if not keep[k] or v.lv > keep[k].lv then keep[k] = v end
+  end
+  return keep
+end
 function M.Check(quiet)
   if not C.db then return end
   local new = M.Snap()
   local old = C.db.milestones
-  C.db.milestones = new
+  C.db.milestones = M.Keep(old, new)
+  if type(old) == "table" and old._season ~= nil and old._season ~= season() then return end -- (a new season: quiet)
   if quiet or not on() then return end
-  for _, line in ipairs(M.Diff(old, new)) do say(line) end
+  for _, line in ipairs(M.Diff(old, C.db.milestones)) do say(line) end
 end
 
 -- look a little after login (silent the first time ever), then every 20 seconds

@@ -12,6 +12,12 @@ local RING = { Unproven = "ring_base", Vouched = "ring_vouched", Reliable = "rin
 local PROF = { Mining = "prof_mining", Herbalism = "prof_herbalism", Skinning = "prof_skinning", Enchanting = "prof_enchanting" }
 function K.Tex(name) return P .. name end
 function K.RingFor(standing) return P .. (RING[standing or "Unproven"] or "ring_base") end
+-- 2.5.52: the ring another player chose (from their Kina), else what their standing gives
+function K.TheirRing(pr, fallback)
+  local r = pr and pr.ring
+  if r == "rose" then return "ScarletRose" elseif r == "obsession" then return "ScarletObsession" end
+  return fallback
+end
 function K.ProfIcon(prof) return P .. (PROF[prof] or "prof_generic") end
 function K.StarFor(recruits)
   recruits = tonumber(recruits) or 0

@@ -3152,9 +3152,11 @@ tabs.Settings = function()
     {}, {}, {}, { settings = true }
 end
 
+local settingsHooked
 local function buildSettings(f)
+  ui.settingsParent = f
   -- scrolls (mouse wheel or the bar on the right) when the options don't fit
-  local sf = CreateFrame("ScrollFrame", "KinaSettingsScroll", f, "UIPanelScrollFrameTemplate")
+  local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
   sf:SetPoint("TOPLEFT", 12, -74 - (ui.tabBand and 24 or 0)); sf:SetPoint("BOTTOMRIGHT", -34, 62); sf:Hide()
   local outer = CreateFrame("Frame", nil, sf); outer:SetSize(ui.w - 50, 800)
   sf:SetScrollChild(outer)
@@ -3176,8 +3178,17 @@ local function buildSettings(f)
   local maxY = 0
   -- 1.5.5 (Taylor): three even columns of cards (a titled dark panel per section),
   -- switches instead of [x] buttons
-  local COLW, ROWH = math.max(300, math.floor(((ui.w or 1000) - 70) / 3)), 26
+  -- 2.5.52 (Taylor: "When increasing text size, everything starts running outside of the
+  -- boundaries"): rows, headers and columns are sized to the text size; a label wraps onto as
+  -- many lines as it needs; when three columns no longer fit, the page flows into two (or one)
+  local K = C.TextScale and C.TextScale() or 1
+  local KS = math.max(1, K)
+  ui.settingsBuiltK = KS
+  local avail = (ui.w or 1000) - 70
+  local NCOL = math.max(1, math.min(3, math.floor(avail / (300 * KS))))
+  local COLW, ROWH = math.max(math.floor(300 * KS), math.floor(avail / NCOL)), math.floor(26 * KS + 0.5)
   local col, y = 0, 0
+  local colBottom = {}
   local INSET = 16
   local function at(w)
     return function(region) region:SetPoint("TOPLEFT", p, "TOPLEFT", 4 + col * COLW + INSET, -6 - y) end
@@ -3186,7 +3197,12 @@ local function buildSettings(f)
   local function closeCard()
     if card then card:SetHeight(y - card.y0 + 6); y = y + 14; card = nil end
   end
-  local function column(n) closeCard(); maxY = math.max(maxY, y); col, y = n, 0 end
+  local function column(n)
+    closeCard(); maxY = math.max(maxY, y)
+    colBottom[col] = math.max(colBottom[col] or 0, y)
+    col = n % NCOL
+    y = colBottom[col] or 0
+  end
   -- 2.2.3 (Taylor: "make sure the search bar is functional on every page"): every option
   -- is findable; the search dims what doesn't match and scrolls to the first that does
   local findables = {}
@@ -3199,21 +3215,23 @@ local function buildSettings(f)
     card:SetPoint("TOPLEFT", p, "TOPLEFT", 4 + col * COLW, -2 - y); card:SetWidth(COLW - 10)
     if C.Skin and C.Skin.Panel then C.Skin.Panel(card) end
     local fs = card:CreateFontString(nil, "OVERLAY"); fs:SetPoint("TOPLEFT", 14, -10)
-    if C.Cos then C.Cos.Font(fs, 15, "") else fs:SetFontObject(GameFontNormal) end
+    if C.Cos then C.Cos.Font(fs, math.floor(15 * KS + 0.5), "") else fs:SetFontObject(GameFontNormal) end
     fs:SetTextColor(1, 0.78, 0.34); fs:SetText(text)
-    local rule = card:CreateTexture(nil, "ARTWORK"); rule:SetPoint("TOPLEFT", 12, -32); rule:SetPoint("TOPRIGHT", -12, -32); rule:SetHeight(1)
+    local ry = math.floor(32 * KS + 0.5)
+    local rule = card:CreateTexture(nil, "ARTWORK"); rule:SetPoint("TOPLEFT", 12, -ry); rule:SetPoint("TOPRIGHT", -12, -ry); rule:SetHeight(1)
     rule:SetColorTexture(0.52, 0.35, 0.11, 1)
-    y = y + 42
+    y = y + ry + 10
   end
   local function note(getText)
     local fs = C.Text(p, "OVERLAY", "GameFontDisableSmall"); at()(fs); fs:SetWidth(COLW - 10 - INSET * 2); fs:SetJustifyH("LEFT")
     if fs.SetWordWrap then fs:SetWordWrap(false) end
+    if fs.SetHeight then fs:SetHeight(math.floor(14 * KS + 0.5)) end
     -- (2.5.5: hover a cut-off note to read all of it)
     local hov = CreateFrame("Frame", nil, p); hov:SetAllPoints(fs); hov:EnableMouse(true)
     hov:SetScript("OnEnter", function(self) local t = fs:GetText(); if t and t ~= "" then C.TipOwner(self); GameTooltip:AddLine(t, 1, 1, 1, true); GameTooltip:Show() end end)
     hov:SetScript("OnLeave", function() GameTooltip:Hide() end)
     controls[#controls + 1] = function() fs:SetText(getText() or "") end
-    y = y + 16
+    y = y + math.floor(16 * KS + 0.5)
   end
   local function toggle(label, get, set, tip)
     local b = CreateFrame("Button", nil, p); b:SetSize(COLW - 10 - INSET * 2, ROWH - 2)
@@ -3230,8 +3248,11 @@ local function buildSettings(f)
     local avail = (COLW - 10 - INSET * 2) - 44
     local extra = 0
     if fs.GetStringWidth and (fs:GetStringWidth() or 0) > avail and fs.SetWordWrap then
-      fs:SetWordWrap(true); if fs.SetMaxLines then fs:SetMaxLines(2) end
-      extra = 16
+      fs:SetWordWrap(true)
+      local lines = math.min(4, math.ceil((fs:GetStringWidth() or 0) / math.max(40, avail)) + 0)
+      local lineH = math.floor(16 * KS + 0.5)
+      extra = math.max(0, lines - 1) * lineH
+      if fs.SetMaxLines then fs:SetMaxLines(lines) end
       b:SetHeight(ROWH - 2 + extra)
     end
     local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.67, 0.17, 0.06)
@@ -3252,6 +3273,7 @@ local function buildSettings(f)
   end
   local function action(label, fn, w, sameRow)
     local b = button(p, label, w or (COLW - 10 - INSET * 2), function() fn(); C.RefreshSettings(); C.Refresh() end)
+    if b.SetHeight then b:SetHeight(math.max(22, ROWH - 4)) end
     findable({ b }, label)
     if sameRow then b:SetPoint("LEFT", sameRow, "RIGHT", 6, 0) else at()(b); y = y + ROWH end
     return b
@@ -3351,10 +3373,6 @@ local function buildSettings(f)
   toggle("Open Kina with the auction house", function() return st.autoOpen ~= false end, function(v) st.autoOpen = v end)
   toggle("Prices on profession windows |cffff9f1a(BETA)|r", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
     "Each reagent's cheapest price and source, where the finished item sells, and craft it or buy it.")
-  toggle("Ore and herb spawns on the minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
-    "Every spot where ore or herbs you can gather spawn, as faint icons on your minimap. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
-  toggle("Sparkles on ore and herbs in the world |cffff9f1a(BETA)|r", function() return st.nodeSparkles ~= false end, function(v) if C.NodeSparkles then C.NodeSparkles.SetOn(v) else st.nodeSparkles = v end end,
-    "Twinkles the game's gathering sparkle on every ore and herb you can gather within 30 yards, and lights its ring on your minimap. It turns on the game's interact-key settings for objects while it's on (Kina puts yours back when you switch this off).")
   toggle("Create All timer |cffff9f1a(BETA)|r", function() return st.craftTimer ~= false end, function(v) st.craftTimer = v; if not v and C.CraftTimer then C.CraftTimer.Hide() end end,
     "A timer for a batch of crafts: time left, how many are made, when it's done and what the batch is worth. Drag it anywhere.")
   toggle("Kina scans the auction house |cffff9f1a(BETA)|r", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
@@ -3394,6 +3412,12 @@ local function buildSettings(f)
     return string.format("deposit = %.1f%% of vendor price (%s); no vendor price = 0%%", r * 100, src)
   end)
   y = y + 4
+  -- 2.5.52 (Taylor: "theres no toggle that i can find for the minimap gathering nodes"): its own section
+  header("Gathering")
+  toggle("Ore and herb spawns on the minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
+    "Every spot where ore or herbs you can gather spawn, as faint icons on your minimap. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  toggle("Sparkles on ore and herbs in the world |cffff9f1a(BETA)|r", function() return st.nodeSparkles ~= false end, function(v) if C.NodeSparkles then C.NodeSparkles.SetOn(v) else st.nodeSparkles = v end end,
+    "Twinkles the game's gathering sparkle on every ore and herb you can gather within 30 yards, and lights its ring on your minimap. It turns on the game's interact-key settings for objects while it's on (Kina puts yours back when you switch this off).")
   header("Deals and profit")
   box("Min ROI % (every tab)", function() return tostring(st.minROI or 0) end,
     function(t) st.minROI = num(t, 0) or 0; if _G.KinaMinROI then _G.KinaMinROI:SetText(tostring(st.minROI)) end end, 50)
@@ -3574,6 +3598,18 @@ local function buildSettings(f)
     "Items best sold to a vendor stay bright in your bags.")
   toggle("This character disenchants", function() return C.DEOn() end, function(v) C.SetDEOn(v) end,
     "Off: Kina never counts or suggests disenchanting on this character.")
+  -- 2.5.52 (Taylor: "theres no toggle that i can find for the minimap gathering nodes"): these were
+  -- only in the team's settings column; every player gets them now
+  header("Professions")
+  toggle("Prices on profession windows |cffff9f1a(BETA)|r", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
+    "Each reagent's cheapest price and source, where the finished item sells, and craft it or buy it.")
+  toggle("Create All timer |cffff9f1a(BETA)|r", function() return st.craftTimer ~= false end, function(v) st.craftTimer = v; if not v and C.CraftTimer then C.CraftTimer.Hide() end end,
+    "A timer for a batch of crafts: time left, how many are made, when it's done and what the batch is worth. Drag it anywhere.")
+  header("Gathering")
+  toggle("Ore and herb spawns on the minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
+    "Every spot where ore or herbs you can gather spawn, as faint icons on your minimap. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  toggle("Sparkles on ore and herbs in the world |cffff9f1a(BETA)|r", function() return st.nodeSparkles ~= false end, function(v) if C.NodeSparkles then C.NodeSparkles.SetOn(v) else st.nodeSparkles = v end end,
+    "Twinkles the game's gathering sparkle on every ore and herb you can gather within 30 yards, and lights its ring on your minimap. It turns on the game's interact-key settings for objects while it's on (Kina puts yours back when you switch this off).")
   end
 
   if not C.PUBLIC then
@@ -3697,7 +3733,7 @@ local function buildSettings(f)
   -- 2.5.5 (Taylor's Settings screenshot: the right-hand column cut off under the scroll bar): the
   -- three columns are laid out once; when the window is narrower than that (a smaller window size,
   -- a bigger text size) the whole page shrinks to fit instead of running under the edge
-  local needW = 3 * COLW + 8
+  local needW = NCOL * COLW + 8
   local function fit()
     local have = sf.GetWidth and sf:GetWidth() or 0
     if have and have > 100 then outer:SetScale(math.min(1, have / needW)) end
@@ -3728,7 +3764,8 @@ local function buildSettings(f)
   sf:HookScript("OnHide", function() nh:SetText("") end)
   function C.RefreshSettings() for _, fn in ipairs(controls) do pcall(fn) end; pcall(searchSettings) end
   -- shift-click an item while the Item box has focus puts its link there
-  if hooksecurefunc and ChatEdit_InsertLink then
+  if hooksecurefunc and ChatEdit_InsertLink and not settingsHooked then
+    settingsHooked = true
     hooksecurefunc("ChatEdit_InsertLink", C.Safe("chat link", function(link)
       if ui.stockItemBox and ui.stockItemBox:HasFocus() and link then ui.stockItemBox:SetText(link) end
     end))
@@ -4369,7 +4406,12 @@ local function build()
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     local hl = row:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.7, 0.23, 0.09)
     -- 1.5.5: every other row a touch lighter, so long tables read across
-    row.zebra = row:CreateTexture(nil, "BACKGROUND"); row.zebra:SetAllPoints(); row.zebra:SetColorTexture(1, 0.8, 0.51, 0.035); row.zebra:Hide()
+    row.zebra = row:CreateTexture(nil, "BACKGROUND"); row.zebra:SetAllPoints(); row.zebra:SetColorTexture(1, 0.8, 0.51, 0.06); row.zebra:Hide()
+    -- 2.5.52 (Taylor: "clean lines between the entries ... right now it just looks like text in
+    -- random spots"): a thin gold rule under every row
+    row.rule = row:CreateTexture(nil, "BORDER"); row.rule:SetHeight(1)
+    row.rule:SetPoint("BOTTOMLEFT", 0, 0); row.rule:SetPoint("BOTTOMRIGHT", 0, 0)
+    row.rule:SetColorTexture(0.78, 0.59, 0.35, 0.28); row.rule:Hide()
     if C.Hot and C.Hot.FireBadge then
       local okI, ic = pcall(C.Hot.FireBadge, row, 15, 1.9)
       if okI then row.hotIcon = ic; ic:SetFrameLevel(row:GetFrameLevel() + 5) end
@@ -4564,6 +4606,7 @@ function C.Draw()
   for r = 1, MAX_ROWS do
     local row, d = ui.rows[r], (not full) and data[(ui.offset or 0) + r] or nil
     if row.zebra then if d and r % 2 == 1 then row.zebra:Show() else row.zebra:Hide() end end
+    if row.rule then row.rule:SetShown(d and true or false) end
     local h = ROW_H
     for i = 1, #row.cells do
       local t = row.cells[i]
@@ -5098,8 +5141,35 @@ end
 
 C.OnMarket(function() C.Refresh() end)
 -- Settings > Text size: re-lay the rows to fit the new size while you drag
+local rebuildAt
 function C.OnTextScale()
   if ui.frame and ui.frame:IsShown() then C.Refresh() end
+  -- 2.5.52: the Settings page is laid out for one text size: lay it out again for the new one
+  -- (once you stop dragging)
+  if not (ui.settingsPanel and ui.settingsParent and C.After) then return end
+  -- (below 100% the page keeps its 100% layout: nothing to redo)
+  local want = math.max(1, C.TextScale and C.TextScale() or 1)
+  local mine = (rebuildAt or 0) + 1; rebuildAt = mine
+  if math.abs(want - (ui.settingsBuiltK or 1)) < 0.01 then return end
+  local function later()
+    if rebuildAt ~= mine then return end
+    -- (final adversarial pass) never pull the page out from under a slider you're still
+    -- dragging, and in combat wait for it to end instead of dropping the change
+    if (IsMouseButtonDown and IsMouseButtonDown("LeftButton")) or (InCombatLockdown and InCombatLockdown()) then
+      C.After(0.5, later); return
+    end
+    if math.abs(math.max(1, C.TextScale() or 1) - (ui.settingsBuiltK or 1)) < 0.01 then return end
+    local old = ui.settingsPanel
+    local shown = old:IsShown()
+    local pos = old.GetVerticalScroll and old:GetVerticalScroll() or 0
+    old:Hide()
+    local ok, err = pcall(buildSettings, ui.settingsParent)
+    if not ok then if C.LogError then C.LogError("settings rebuild", err) end; old:Show(); ui.settingsPanel = old; return end
+    if old.SetParent then old:SetParent(nil) end
+    if shown then ui.settingsPanel:Show(); if C.RefreshSettings then C.RefreshSettings() end
+      if ui.settingsPanel.SetVerticalScroll then pcall(ui.settingsPanel.SetVerticalScroll, ui.settingsPanel, pos) end end
+  end
+  C.After(0.4, later)
 end
 -- 1.2.3: only while the window is open, and never in combat (a hunter's arrows fire this
 -- every shot; rebuilding the hidden window in combat was the suspect for UNKNOWN() blocks)
