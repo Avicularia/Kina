@@ -1657,7 +1657,7 @@ end
 -- or GitHub), so Kina asks every Kina it can reach (group and guild) for its version,
 -- waits a few seconds, and compares the newest build it has heard of, from anyone,
 -- in the last two weeks. The CurseForge app also updates Kina on its own.
-C.UPDATE_URL = "curseforge.com/wow/addons/kina-gph-hot-mobs-widget" -- 0.9.23: the CurseForge page (2.1.14: its new address)
+C.UPDATE_URL = "curseforge.com/wow/addons/kina-gold-farming-intelligence" -- 0.9.23: the CurseForge page (2.1.14, 2.5.32: its new addresses)
 function S.NewestHeard()
   local best, from, at
   for _, a in pairs(db().authors or {}) do

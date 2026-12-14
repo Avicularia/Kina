@@ -201,7 +201,9 @@ local function commit(acc, rows)
     if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end -- (today's prices first)
     if Hm and Hm.RequestRebuild then pcall(Hm.RequestRebuild) end
   end
+  C.scan.loadingItems = true
   C.LoadItems(ids, function()
+    C.scan.loadingItems = nil
     entry.info = secs(ready, GetTime and GetTime() or 0)
     if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end
     askHot()
@@ -489,6 +491,16 @@ end
 
 -- Price helpers ---------------------------------------------------------------
 function C.MarketItem(id) return C.market.items[id] end
+-- 2.5.48 (Taylor: '"no price yet" should not be a thing with Kina'): the last price any scan of
+-- yours ever saw for an item that isn't listed right now, and when (the daily history keeps it)
+function C.LastKnown(id)
+  local h = C.market and C.market.history and C.market.history[id]
+  if not h then return nil end
+  local bd
+  for d, pt in pairs(h) do if type(pt) == "table" and pt[1] and pt[1] > 0 and (not bd or d > bd) then bd = d end end
+  if not bd then return nil end
+  return h[bd][1], bd * 86400 + 43200
+end
 
 function C.ScanAgeMinutes()
   local t = C.market.scanTime

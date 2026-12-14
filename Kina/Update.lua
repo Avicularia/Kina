@@ -38,6 +38,14 @@ function U.Heard(from, v)
   if n >= U.NEED_PLAYERS then believe(v) end
 end
 function U.Available() return U.newest ~= nil and verNum(U.newest) > verNum(C.version) end
+-- 2.5.30 (Taylor: "It's also telling them to update when they are on the latest public version
+-- already": the developer's unreleased test builds were announced): a Kina says the newest version
+-- that's on CurseForge, never a test build's number
+function U.Announced()
+  local pub = C.PUBLIC_VERSION
+  if pub and verNum(pub) < verNum(C.version) then return pub end
+  return C.version
+end
 
 ------------------------------------------------------------------ the window
 local win
@@ -83,60 +91,36 @@ function U.Show()
   return true
 end
 
------------------------------------------------------------------- the widget button
-local btn
-local function widgetButton()
-  local w = rawget(_G, "KinaWidget")
-  if not w then return nil end
-  if btn then return btn end
-  btn = CreateFrame("Button", nil, w, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(btn) end
-  btn:SetSize(150, 22); btn:SetPoint("BOTTOM", w, "TOP", 0, 4)
-  btn:SetText("|cff7CFC00Update available|r")
-  local glow = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
-  glow:SetPoint("TOPLEFT", -10, 8); glow:SetPoint("BOTTOMRIGHT", 10, -8)
-  glow:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\fx_round"); glow:SetBlendMode("ADD"); glow:SetVertexColor(0.3, 1, 0.4)
-  btn.glow = glow
-  btn:SetScript("OnClick", function() U.Show() end)
-  btn:SetScript("OnEnter", function(self)
-    if not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Kina " .. tostring(U.newest) .. " is out")
-    GameTooltip:AddLine("Click to see how to update.", 1, 1, 1); GameTooltip:Show()
-  end)
-  btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-  btn:Hide()
-  return btn
-end
-local pulse = 0
-local ticker = CreateFrame("Frame")
-ticker:SetScript("OnUpdate", function(_, el)
-  if not (btn and btn:IsShown()) then return end
-  pulse = pulse + el
-  btn.glow:SetAlpha(0.35 + 0.35 * math.sin(pulse * 3))
-end)
-function U.Refresh()
-  local b = widgetButton()
-  if b then b:SetShown(U.Available()) end
-end
-
 ------------------------------------------------------------------ telling the player
-local function inCombat() return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) end
+-- 2.5.30 (Taylor: "its sending reminders in battle and far too often, don't send reminders to people
+-- except in chat on login"): no window, no widget button. One chat line when you log in, if a newer
+-- public Kina is known. One learned mid-session waits for your next login.
+function U.Refresh() end
+local loginAt
+local function say()
+  if not U.Available() or U.said then return end
+  U.said = true
+  if C.Print then C.Print("|cff3fd03fKina " .. tostring(U.newest) .. " is out|r (you have " .. tostring(C.version)
+    .. "). Update it in the CurseForge app, then fully restart WoW.") end
+end
 function U.Notify()
   if not U.Available() then return end
-  U.Refresh()
-  if U.shown then return end
-  local w = rawget(_G, "KinaWidget")
-  if w and w:IsShown() then U.shown = true; return end -- the button on the widget does it
-  if inCombat() then U.waiting = true; return end
-  U.shown = true
-  U.Show()
+  if C.db then C.db.updateNewest = U.newest end
+  -- only right after logging in: anything later waits for the next login
+  if loginAt and C.Now and C.Now() - loginAt <= 90 then say() end
 end
-C.On("PLAYER_REGEN_ENABLED", function() if U.waiting then U.waiting = nil; if C.After then C.After(2, function() pcall(U.Notify) end) end end end)
-if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(5, function() pcall(U.Refresh) end) end
+C.On("PLAYER_LOGIN", function()
+  loginAt = C.Now and C.Now() or 0
+  local saved = C.db and C.db.updateNewest
+  if saved and verNum(saved) > verNum(C.version) then U.newest = U.newest or saved
+  elseif C.db then C.db.updateNewest = nil end
+  if C.After then C.After(8, function() pcall(say) end); C.After(60, function() pcall(say) end) end
+end)
 
 ------------------------------------------------------------------ hearing versions
 -- every Kina says its version once when it logs in (one short note in the Kina room)
 C.On("PLAYER_LOGIN", function()
-  if C.After then C.After(20, function() if C.Net and C.Net.Broadcast then C.Net.Broadcast("V|" .. tostring(C.version)) end end) end
+  if C.After then C.After(20, function() if C.Net and C.Net.Broadcast then C.Net.Broadcast("V|" .. tostring(U.Announced())) end end) end
 end)
 if C.After then
   C.After(0, function()

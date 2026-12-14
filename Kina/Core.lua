@@ -4,10 +4,13 @@
 local ADDON, C = ...
 C.Dialogs = C.Dialogs or {} -- 1.0.4: Kina's own question definitions (never the game's popup table)
 C.name = "Kina"
-C.version = "2.5.27"
+C.version = "2.5.51"
+-- the newest version on CurseForge: Kina announces this, never a newer test build's number.
+-- On every CurseForge release this equals C.version.
+C.PUBLIC_VERSION = "2.5.51"
 -- 1.5.5 / 0.9.0 (Taylor): Kina is a beta until its CurseForge launch (1.0.0). Builds are
 -- compared by C.BUILD, which only ever goes up (the shown version went back to 0.9).
-C.BUILD = 2527
+C.BUILD = 2551
 -- is version a newer than b? ("1.2.10" > "1.2.9")
 function C.VersionNewer(a, b)
   local function parts(v) local t = {}; for n in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end; return t end
@@ -167,6 +170,29 @@ function C.Print(msg)
   if f and f.AddMessage then f:AddMessage("|cff4fc3f7Kina|r: " .. tostring(msg)) end
 end
 
+-- 2.5.37: every automatic party/raid line goes through here. The game can refuse an addon's chat
+-- (a chat lockdown, or a line sent without a click); then Kina stays quiet for the session.
+function C.SafeChat(msg, chan)
+  if not (SendChatMessage and msg) or C.chatBlocked then return false end
+  if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then
+    local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
+    if ok and locked then return false end
+  end
+  C.chatTry = GetTime and GetTime() or 0
+  local ok = pcall(SendChatMessage, msg, chan)
+  return ok and not C.chatBlocked
+end
+-- 2.5.37 (Taylor: "I want people to know I made this"): the founder's characters, by name on the
+-- founder's realm. Built in, never taken from what another Kina says, so nobody can claim it.
+C.FOUNDER_REALM = "CAMWOW US2 Realm 5 PvE"
+C.FOUNDER = { deputize = true, deputy = true, avic = true, kina = true, hybana = true } -- (2.5.44: Deputize is Deputy now)
+function C.IsFounder(name, realm)
+  if type(name) ~= "string" then return false end
+  local n, r = name:match("^([^%-]+)%-(.+)$")
+  n = (n or name):lower()
+  r = r or realm or (C.Realm and C.Realm())
+  return C.FOUNDER[n] == true and r == C.FOUNDER_REALM
+end
 function C.Now() return (GetServerTime and GetServerTime()) or time() end
 
 -- 123456 copper -> "12g 34s 56c" (short form drops zero parts)
@@ -492,8 +518,41 @@ function C.InitDB()
   m.items = m.items or {}; m.history = m.history or {}
   C.market = m
   C.charKey = ((UnitName and UnitName("player")) or "?") .. "-" .. (C.Realm() or "?")
+  pcall(C.CarryRename, C.charKey)
   C.db.chars[C.charKey] = C.db.chars[C.charKey] or { prof = {} }
   C.char = C.db.chars[C.charKey]
+  local g = UnitGUID and UnitGUID("player")
+  if type(g) == "string" and not (issecretvalue and issecretvalue(g)) then C.char.guid = g end
+end
+-- 2.5.44 (Taylor: "blizzard flagged me for a forced name change, so now instead of Deputize
+-- Deez, it's Deputy Hybana"): a renamed character keeps everything Kina knows. A character is
+-- the same one when the game's id for it (its GUID, kept from now on) matches; for the rename
+-- that came before Kina kept GUIDs, the old name is listed here.
+C.RENAMED = { ["Deputy-CAMWOW US2 Realm 5 PvE"] = "Deputize-CAMWOW US2 Realm 5 PvE" }
+function C.CarryRename(newKey)
+  local chars = C.db and C.db.chars
+  if not chars then return end
+  local old
+  local g = UnitGUID and UnitGUID("player")
+  local me = ((UnitName and UnitName("player")) or "?") .. "-" .. (C.Realm and C.Realm() or "?")
+  if me == newKey and type(g) == "string" and not (issecretvalue and issecretvalue(g)) then
+    for k, ch in pairs(chars) do if k ~= newKey and type(ch) == "table" and ch.guid == g then old = k end end
+  end
+  old = old or (C.RENAMED[newKey] and chars[C.RENAMED[newKey]] and not (chars[newKey] and chars[newKey].renamedFrom) and C.RENAMED[newKey])
+  if not old or not chars[old] then return end
+  local cur = chars[newKey]
+  local moved = chars[old]
+  -- what the new name already gathered (since the rename) is kept on top
+  if type(cur) == "table" then for k, v in pairs(cur) do if moved[k] == nil or type(v) ~= "table" then moved[k] = v end end end
+  moved.renamedFrom = old
+  chars[newKey] = moved
+  chars[old] = nil
+  -- the records that name the character
+  local led = C.db.ledger
+  for _, e in ipairs(type(led) == "table" and led.trades or {}) do if e.char == old then e.char = newKey end end
+  for _, f in ipairs(type(C.db.farms) == "table" and C.db.farms or {}) do if type(f) == "table" and f.char == old then f.char = newKey end end
+  if type(C.db.ahHeld) == "table" and C.db.ahHeld[old] then C.db.ahHeld[newKey] = C.db.ahHeld[old]; C.db.ahHeld[old] = nil end
+  C.renamedNow = { from = old, to = newKey }
 end
 
 ------------------------------------------------------------------ events
@@ -504,6 +563,9 @@ C.frame = frame
 local early = {}
 local function blocked(event, addon, func)
   if addon ~= ADDON then return end
+  -- 2.5.37: a party line Kina just tried to post was the blocked action (Dec 13, 2:06am, out of
+  -- combat): no more automatic chat lines this session, so it can't happen again
+  if C.chatTry and GetTime and GetTime() - C.chatTry < 1 then C.chatBlocked = true end
   local rec = { event = event, func = tostring(func), t = C.Now(), stage = C.stage or "?" }
   -- 1.2.2: what Kina was doing, to find the cause of an UNKNOWN() block
   if InCombatLockdown then rec.combat = InCombatLockdown() and true or false end

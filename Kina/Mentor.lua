@@ -82,8 +82,8 @@ end
 -- 0.9.23: a party message that works without copying anything (chat links can't be
 -- clicked or copied without add-ons): what to search for, then the link
 -- 2.1.14 (Taylor, Dec 3): the CurseForge page's new name and link
-local SHARE_TEXT = "Kina: free gold per hour widget and Hot Mobs finder for WoW Forever. Search \"Kina GPH\" in the CurseForge app: %s"
-function M.Link() return C.UPDATE_URL or "curseforge.com/wow/addons/kina-gph-hot-mobs-widget" end
+local SHARE_TEXT = "Kina - Gold & Farming Intelligence: free farms, crafting profits and live gold per hour for WoW Forever. Search \"Kina\" in the CurseForge app: %s"
+function M.Link() return C.UPDATE_URL or "curseforge.com/wow/addons/kina-gold-farming-intelligence" end
 
 -- 0.9.23 (Taylor, like RestedXP's video link): a box with the link selected, Ctrl+C to copy
 function M.CopyBox(title)

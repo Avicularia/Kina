@@ -52,8 +52,16 @@ local function listedEach(id, before)
     if e.kind == "post" and e.id == id and (e.each or 0) > 0 and (not before or e.t <= before) then return e.each end
   end
 end
+-- an item that doesn't stack (gear, a trinket): one per auction, so one per sale mail
+function C.SingleItem(id)
+  if not id then return false end
+  local ms = GetItemInfo and select(8, GetItemInfo(id))
+  if ms then return ms == 1 end
+  return (C.IsGear and C.Item and C.IsGear(C.Item(id))) and true or false
+end
 local function saleCount(id, gross, count, bid, subject)
   if count and count >= 1 then return count end
+  if C.SingleItem(id) then return 1 end
   local n = subject and tonumber(subject:match("%((%d+)%)%s*$"))
   if n and n >= 1 then return n end
   local each = id and listedEach(id)
@@ -256,7 +264,9 @@ function C.LedgerByCharacter(days)
 end
 
 ------------------------------------------------------------------ trade log
--- Every trade as it happens, kept 5000 trades:
+-- 2.5.32: room for both PCs' trades (Kina Sync brings the other PC's)
+C.LEDGER_MAX = 8000
+-- Every trade as it happens, kept 5000 trades (8000 since 2.5.32):
 --   AH buys and posts   hooked when you (or ForeverForge's sniper) click Buy / Post;
 --                       the price is the gold that actually left your bags
 --   AH sales, expiries  from the auction mail (and buys again, if the click was missed)
@@ -268,7 +278,7 @@ end
 local function addTrade(e)
   e.t = e.t or C.Now(); e.char = e.char or C.charKey
   local list = T(); list[#list + 1] = e
-  while #list > 5000 do table.remove(list, 1) end
+  while #list > (C.LEDGER_MAX or 8000) do table.remove(list, 1) end
   if C.OnLedger then pcall(C.OnLedger) end
   return e
 end
@@ -375,7 +385,22 @@ function C.FixSaleCounts()
   if C.Batches and C.Batches.Forget then C.Batches.Forget() end
   return fixed
 end
-C.On("PLAYER_LOGIN", function() if C.After then C.After(15, function() pcall(C.FixCraftCounts); pcall(C.FixSaleCounts) end) end end)
+-- 2.5.34: posts of items that don't stack were kept at the price over the number posted, and a
+-- sale of one was read as several. Repaired once.
+function C.FixSingleSales()
+  if not C.db or C.db.singleSaleFix2534 then return 0 end
+  local fixed = 0
+  for _, e in ipairs(T() or {}) do
+    if e.id and (e.qty or 0) > 1 and C.SingleItem(e.id) then
+      if e.kind == "post" and e.each then e.each = e.each * e.qty; fixed = fixed + 1
+      elseif e.kind == "ahsale" and (e.total or 0) > 0 then e.qty = 1; e.each = e.total; fixed = fixed + 1 end
+    end
+  end
+  C.db.singleSaleFix2534 = true
+  if C.Batches and C.Batches.Forget then C.Batches.Forget() end
+  return fixed
+end
+C.On("PLAYER_LOGIN", function() if C.After then C.After(15, function() pcall(C.FixCraftCounts); pcall(C.FixSaleCounts); pcall(C.FixSingleSales) end) end end)
 
 local function snap()
   local s = {}
@@ -418,7 +443,13 @@ hook("ConfirmCommoditiesPurchase", function(itemID, qty)
   pending[#pending + 1] = { kind = "ahbuy", id = itemID, qty = qty or 1, at = now() }
 end)
 hook("PostItem", function(loc, duration, qty, bid, buyout)
-  pending[#pending + 1] = { kind = "post", id = itemFromLocation(loc), qty = qty or 1, each = buyout and buyout > 0 and buyout / math.max(1, qty or 1) or bid, duration = duration, at = now() }
+  -- 2.5.34 (Taylor's Goblin Jumper Cables XL: listed 4 at 15g 74s, Kina kept 3g 93s each, then
+  -- read one 14g 87s sale as 4 sold): an item that doesn't stack posts one auction each at the price
+  -- you set, so the price is each one's
+  local id = itemFromLocation(loc)
+  local each = (buyout and buyout > 0) and buyout or bid
+  if each and not C.SingleItem(id) then each = each / math.max(1, qty or 1) end
+  pending[#pending + 1] = { kind = "post", id = id, qty = qty or 1, each = each, duration = duration, at = now() }
 end)
 hook("PostCommodity", function(loc, duration, qty, unitPrice)
   pending[#pending + 1] = { kind = "post", id = itemFromLocation(loc), qty = qty or 1, each = unitPrice, duration = duration, at = now() }

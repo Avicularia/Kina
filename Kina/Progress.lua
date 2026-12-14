@@ -253,6 +253,12 @@ function P.Tracks(st)
       e.level, e.of, e.value = tierOf(g, tr.tiers), #tr.tiers, g
       local nx = tr.tiers[e.level + 1]
       e.next = nx and { need = nx - g, what = "gold an hour", at = nx } or nil
+    elseif tr.id == "pets" then
+      local xp = (C.Pets and C.Pets.XP and C.Pets.XP()) or 0
+      e.level, e.of, e.value = tierOf(xp, tr.tiers), #tr.tiers, xp
+      local nx = tr.tiers[e.level + 1]
+      e.next = nx and { need = nx - xp, what = "pet XP", at = nx } or nil
+      e.noMaster = tr.noMaster
     elseif tr.id == "hoard" then
       e.level, e.of, e.value = tierOf(st.gold, tr.tiers), #tr.tiers, st.gold
       local nx = tr.tiers[e.level + 1]
@@ -269,7 +275,7 @@ function P.TrackLevels(st)
 end
 -- Master of Coin: every track at its top this season
 function P.Complete(st)
-  for _, e in ipairs(P.Tracks(st)) do if (e.of or 0) == 0 or (e.level or 0) < e.of then return false end end
+  for _, e in ipairs(P.Tracks(st)) do if not e.noMaster and ((e.of or 0) == 0 or (e.level or 0) < e.of) then return false end end
   return true
 end
 

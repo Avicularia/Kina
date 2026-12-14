@@ -143,7 +143,7 @@ function CT.Draw()
   }
   if batch.net then
     local all = batch.net * total
-    rows[3] = { "Worth when sold", GREEN .. "+" .. C.Money(math.floor(all)) .. (batch.perHour and (" · ~" .. CP.PerHour(batch.perHour) .. "/hr") or "") .. "|r" }
+    rows[3] = { "Worth when sold", GREEN .. "+" .. C.Money(math.floor(all)) .. "|r" }
   end
   for i, row in ipairs(f.rows) do
     local v = rows[i]

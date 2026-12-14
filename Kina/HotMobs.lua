@@ -118,8 +118,11 @@ H.REBUILD_MIN = 900
 -- list is built only while a scan runs (the screen is already busy then) and once at
 -- login, inside the loading screen. A scan inside the 15 minutes is skipped; the next
 -- scan after that rebuilds. Nothing rebuilds it in the open world any more.
+local provisional
 function H.RequestRebuild()
-  if cache and C.Now() - (cacheAt or 0) < H.REBUILD_MIN then return end
+  -- 2.5.31 (Taylor: toggled Skinning during a scan and "now there are no hot mobs at all"): a list
+  -- built while the scan's items were still loading, or an empty one, never blocks the rebuild
+  if cache and not provisional and C.Now() - (cacheAt or 0) < H.REBUILD_MIN then return end
   cache = nil
   pcall(H.List) -- now, during the scan, not on the next mouseover
   if C.After then C.After(0.5, function() pcall(H.RefreshPlates) end) end
@@ -412,6 +415,7 @@ function H.List()
     r.grey = r.tier and (r.mine or 0) < H.KINA_KILLS or false
   end
   cache, cacheAt = rows, C.Now()
+  provisional = (#rows == 0) or (C.scan and C.scan.loadingItems) or false
   H.byNpc = {}
   for _, r in ipairs(rows) do H.byNpc[r.npc] = r end
   H.bestMarked = nil -- (2.1.14: the best-per-level marks are redone for the new list)
@@ -838,6 +842,7 @@ local function show(unit)
   active[unit] = f
   driver:Show()
 end
+function H.ActiveFor(unit) return active[unit] end -- 2.5.43: the pet badge sits above it
 function H.RefreshPlates()
   for unit in pairs(active) do release(unit) end
   if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end

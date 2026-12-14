@@ -120,7 +120,7 @@ function B.Build()
       local take = math.min(qty, l.qty)
       cost = cost + take * l.each
       est = est or l.est
-      if l.batch then l.batch.used = l.batch.used + take end
+      if l.batch then l.batch.used = l.batch.used + take; l.batch.inCraft = (l.batch.inCraft or 0) + take end
       l.qty = l.qty - take; qty = qty - take
       if l.qty <= 0 then table.remove(q, 1) end
     end
@@ -186,15 +186,41 @@ function B.Build()
   -- seen) plus what you listed in the last day; the rest is "gone", oldest batch first.
   local owned = B.Owned()
   local listedRecently = {}
-  local cutoff = C.Now() - 26 * 3600
+  -- 2.5.32 (Taylor: "I don't have any sapper charges on me, all of them were sold already", and Kina
+  -- said 24 held): what's on the auction house is what the auction house last said is yours (each
+  -- character's list as of its last visit, under 3 days old), plus anything listed since. Without
+  -- that, as before: what you listed in the last day.
+  -- 2.5.41 (Taylor: "I only have 40 grenades on the auction right now", Kina said 73 held): a
+  -- listing counts only if it came AFTER that character's own last look at the auction house
+  -- (the look already holds it); before, every character's posts since the OLDEST look counted
+  -- on top of the newest look, twice. And sold-but-in-the-mail units are no longer "held".
+  local ah = B.AHHeld()
+  local floor26 = C.Now() - 26 * 3600
   for i = #list, 1, -1 do
     local e = list[i]
-    if e.t < cutoff then break end
-    if e.kind == "post" and e.id then listedRecently[e.id] = (listedRecently[e.id] or 0) + math.max(1, e.qty or 1) end
+    if e.t < math.min(floor26, ah and ah.t or floor26) then break end
+    if e.kind == "post" and e.id then
+      local seen = ah and ah.at and e.char and ah.at[e.char]
+      local after = seen and (e.t > seen) or (not seen and e.t >= floor26)
+      if after then listedRecently[e.id] = (listedRecently[e.id] or 0) + math.max(1, e.qty or 1) end
+    end
+  end
+  local pendingSold = {}
+  if ah then
+    for id, n in pairs(ah.active or ah.items) do listedRecently[id] = (listedRecently[id] or 0) + n end
+    for id, n in pairs(ah.sold or {}) do pendingSold[id] = n end
   end
   for id, bs in pairs(byId) do
     local held = 0
-    for _, b in ipairs(bs) do b.gone = 0; held = held + math.max(0, unsold(b)) end
+    for _, b in ipairs(bs) do b.gone = 0; b.pending = 0; held = held + math.max(0, unsold(b)) end
+    -- sold on the auction house, money still in the mail: newest batch first (what was listed last)
+    local pend = pendingSold[id] or 0
+    for i = #bs, 1, -1 do
+      if pend <= 0 then break end
+      local b = bs[i]
+      local take = math.min(pend, math.max(0, unsold(b)))
+      b.pending = take; b.used = b.used + take; pend = pend - take; held = held - take
+    end
     if owned then
       local have = (owned[id] or 0) + (listedRecently[id] or 0)
       local gone = math.max(0, held - have)
@@ -314,6 +340,71 @@ function B.PerHour(perUnit, secs)
   if not perUnit or not secs or secs <= 0 then return nil end
   return perUnit / secs * 3600
 end
+-- what the auction house says has sold and is in the mail, from your own auctions list the last
+-- time the auction house was open (only while that's under an hour old: the mail takes an hour)
+B.owned = { t = 0, sold = {} }
+function B.InMail(id)
+  local o = B.owned
+  if not (o and o.t and (C.Now and C.Now() or time()) - o.t < 3600) then return 0 end
+  return o.sold[id] or 0
+end
+function B.ReadOwned()
+  local AH = C_AuctionHouse
+  if not (AH and AH.GetNumOwnedAuctions and AH.GetOwnedAuctionInfo) then return end
+  local sold, active, soldMoney = {}, {}, {}
+  for i = 1, AH.GetNumOwnedAuctions() or 0 do
+    local ok, a = pcall(AH.GetOwnedAuctionInfo, i)
+    if ok and type(a) == "table" and a.itemKey and a.itemKey.itemID then
+      local id = a.itemKey.itemID
+      if a.status == 1 then sold[id] = (sold[id] or 0) + (a.quantity or 1)
+        -- (the buyout may be per unit or for the whole auction; both kept, the one nearer the
+        -- market is used)
+        local bo = tonumber(a.buyoutAmount) or 0
+        soldMoney[id] = soldMoney[id] or { 0, 0 }
+        soldMoney[id][1] = soldMoney[id][1] + bo; soldMoney[id][2] = soldMoney[id][2] + bo * (a.quantity or 1)
+      else active[id] = (active[id] or 0) + (a.quantity or 1) end
+    end
+  end
+  local now = C.Now and C.Now() or time()
+  B.owned = { t = now, sold = sold }
+  -- 2.5.32: kept per character (sold ones are still yours until the mail comes)
+  if C.db then
+    C.db.ahHeld = type(C.db.ahHeld) == "table" and C.db.ahHeld or {}
+    local items = {}
+    for id, n in pairs(active) do items[id] = n end
+    for id, n in pairs(sold) do items[id] = (items[id] or 0) + n end
+    C.db.ahHeld[C.charKey or "?"] = { t = now, items = items, sold = sold, soldMoney = soldMoney }
+    B.Forget()
+  end
+end
+-- everything the auction house holds of yours, over your characters' last looks (under 3 days old):
+-- { t = the oldest of those looks, items = { [id] = count } }, or nil without one
+function B.AHHeld()
+  local now, out, oldest = C.Now(), {}, nil
+  local sold, active, at, money = {}, {}, {}, {}
+  for ck, snap in pairs(C.db and type(C.db.ahHeld) == "table" and C.db.ahHeld or {}) do
+    if type(snap) == "table" and snap.t and now - snap.t < 3 * 86400 then
+      oldest = (not oldest or snap.t < oldest) and snap.t or oldest
+      at[ck] = snap.t
+      for id, n in pairs(snap.items or {}) do
+        out[id] = (out[id] or 0) + n
+        local sd = snap.sold and snap.sold[id] or 0
+        sold[id] = (sold[id] or 0) + sd
+        local sm = snap.soldMoney and snap.soldMoney[id]
+        if type(sm) == "table" then money[id] = money[id] or { 0, 0 }; money[id][1] = money[id][1] + sm[1]; money[id][2] = money[id][2] + sm[2] end
+        active[id] = (active[id] or 0) + math.max(0, n - sd)
+      end
+    end
+  end
+  -- (2.5.41: items = active + sold, as before; active and sold apart; at = each character's look)
+  return oldest and { t = oldest, items = out, active = active, sold = sold, soldMoney = money, at = at } or nil
+end
+C.On("OWNED_AUCTIONS_UPDATED", function() pcall(B.ReadOwned) end)
+C.On("AUCTION_HOUSE_SHOW", function()
+  if C.After and C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then
+    C.After(3, function() pcall(C_AuctionHouse.QueryOwnedAuctions, {}) end)
+  end
+end)
 function B.Rows()
   local out = {}
   local GREY, GOLD = "|cff9d9d9d", "|cffffc54a"
@@ -327,14 +418,15 @@ function B.Rows()
   table.sort(items, function(a, b) return a.last > b.last end)
   for _, it in ipairs(items) do
     local s, v = B.Summary(it.id), B.Verdict(it.id)
-    local secs = B.SecsEach(it.id)
-    local gph = s.sold >= 3 and B.PerHour(s.perUnit, secs) or nil -- (one sale is noise, as for the verdict)
     local r = C.Item and C.Item(it.id)
     local nm = (r and r.name) or (GetItemInfo and GetItemInfo(it.id)) or ("item " .. it.id)
     local word = v.kind == "keep" and "|cff40ff40keep making|r" or v.kind == "thin" and "|cffffd000thin|r" or v.kind == "stop" and "|cffff4040stop|r"
       or v.kind == "done" and (GREY .. "used, not sold|r") or v.kind == "stuck" and "|cffff8040not selling|r" or (GREY .. "still selling|r")
-    out[#out + 1] = { cols = { GOLD .. nm .. "|r" .. (s.est and (GREY .. " est.|r") or ""), tostring(s.made), tostring(s.sold), tostring(s.held), "",
-      money(s.deposits), signed(s.profit), signed(s.perUnit), signed(gph), word }, sort = { nm, s.made, s.sold, s.held, 0, s.deposits, s.profit, s.perUnit or 0, gph or -math.huge, 0 }, id = it.id, group = it.id, head = true }
+    -- 2.5.30 (Taylor: the auction house shows sales before the mail comes): sold, mail on its way.
+    -- Shown beside the name only: it counts in Sold once the mail is read.
+    local inMail = B.InMail(it.id)
+    out[#out + 1] = { cols = { GOLD .. nm .. "|r" .. (s.est and (GREY .. " est.|r") or "") .. (inMail > 0 and ("|cff7cfc00 +" .. inMail .. " sold, in the mail|r") or ""), tostring(s.made), tostring(s.sold), tostring(s.held), "",
+      money(s.deposits), signed(s.profit), signed(s.perUnit), word }, sort = { nm, s.made, s.sold, s.held, 0, s.deposits, s.profit, s.perUnit or 0, 0 }, id = it.id, group = it.id, head = true }
     local bs = B.For(it.id)
     for i = #bs, 1, -1 do
       local b = bs[i]
@@ -342,11 +434,69 @@ function B.Rows()
       if b.expired > 0 then notes[#notes + 1] = b.expired .. " expired" end
       if (b.gone or 0) > 0 then notes[#notes + 1] = b.gone .. " used or gone" end
       out[#out + 1] = { cols = { GREY .. "   " .. date("%b %d %H:%M", b.t) .. (#notes > 0 and (", " .. table.concat(notes, ", ")) or "") .. "|r",
-        tostring(b.made), tostring(b.sold), tostring(b.held), money(b.each) .. (b.est and (GREY .. " est.|r") or ""), money(b.deposits), signed(b.profit), signed(b.perUnit), signed(b.sold >= 3 and B.PerHour(b.perUnit, secs) or nil), "" },
-        sort = { nm, b.made, b.sold, b.held, b.each, b.deposits, b.profit, b.perUnit or 0, (b.sold >= 3 and B.PerHour(b.perUnit, secs)) or -math.huge, 0 }, id = it.id, group = it.id }
+        tostring(b.made), tostring(b.sold), tostring(b.held), money(b.each) .. (b.est and (GREY .. " est.|r") or ""), money(b.deposits), signed(b.profit), signed(b.perUnit), "" },
+        sort = { nm, b.made, b.sold, b.held, b.each, b.deposits, b.profit, b.perUnit or 0, 0 }, id = it.id, group = it.id }
     end
   end
   return out
+end
+
+-- 2.5.37 (Taylor: "I want to see if my efforts are being wasted right now"): every craft batch
+-- started since `since` (nil = all time): what it cost (materials and deposits), what it sold for
+-- after the AH cut, and what you kept or used yourself, valued at what it cost to make.
+-- total = sold + kept - spent (the same as the batches' profit added up).
+function B.Period(since)
+  local r = { spent = 0, sold = 0, kept = 0, total = 0, made = 0, nsold = 0, batches = 0 }
+  for _, bs in pairs(B.Build()) do
+    for _, b in ipairs(bs) do
+      if not since or (b.t or 0) >= since then
+        r.batches = r.batches + 1
+        r.made = r.made + (b.made or 0); r.nsold = r.nsold + (b.sold or 0)
+        -- what went into your own later crafts isn't spending or keeping: its cost moves into that
+        -- craft's batch (counting it in both would only puff up the two numbers)
+        local inner = (b.each or 0) * (b.inCraft or 0)
+        local pend = b.pending or 0
+        local pendMoney = 0
+        if pend > 0 then
+          local ah = B.AHHeld()
+          local m, n = ah and ah.soldMoney and ah.soldMoney[b.id], ah and ah.sold and ah.sold[b.id]
+          local mk = C.MarketItem and C.MarketItem(b.id) and C.MarketItem(b.id).m
+          local each = mk or b.each or 0
+          if type(m) == "table" and n and n > 0 and m[1] > 0 then
+            local a1, a2 = m[1] / n, m[2] / n
+            if mk and mk > 0 then each = (math.abs(math.log(a1 / mk)) < math.abs(math.log(a2 / mk))) and a1 or a2 else each = a1 end
+          end
+          pendMoney = math.floor(pend * each * 0.95)
+        end
+        r.spent = r.spent + (b.cost or 0) + (b.deposits or 0) - inner
+        r.sold = r.sold + (b.income or 0) + pendMoney
+        r.mail = (r.mail or 0) + pendMoney
+        -- "gone" (left your bags without a sale Kina saw) isn't kept: shown on its own
+        local gone = b.gone or 0
+        r.gone = (r.gone or 0) + (b.each or 0) * gone
+        r.kept = r.kept + (b.each or 0) * ((b.held or 0) + (b.used or 0) - pend - gone) - inner
+      end
+    end
+  end
+  -- units that left without a sale Kina saw (possibly sold with the sale missed, possibly used)
+  -- are left out of the total both ways: what they cost isn't counted as spent here
+  r.mail, r.gone = r.mail or 0, r.gone or 0
+  r.spent = r.spent - r.gone
+  r.total = r.sold + r.kept - r.spent
+  return r
+end
+-- the start of a period: "today" is since local midnight
+function B.Since(key)
+  local now = C.Now()
+  if key == "today" then
+    local t = date and date("*t", time and time() or now)
+    if t and time then
+      local mid = time({ year = t.year, month = t.month, day = t.day, hour = 0, min = 0, sec = 0 })
+      return now - ((time() or now) - mid)
+    end
+    return now - 86400
+  elseif key == 7 or key == 30 then return now - key * 86400 end
+  return nil
 end
 
 function B.Open() if C.OpenLedgerView then C.OpenLedgerView("crafts") end end

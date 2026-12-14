@@ -139,6 +139,14 @@ local STEPS = {
       .. "- Each season starts every track and its bonus over. Your titles and cosmetics stay.",
     open = mainTab("You", "you"), target = mainFrame, close = hideMain },
 
+  -- 2.5.44 (Taylor: "the tour should highlight it")
+  { id = "cosmetics", title = "Your cosmetics",
+    body = "The " .. G .. "Cosmetics|r button, bottom left of your profile: choose your title, the pet that stands on your profile, "
+      .. "and your window skin and ring. " .. G .. "Demo|r shows a skin running before you've earned it.",
+    rules = "- The Pets track (You > Pets) earns titles and two skins: Scarlet Rose at level 5, Scarlet Obsession at level 10.\n"
+      .. "- Everything you earn stays yours forever.",
+    open = mainTab("You", "you"), target = function() return C.UI and C.UI.cosmeticsButton or mainFrame() end, close = hideMain },
+
   { id = "settings", title = "Settings",
     body = "Switches for everything: data sharing with your group, farm options (the AH scan question, farm stats posted to party chat), "
       .. "sounds, the widget, and item tooltips.",

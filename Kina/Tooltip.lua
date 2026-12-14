@@ -16,6 +16,7 @@ local DIM   = { 0.60, 0.60, 0.60 }
 local GOOD  = { 0.40, 1.00, 0.50 }
 local WARN  = { 1.00, 0.55, 0.35 }
 
+local curSuffix -- 2.5.35: the hovered roll ("of the Falcon"), see C.SuffixOf
 local function money(cp) return (cp and cp > 0) and C.Money(cp) or "-" end
 
 local function matName(id)
@@ -166,8 +167,21 @@ local function addLines(tip, id)
   -- Auction
   local exactAH -- 2.1.13: the exact listing price, for the Best line
   local mi, who, scanT = C.MarketItem(id)
+  local sfx = curSuffix
+  local sxr = sfx and mi and mi.sxn and mi.sxn[sfx]
   if r.bind == 1 or r.bind == 4 then
     tip:AddDoubleLine("Auction", "soulbound: can't auction", LABEL[1], LABEL[2], LABEL[3], WARN[1], WARN[2], WARN[3])
+  elseif sfx then
+    if sxr then
+      tip:AddDoubleLine("Auction price (" .. sfx .. ")", C.Money(sxr[1]), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
+      tip:AddLine(string.format("   %d listed  ·  you keep about %s after the AH's 5%% cut", sxr[2] or 1, C.Money(math.floor(sxr[1] * 0.95))), DIM[1], DIM[2], DIM[3])
+      exactAH = sxr[1]
+    else
+      tip:AddDoubleLine("Auction (" .. sfx .. ")", "none in last scan", LABEL[1], LABEL[2], LABEL[3], DIM[1], DIM[2], DIM[3])
+    end
+    if mi and mi.m then
+      tip:AddLine(string.format("   Plain version (no bonus): %s, %d listed", C.Money(mi.m), mi.q or mi.n or 0), DIM[1], DIM[2], DIM[3])
+    end
   elseif (mi and mi.m) or (C.Transport and C.Transport.NeutralFresh() and C.Transport.NeutralItem(id)) then
     -- 2.1.0 (Taylor: "Auction Price (z) where z is which auction house wins the price less
     -- the fees and taxes"): what a sale keeps at the winning house, after its cut and the
@@ -228,7 +242,16 @@ local function addLines(tip, id)
   -- the recommendation (1.5.4: the same call as the disenchant edge rule when it can be
   -- disenchanted: DE has to beat the best sale by 10-20%)
   local d = C.DECall and C.DECall(id)
-  if d then
+  if sfx and r.bind ~= 1 and r.bind ~= 4 then
+    local ahKeep = sxr and math.floor(sxr[1] * 0.95) or 0
+    local de = (d and d.ev) or 0
+    local vend = (v and v > 0) and v or 0
+    local name, val = "Vendor", vend
+    if de > val then name, val = "Disenchant", de end
+    if ahKeep > val then name, val = "Auction house", sxr[1] end
+    if val > 0 then tip:AddDoubleLine("Best: " .. name, C.Money(val), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3]) end
+    d = nil
+  elseif d then
     local name = (d.call == "disenchant" and "Disenchant") or (d.call == "auction" and "Auction house") or "Vendor"
     tip:AddDoubleLine("Best: " .. name, C.Money((d.call == "auction" and exactAH) or d.best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
   else
@@ -322,12 +345,26 @@ end
 -- before other add-ons' whole-tooltip hooks); items without a sell price get it at the
 -- end as before. One block per hover (kept in a local table, never on the tooltip).
 local shown = setmetatable({}, { __mode = "k" })
+-- 2.5.35 (Taylor: "it definitely needs to say the exact version of greens"): the roll of a
+-- random-bonus item ("of the Falcon"), from the hovered link's own name (curSuffix, declared at the top)
+function C.SuffixOf(id, link)
+  if type(link) ~= "string" then return nil end
+  local nm = link:match("%[(.-)%]")
+  local base = (C.db and C.db.items and C.db.items[id] and C.db.items[id].name) or (GetItemInfo and GetItemInfo(id))
+  if nm and base and #nm > #base + 1 and nm:sub(1, #base) == base and nm:sub(#base + 1, #base + 1) == " " then
+    return nm:sub(#base + 2)
+  end
+  return nil
+end
 local function idOf(tip, data)
   local id = type(data) == "table" and tonumber(data.id) or nil
-  if not id and tip.GetItem then
-    local _, link = tip:GetItem()
-    if link and not (issecretvalue and issecretvalue(link)) then id = C.ItemIDFromLink(link) end
+  local link
+  if tip.GetItem then
+    local _, l = tip:GetItem()
+    if l and not (issecretvalue and issecretvalue(l)) then link = l end
   end
+  if not id and link then id = C.ItemIDFromLink(link) end
+  curSuffix = id and C.SuffixOf(id, link) or nil
   return id
 end
 -- 1.0.2 (Taylor: "I need either Vendor, AH, Disenchant in giant bold letters on the
@@ -362,8 +399,9 @@ local function handle(tip, data)
   if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end -- skip comparison tooltips
   if InCombatLockdown and InCombatLockdown() then return end
   local id = idOf(tip, data)
-  if not id or shown[tip] == id then return end
-  shown[tip] = id
+  local key = id and (curSuffix and (id .. ":" .. curSuffix) or id)
+  if not id or shown[tip] == key then return end
+  shown[tip] = key
   local ok, err = pcall(addLines, tip, id)
   if not ok and C.debug then C.Print("tooltip error: " .. tostring(err)) end
   tip:Show()
@@ -469,7 +507,7 @@ function C.TipOnlyKina(tip, name, keep, id)
   tip:SetAlpha(0)
 end
 
-C._TooltipAdd = addLines -- for tests
+C._TooltipAdd = function(tip, id, sfx) curSuffix = sfx; return addLines(tip, id) end -- for tests
 C._TipCallShow = function(tip, id) return showCall(tip, id) end
 local hooked = false
 local function install()

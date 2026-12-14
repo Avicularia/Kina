@@ -137,7 +137,11 @@ end
 ------------------------------------------------------------------ what a sale nets
 -- what selling one at Booty Bay keeps, the same way C.AHNet does for your own house
 local homeNet
+-- 2.5.29 (Taylor: "I want a sell neutral toggle... off since product hardly sells on that AH and
+-- its messing with all my numbers"): Booty Bay counts as a place to sell only when you turn it on
+function T.SellNeutral() return C.settings and C.settings.sellNeutral == true end
 function T.BBNet(id)
+  if not T.SellNeutral() then return nil end
   local mi = T.NeutralItem(id)
   if not (mi and mi.m and mi.m > 0) then return nil end
   local r = C.Item and C.Item(id)

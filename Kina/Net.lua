@@ -664,7 +664,7 @@ end
 local function announce()
   if not (N.IAmDeveloper() and N.Enabled()) then return end
   local l = N.MyLook()
-  local msg = string.format("O|%s|%s|%d|%d|%s|%s", tostring(C.version), l.standing, l.level, l.recruits,
+  local msg = string.format("O|%s|%s|%d|%d|%s|%s", tostring(C.Update and C.Update.Announced and C.Update.Announced() or C.version), l.standing, l.level, l.recruits,
     l.bond and tostring(math.floor(l.bond)) or "", l.class or "")
   N.Broadcast(msg)
   -- 2.1.13 (Taylor: Scàrlet's feedback from yesterday never arrived): if the network

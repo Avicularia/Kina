@@ -10,6 +10,32 @@ local S = {}
 C.Skin = S
 
 local PATH = "Interface\\AddOns\\Kina\\Media\\UI\\"
+-- 2.5.44 (Taylor: "when we make full ui skins ... they need to be made to replace every stock
+-- forged iron border. This should be a modular process"): a skin is a folder under Media\UI
+-- holding its own copy of any piece (frame, buttons, tabs, header, rows, tiles, scrollbar,
+-- leather); a piece a skin doesn't have stays iron. Buttons and panels, drawn in code, take
+-- the skin's colours. Earned skins only; chosen in Cosmetics; applied with a /reload.
+S.SKINS = {
+  rose = { name = "Scarlet Rose", need = 5, btn = { normal = { 0.40, 0.06, 0.05, 0.17, 0.02, 0.02 }, over = { 0.58, 0.10, 0.07, 0.26, 0.03, 0.03 },
+    down = { 0.20, 0.03, 0.02, 0.30, 0.05, 0.04 }, sel = { 0.72, 0.16, 0.08, 0.38, 0.06, 0.04 } }, rim = { 1, 0.8, 0.38 }, panel = { 0.09, 0.015, 0.012, 0.72 }, text = { 1, 0.88, 0.7 } },
+  obsession = { name = "Scarlet Obsession", need = 10, petals = true, btn = { normal = { 0.46, 0.05, 0.12, 0.19, 0.02, 0.05 }, over = { 0.64, 0.09, 0.18, 0.28, 0.03, 0.07 },
+    down = { 0.22, 0.02, 0.06, 0.34, 0.04, 0.09 }, sel = { 0.78, 0.14, 0.24, 0.42, 0.05, 0.10 } }, rim = { 1, 0.82, 0.45 }, panel = { 0.10, 0.012, 0.03, 0.72 }, text = { 1, 0.86, 0.86 } },
+}
+function S.Earned(key)
+  local sk = S.SKINS[key]
+  return sk ~= nil and ((C.Pets and C.Pets.BestLevel and C.Pets.BestLevel()) or 0) >= sk.need
+end
+-- the skin in use (set at load: a /reload applies a new choice)
+local current
+function S.Current()
+  if current == nil then
+    local k = C.db and C.db.skin
+    current = (k and S.Earned(k)) and k or false
+  end
+  return current or nil
+end
+function S.Dir(key) key = key or S.Current(); return key and (key .. "\\") or "" end
+local function skinOf(opts) return (opts and opts.skin) or S.Current() end
 
 function S.On()
   return C.settings ~= nil and C.settings.look ~= "classic" and C.SkinData ~= nil and C.SkinData.frame ~= nil
@@ -41,10 +67,11 @@ function Nine:get()
     self.pool[self.used] = t
   end
   t:ClearAllPoints()
-  t:SetTexture(PATH .. self.piece)
+  local sk = skinOf(self.opts)
+  t:SetTexture(PATH .. S.Dir(sk) .. self.piece)
   -- 0.9.16 (Taylor): the banner/logo gold. The art files stay as they are (locked); their
-  -- gold is warmed as it's drawn. The iron frame keeps its own colour.
-  if self.piece ~= "frame" then t:SetVertexColor(1, 0.86, 0.62) else t:SetVertexColor(1, 1, 1) end
+  -- gold is warmed as it's drawn. The iron frame keeps its own colour. (A skin: as painted.)
+  if self.piece ~= "frame" and not sk then t:SetVertexColor(1, 0.86, 0.62) else t:SetVertexColor(1, 1, 1) end
   if self.opts.alpha then t:SetAlpha(self.opts.alpha) end
   t:Show()
   return t
@@ -147,7 +174,7 @@ function Nine:SetPiece(piece)
   self.piece = piece
   if a and b and a.tw == b.tw and a.th == b.th and a.w == b.w and a.h == b.h and self.key then
     -- same size and slices (the 4 button states, the 3 tabs): just swap the texture
-    for i = 1, self.used do self.pool[i]:SetTexture(PATH .. piece) end
+    for i = 1, self.used do self.pool[i]:SetTexture(PATH .. S.Dir(skinOf(self.opts)) .. piece) end
     self.key = piece .. self.key:match("(:.*)$")
     return
   end
@@ -166,8 +193,10 @@ function S.Frame(f, border, bg)
     fill:SetPoint("TOPLEFT", 2, -2); fill:SetPoint("BOTTOMRIGHT", -2, 2)
     -- 1.5.5: a textured dark background (leather and stone), still solid
     fill:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\bg_texture"); fill:SetVertexColor(1, 1, 1, 1)
+    if S.Current() then fill:SetTexture(PATH .. S.Dir() .. "leather") end
     f.kinaFill = fill
   end
+  if S.Current() and S.Effects then pcall(S.Effects, f, S.Current()) end
   local holder = CreateFrame("Frame", nil, f)
   holder:SetAllPoints(f)
   holder:SetFrameLevel(f:GetFrameLevel() + 30)
@@ -213,15 +242,18 @@ function S.Button(b, border)
   b.kinaSkin = { fill = fill, rim = rim }
   local function state()
     hideRegions(b)
-    local c = BTN.normal
-    if b.kinaSel then c = BTN.sel elseif b.kinaDown then c = BTN.down elseif b.kinaOver then c = BTN.over end
+    local sk = S.SKINS[b.kinaSkinKey or S.Current() or ""]
+    local P = sk and sk.btn or BTN
+    local c = P.normal
+    if b.kinaSel then c = P.sel elseif b.kinaDown then c = P.down elseif b.kinaOver then c = P.over end
     grad(fill, c)
     local bright = (b.kinaOver or b.kinaSel) and 1 or 0.8
-    for _, t in ipairs(rim) do t:SetColorTexture(1 * bright, 0.65 * bright, 0.13 * bright, 0.95) end
+    local rc = sk and sk.rim or { 1, 0.65, 0.13 }
+    for _, t in ipairs(rim) do t:SetColorTexture(rc[1] * bright, rc[2] * bright, rc[3] * bright, 0.95) end
     local fs = b.GetFontString and b:GetFontString()
     local off = b.IsEnabled and not b:IsEnabled()
     b:SetAlpha(off and 0.45 or 1)
-    if fs then if b.kinaSel then fs:SetTextColor(1, 0.77, 0.25) else fs:SetTextColor(0.96, 0.84, 0.59) end end
+    if fs then if b.kinaSel then fs:SetTextColor(1, 0.77, 0.25) elseif sk then fs:SetTextColor(sk.text[1], sk.text[2], sk.text[3]) else fs:SetTextColor(0.96, 0.84, 0.59) end end
   end
   b.kinaState = state
   b:HookScript("OnEnter", function() b.kinaOver = true; state() end)
@@ -246,6 +278,8 @@ function S.Panel(f, border)
   local fill = f:CreateTexture(nil, "BACKGROUND", nil, 1)
   fill:SetPoint("TOPLEFT", 1, -1); fill:SetPoint("BOTTOMRIGHT", -1, 1)
   fill:SetColorTexture(0.035, 0.03, 0.025, 0.66)
+  local skp = S.SKINS[S.Current() or ""]
+  if skp then fill:SetColorTexture(skp.panel[1], skp.panel[2], skp.panel[3], skp.panel[4]) end
   for _, p in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
     local t = f:CreateTexture(nil, "BORDER"); t:SetColorTexture(0.52, 0.35, 0.11, 1)
     t:SetPoint(p[1]); t:SetPoint(p[2]); if p[3] then t:SetHeight(1) else t:SetWidth(1) end
@@ -322,14 +356,14 @@ function S.Grip(grip)
     grip:SetFrameLevel(p:GetFrameLevel() + 40)
   end
   local t = grip:CreateTexture(nil, "ARTWORK")
-  t:SetAllPoints(); t:SetTexture(PATH .. "scroll_knob")
+  t:SetAllPoints(); t:SetTexture(PATH .. S.Dir() .. "scroll_knob")
   local d = C.SkinData.scroll_knob
   t:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th)
   t:SetAlpha(1)
   -- 1.0.5 (Taylor: make the draggables easier to notice): a soft gold glow on the knob
   local g = grip:CreateTexture(nil, "OVERLAY")
   g:SetPoint("CENTER", t, "CENTER"); g:SetSize(34, 34)
-  g:SetTexture(PATH .. "scroll_knob"); g:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th); g:SetBlendMode("ADD"); g:SetVertexColor(1, 0.7, 0.25); g:SetAlpha(0.4)
+  g:SetTexture(PATH .. S.Dir() .. "scroll_knob"); g:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th); g:SetBlendMode("ADD"); g:SetVertexColor(1, 0.7, 0.25); g:SetAlpha(0.4)
   grip.kinaKnob = t
   grip:HookScript("OnEnter", function() g:SetAlpha(1) end)
   grip:HookScript("OnLeave", function() g:SetAlpha(0.4) end)
@@ -355,7 +389,7 @@ function S.Scrollbar(parent, onScroll)
   thumb:SetSize(22, 26) -- (1.0.5: bigger, easier to see and grab)
   if S.On() then
     sb.track = S.Nine(sb, "scroll_track", 16, { layer = "BACKGROUND" })
-    thumb:SetTexture(PATH .. "scroll_knob")
+    thumb:SetTexture(PATH .. S.Dir() .. "scroll_knob")
     local d = C.SkinData.scroll_knob
     thumb:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th)
   else
@@ -366,7 +400,7 @@ function S.Scrollbar(parent, onScroll)
   -- 1.0.5: a glow on the knob when the mouse is over the bar or dragging it
   local glow = sb:CreateTexture(nil, "OVERLAY", nil, 1)
   glow:SetPoint("CENTER", thumb, "CENTER"); glow:SetSize(34, 38)
-  if S.On() then local d = C.SkinData.scroll_knob; glow:SetTexture(PATH .. "scroll_knob"); glow:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th)
+  if S.On() then local d = C.SkinData.scroll_knob; glow:SetTexture(PATH .. S.Dir() .. "scroll_knob"); glow:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th)
   else glow:SetColorTexture(1, 0.75, 0.3, 1) end
   glow:SetBlendMode("ADD"); glow:SetVertexColor(1, 0.7, 0.25); glow:SetAlpha(0.35)
   sb:SetScript("OnEnter", function() glow:SetAlpha(0.9) end)

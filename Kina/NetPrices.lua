@@ -682,6 +682,86 @@ function NP.Codec.UnpackItems(s)
   end
   return out
 end
+-- 2.5.48 (Taylor: "I need my professions pages prices to always be up to date, these should be
+-- second priority after inventory prices, and both should always, always remain updated"):
+-- while a profession window is open, every item it shows (finished items and reagents) whose price
+-- is over 10 minutes old, or that has no price at all, goes out the same way as the bags, right
+-- behind them: on opening, then every minute. Items never seen listed are asked for too.
+-- 2.5.48b (Taylor: "Profession window prices need to be kept fresh at all times whether the
+-- window is open or not"): every recipe any of your characters knows (what it makes and what
+-- goes into it) is kept fresh the same way all the time, every 3 minutes, behind the bags;
+-- while a profession window is open its items go every minute.
+NP.PROF_EVERY = 60
+NP.PROF_IDLE = 180
+local knownSet, knownAt = nil, 0
+function NP.ResetKnown() knownSet = nil end
+function NP.KnownCraftItems()
+  local now = GetTime and GetTime() or 0
+  if knownSet and now - knownAt < 600 then return knownSet end
+  local set = {}
+  local cat = C.RecipeCatalog and C.RecipeCatalog() or {}
+  local mine = {}
+  for spell in pairs(C.char and C.char.known or {}) do mine[spell] = true end
+  for spell, r in pairs(C.db and C.db.recipes or {}) do
+    if type(r) == "table" and type(r.owners) == "table" and next(r.owners) then mine[spell] = true end
+  end
+  for spell in pairs(mine) do
+    local r = cat[spell]
+    if r and r.out then
+      set[r.out] = true
+      for rid in pairs(r.reagents or {}) do set[rid] = true end
+    end
+  end
+  knownSet, knownAt = set, now
+  return set
+end
+local profWanted, lastProf = {}, 0
+function NP.WantProf(id) if id then profWanted[id] = true end end
+local function profIds()
+  local out, newest = {}, 0
+  local seen = {}
+  local function add(id)
+    if seen[id] then return end
+    seen[id] = true
+    local r = C.Item and C.Item(id)
+    if r and (r.bind == 1 or r.bind == 4) then return end
+    local _, _, t = C.MarketItem(id)
+    if not t or C.Now() - t > NP.BAG_OLDER then
+      out[#out + 1] = id
+      if t and t > newest then newest = t end
+    end
+  end
+  local cp = C.CraftPrices
+  for id in pairs(cp and cp.shownIds or {}) do add(id) end
+  for id in pairs(profWanted) do add(id) end
+  for id in pairs(NP.KnownCraftItems()) do add(id) end
+  table.sort(out)
+  return out, newest
+end
+NP._profIds = profIds
+function NP.AskProf(force)
+  if not NP.Enabled() then return false end
+  if IsInInstance and IsInInstance() then return false end
+  if InCombatLockdown and InCombatLockdown() then return false end
+  local cp = C.CraftPrices
+  local open = cp and cp.Shown and cp.Shown() > 0
+  local now = GetTime and GetTime() or 0
+  if not force and now - lastProf < (open and NP.PROF_EVERY or NP.PROF_IDLE) then return false end
+  if now - lastBag < 2 then return false end -- (the bag ask goes first; this one follows)
+  lastProf = now
+  local ids, newest = profIds()
+  profWanted = {}
+  if #ids == 0 then return false end
+  bagAsk = (bagAsk % 1295) + 1
+  local tag = b36(bagAsk + math.random(0, 1295) * 1296)
+  for i = 1, #ids, NP.BAG_MAX do
+    local part = {}
+    for k = i, math.min(#ids, i + NP.BAG_MAX - 1) do part[#part + 1] = b36(ids[k]) end
+    Net().BroadcastBulk("PB|" .. tag .. "|" .. b36(newest) .. "|" .. table.concat(part, ","))
+  end
+  NP.stats.asked = NP.stats.asked + #ids
+  return true
+end
 local pendingBag = {}
 local function onBagAsk(from, f)
   if not NP.Enabled() or (IsInInstance and IsInInstance()) then return end
@@ -723,6 +803,17 @@ NP._bagAsk, NP._bagAnswer = onBagAsk, onBagAnswer
 if C.After then
   local function tick() pcall(NP.AskBags); C.After(30, tick) end
   C.After(60, tick)
+  -- the profession window's ask: checked every 10 seconds, sent at most once a minute (and as
+  -- soon as a profession window opens)
+  local wasOpen = false
+  local function ptick()
+    local cp = C.CraftPrices
+    local open = cp and cp.Shown and cp.Shown() > 0
+    pcall(NP.AskProf, open and not wasOpen)
+    wasOpen = open
+    C.After(10, ptick)
+  end
+  C.After(15, ptick)
 end
 
 ------------------------------------------------------------------ start

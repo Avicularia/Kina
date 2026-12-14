@@ -281,7 +281,7 @@ do
       if InCombatLockdown and InCombatLockdown() and tries < 60 then return C.After(5, go) end
       local msg = C.FarmEndLine(s)
       if not msg then return end
-      pcall(SendChatMessage, msg, (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
+      C.SafeChat(msg, (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
     end
     -- a few seconds: the split and the best drop are filed by then
     C.After(4, go)
@@ -292,7 +292,7 @@ do
   function C.FarmStartLine(s)
     local users = math.max(1, C.KinaUsersInGroup and C.KinaUsersInGroup() or 1)
     local where = (GetInstanceInfo and IsInInstance and select(2, IsInInstance()) ~= "none" and GetInstanceInfo()) or (GetRealZoneText and GetRealZoneText()) or ""
-    local msg = "Kina farm tracker (" .. users .. (users == 1 and " user" or " users") .. "): farm started" .. (where ~= "" and (" in " .. where) or "")
+    local msg = "Kina - Gold & Farming Intelligence (" .. users .. (users == 1 and " user" or " users") .. "): farm started" .. (where ~= "" and (" in " .. where) or "")
       .. ". Tracking gold/h, XP/h, kills and the best drop for the group"
     -- a hot mob nearby makes a good opener
     local N = C.HotNudge
@@ -315,7 +315,7 @@ do
         if (s.sync.leader:match("^[^%-]+")) ~= me then return end
       end
       if InCombatLockdown and InCombatLockdown() and tries < 60 then return C.After(5, go) end
-      pcall(SendChatMessage, C.FarmStartLine(s), (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
+      C.SafeChat(C.FarmStartLine(s), (IsInRaid and IsInRaid()) and "RAID" or "PARTY")
     end
     -- (a few seconds: the shared farm and its leader are set by then)
     C.After(3, go)
@@ -324,7 +324,7 @@ do
     local r = C.FarmRate(s)
     if not r then return nil end
     local users = math.max(C.KinaUsersInGroup(), r.users or 1)
-    local parts = { "Kina farm tracker (" .. users .. (users == 1 and " user" or " users") .. "): " .. plain(r.net * 3600 / r.secs) .. "/h" }
+    local parts = { "Kina - Gold & Farming Intelligence (" .. users .. (users == 1 and " user" or " users") .. "): " .. plain(r.net * 3600 / r.secs) .. "/h" }
     local xph = C.GameXPPerHour and C.GameXPPerHour(s) or 0
     if xph and xph > 0 then parts[#parts + 1] = shortN(xph) .. " XP/h" end
     if (r.kills or 0) > 0 then parts[#parts + 1] = r.kills .. " kills" end
@@ -348,7 +348,7 @@ do
     end
     if r.net < 1 then return false end
     local chan = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
-    pcall(SendChatMessage, msg, chan)
+    C.SafeChat(msg, chan)
     return true
   end
   local f = CreateFrame("Frame")

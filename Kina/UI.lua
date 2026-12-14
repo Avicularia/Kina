@@ -306,7 +306,71 @@ end
 -- filling itself from Hot Farms; 2) Kina Discoveries: multi-step farms the discovery script
 -- worked out (Discoveries.lua). Click a row for details, right-click to route there.
 local farmsCache
-tabs.Farms = function()
+local farmsList
+tabs.Farms = function() return farmsList() end
+-- 2.5.42 (Taylor: "it needs to be under the You tab since its a personal track"): the You tab's
+-- Pets and Pet track pages (tabs.You)
+-- 2.5.40 (Taylor: "a tab under farms that is for pet farms"): every pet Kina knows, how to get
+-- it, what it's worth to your Pets track; click one for the plan and its model
+tabs.PetList = function()
+  local PT = C.Pets
+  if not PT then return "", {}, {}, {} end
+  local q = ui.search.You
+  local out = {}
+  local order = { vendor = 1, craft = 2, drop = 3, unknown = 4 }
+  for _, p in ipairs(PT.Data()) do
+    local s = PT.SRC[p.src] or PT.SRC.unknown
+    local where = p.src == "drop" and ((p.mob or "?") .. ", " .. (p.zone or "")) or p.src == "craft" and (p.who or "") or (p.src == "vendor" and ((p.who or "?") .. ", " .. (p.zone or ""))) or "|cff9d9d9dnot published yet|r"
+    if not (q and q:find("%S")) or C.LooseMatch(q, p.pet) or C.LooseMatch(q, where) or C.LooseMatch(q, s[1]) then
+      local own = PT.Owned(p.item)
+      local mi = C.MarketItem and C.MarketItem(p.item)
+      local cost = p.src == "vendor" and p.price and C.Money(p.price) or (mi and mi.m and ("|cff9d9d9dAH|r " .. C.Money(mi.m))) or "|cff6d6d6d-|r"
+      local nm = (own and "|cff7a7a7a" or ((p.src == "drop" or p.src == "unknown") and "|cffc58cff" or "|cffffffff")) .. p.pet .. "|r"
+      out[#out + 1] = { pet = p.item,
+        cols = { "", nm, "|cff" .. s[2] .. s[1] .. "|r", where, cost, string.format("|cffffd24a%d|r |cff9d9d9dx%d|r", PT.XPOf(p), p.mult or 1), own and "|cff40ff40yes|r" or "|cff6d6d6d-|r" },
+        sort = { 0, p.pet, order[p.src] or 9, where, p.price or (mi and mi.m) or 0, PT.XPOf(p), own and 1 or 0 } }
+    end
+  end
+  -- 2.5.49: pets from your Pet Journal that aren't on Kina's list (promotions, collector's editions, ...)
+  for _, e in ipairs(PT.ExtraList and PT.ExtraList() or {}) do
+    if not (q and q:find("%S")) or C.LooseMatch(q, e.pet) then
+      local s = PT.SRC[e.src] or PT.SRC.unknown
+      out[#out + 1] = { petName = e.pet,
+        cols = { "", "|cff7a7a7a" .. e.pet .. "|r", "|cff" .. s[2] .. s[1] .. "|r", "|cff9d9d9dfrom your Pet Journal|r", "|cff6d6d6d-|r",
+          string.format("|cffffd24a%d|r |cff9d9d9dx%d|r", PT.XPOf(e), e.mult or 1), "|cff40ff40yes|r" },
+        sort = { 0, e.pet, order[e.src] or 9, "", 0, PT.XPOf(e), 1 } }
+    end
+  end
+  if not ui.sort.You then ui.sort.You = { col = 3, desc = false } end
+  local have, all = PT.Count()
+  local lv = PT.Level()
+  local head = string.format("You have |cffffd24a%d of %d|r pets  ·  Pets level %d  ·  click a pet for how to get it", have, all, lv)
+  if ui.youBar then ui.youBar.info:SetText(head) end
+  return "", { "", "Pet", "Source", "Where", "Cost", "Pets XP", "Have" }, { 0, 10, 220, 310, 560, 650, 735 }, out, { top = 6 }
+end
+-- the Pets track: the ladder, the titles, what's next
+tabs.PetTrack = function()
+  local PT = C.Pets
+  if not PT then return "", {}, {}, {} end
+  local xp, lv = PT.XP(), PT.Level()
+  local tiers = PT.Tiers()
+  local out = {}
+  for i, at in ipairs(tiers) do
+    local done = lv >= i
+    local unlock = (i == 5 and "  |cffff6a3c+ Scarlet Rose skin|r") or (i == 10 and "  |cffff6a3c+ Scarlet Obsession skin|r") or ""
+    out[#out + 1] = { cols = { "", (done and "|cff40ff40" or "|cff9d9d9d") .. "Level " .. i .. "|r",
+      BreakUpLargeNumbers and BreakUpLargeNumbers(at) or tostring(at),
+      (done and "|cffffd24a" or "|cffbfbfbf") .. PT.TITLES[i] .. "|r" .. unlock,
+      done and "|cff40ff40done|r" or string.format("|cff9d9d9d%s to go|r", BreakUpLargeNumbers and BreakUpLargeNumbers(at - xp) or tostring(at - xp)) },
+      sort = { i, i, at, i, i }, fixed = true }
+  end
+  local nx = tiers[lv + 1]
+  local head = string.format("Pets track: level |cffffd24a%d|r  ·  %s pet XP%s  ·  |cff40ff40+%d%% to all Renown you earn|r  ·  titles stay yours forever",
+    lv, BreakUpLargeNumbers and BreakUpLargeNumbers(xp) or tostring(xp), nx and (" (next level at " .. (BreakUpLargeNumbers and BreakUpLargeNumbers(nx) or nx) .. ")") or "", lv)
+  if ui.youBar then ui.youBar.info:SetText((head:gsub("^Pets track: ", ""))) end
+  return "", { "", "Level", "Pet XP", "Title and reward", "" }, { 0, 10, 110, 200, 640 }, out, { top = 6 }
+end
+farmsList = function()
   local H, FW = C.Hot, C.FarmWorth
   local L = (UnitLevel and UnitLevel("player")) or 1
   local key = tostring(C.market and C.market.scanTime) .. ":" .. L .. ":" .. tostring(C.settings.hotElites) .. tostring(C.settings.hotDungeons) .. tostring(C.settings.hotSkins)
@@ -1407,12 +1471,12 @@ if C.PUBLIC then
     if view == "crafts" and C.Batches then
       -- 2.5.8 (Taylor: "I need a way to track ROI"): every craft batch, what it cost, what it sold for
       local rows = C.Batches.Rows()
-      local head = GOLDC .. "Crafts|r " .. GREY .. "your batches, cost to sale and gold an hour (Help > Am I making money?)|r"
+      local head = GOLDC .. "Crafts|r " .. GREY .. "your batches, cost to sale (Help > Am I making money?)|r"
       if #rows == 0 then
-        rows = { { cols = { GREY .. "Craft something: Kina starts a batch with the first one.|r", "", "", "", "", "", "", "", "", "" }, sort = { "", 0, 0, 0, 0, 0, 0, 0, 0, 0 } } }
+        rows = { { cols = { GREY .. "Craft something: Kina starts a batch with the first one.|r", "", "", "", "", "", "", "", "" }, sort = { "", 0, 0, 0, 0, 0, 0, 0, 0 } } }
       end
-      return head, { "Item / batch", "Made", "Sold", "Held", "Cost each", "Deposits", "Profit", "Each", "Gold/hr", "Verdict" },
-        { 0, 230, 280, 330, 380, 470, 545, 625, 690, 765 }, rows, {}
+      return head, { "Item / batch", "Made", "Sold", "Held", "Cost each", "Deposits", "Profit", "Each", "Verdict" },
+        { 0, 250, 300, 350, 400, 500, 580, 670, 750 }, rows, {}
     end
     if view == "flow" then
       local inn, outg = C.Books.Flow(ui.ledgerDays)
@@ -1470,24 +1534,23 @@ if C.PUBLIC then
       return string.format("%sXP:|r Kina level %s, %d XP  %s·|r  %sStanding:|r %s, %d rep %s(unverified)|r", GOLDC, C.Rep.Roman(m.level), m.xp, GREY, GOLDC, m.standing or "Unproven", m.rep or 0, GREY),
         { "When", "What", "Note", "XP" }, { 0, 70, 560, 700 }, out, {}
     end
+    -- 2.5.41 (Taylor: "I don't need the Your share, collected, paid, open, renown. Just Farmed,
+    -- and then add a party total"): what you farmed, and what the whole party made with you
     local rows, tot = C.Books.Farms(ui.ledgerDays)
+    local mineT, partyT = 0, 0
     for _, r in ipairs(rows) do
-      local st = (#r.debts == 0) and (GREY .. "EVEN|r") or (r.open and (ORANGE .. "OPEN|r") or (GREEN .. "SETTLED|r"))
-      out[#out + 1] = { book = r.s, cols = { day(r.t), r.label .. "  " .. st, tostring(r.players), money(r.farmed), money(r.share), money(r.collected),
-        r.toCollect >= 1 and (ORANGE .. money(r.toCollect) .. "|r") or money(0), money(r.paid), r.owe >= 1 and (ORANGE .. money(r.owe) .. "|r") or money(0),
-        r.xp > 0 and ("+" .. r.xp) or (GREY .. "-|r") },
-        sort = { r.t or 0, r.label, r.players, r.farmed, r.share, r.collected, r.toCollect, r.paid, r.owe, r.xp } }
+      local st = (#r.debts == 0) and "" or (r.open and ("  " .. ORANGE .. "OPEN|r") or ("  " .. GREEN .. "SETTLED|r"))
+      local you = r.share or r.farmed or 0
+      mineT, partyT = mineT + you, partyT + (r.farmed or 0)
+      out[#out + 1] = { book = r.s, cols = { day(r.t), r.label .. st, tostring(r.players), GOLDC .. money(you) .. "|r",
+        (r.players or 1) > 1 and money(r.farmed) or (GREY .. "solo|r") },
+        sort = { r.t or 0, r.label, r.players, you, r.farmed } }
     end
-    local head = string.format("%sFarms, %s:|r farmed %s, collected %s, %sto collect %s|r, paid %s, %syou owe %s|r, XP +%d (%d waiting)   %s(click a farm for its details)|r",
-      GOLDC, period(), money(tot.farmed), money(tot.collected), ORANGE, money(tot.toCollect), money(tot.paid), ORANGE, money(tot.owe), tot.xp, tot.waiting, GREY)
-    local share = 0; for _, r in ipairs(rows) do share = share + (r.share or 0) end
-    local open = (tot.owe or 0) >= 1 and (ORANGE .. "you owe " .. money(tot.owe) .. "|r") or ((tot.toCollect or 0) >= 1 and (GOLDC .. money(tot.toCollect) .. " owed|r") or (GREEN .. "none|r"))
-    return GOLDC .. "Farms, " .. period() .. "|r  " .. GREY .. "click a farm for its details|r", { "Date", "Farm", "Players", "Farmed", "Your share", "Collected", "To collect", "Paid", "You owe", "XP" },
-      { 0, 46, 210, 260, 345, 430, 515, 600, 680, 760 }, out,
+    return GOLDC .. "Farms, " .. period() .. "|r  " .. GREY .. "click a farm for its details|r", { "Date", "Farm", "Players", "You farmed", "Party total" },
+      { 0, 46, 330, 420, 560 }, out,
       { empty = GOLDC .. "No farms yet|r\n\nPress " .. GOLDC .. "Start|r on the Kina widget when you go farming, alone or with friends.\n"
-          .. "Every farm shows up here: what it made, your share, any debts, and the Renown it earned.",
-        tiles = { { "Farmed", GOLDC .. money(tot.farmed) .. "|r" }, { "Your share", GOLDC .. money(share) .. "|r" }, { "Collected", GREEN .. money(tot.collected) .. "|r" },
-          { "Paid", money(tot.paid) }, { "Open", open }, { "Renown", "|cff4fc3f7+" .. (tot.xp or 0) .. "|r", (tot.waiting or 0) > 0 and (tot.waiting .. " waiting") or nil } } }
+          .. "Every farm shows up here: what you farmed, and what your whole party made.",
+        tiles = { { "Farmed", GOLDC .. money(mineT) .. "|r" }, { "Party total farmed", "|cffffe08a" .. money(partyT) .. "|r", "everyone in your farms, together" } } }
   end
 end
 
@@ -2991,6 +3054,9 @@ end
 -- 1.5.2: the You tab has three pages: Overview, Commendations, Farm stats
 tabs.You = function()
   local v = ui.youView or "you"
+  if ui.youBar and ui.youBar.info then ui.youBar.info:SetText("") end
+  if v == "youPets" then return tabs.PetList() end
+  if v == "youPetTrack" then return tabs.PetTrack() end
   if v == "youBoard" then
     if C.Board and C.Board.Ask then pcall(C.Board.Ask) end -- 2.1.14: anything newer out there?
     return tabs.Board()
@@ -3006,6 +3072,7 @@ tabs.Board = function()
   if not (Bd and PG) then return "", {}, {}, {}, {} end
   local q = ui.search["You"]
   local out = {}
+  local blankN = 0
   local all = Bd.Ranked("r")
   for _, x in ipairs(all) do
     local _, cur = PG.Rank(x.r or 0)
@@ -3013,9 +3080,14 @@ tabs.Board = function()
     local cc = x.c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[x.c]
     local full = C.FullName and (x.me and not x.p and C.FullName(nil) or C.FullName(x.n)) or tostring(x.n)
     if x.p == 2 then full = Bd.Shown(x) end -- (2.5.0: anonymous)
-    local nm = (cc and cc.colorStr and ("|c" .. cc.colorStr) or "|cffffffff") .. full .. "|r" .. (x.me and " |cff9d9d9d(you)|r" or "")
     -- 2.1.14 (Taylor): one row per account; its other characters and its guild
     local chars = x.chars or {}
+    -- 2.5.37: the founder's row glows gold and says so (any of the founder's characters)
+    local founder = x.p ~= 2 and C.IsFounder and C.IsFounder(tostring(x.n))
+    if not founder and x.p ~= 2 and C.IsFounder then for _, ch in ipairs(chars) do if C.IsFounder(ch.n) then founder = true end end end
+    -- (2.5.37b, Taylor: "not digging that"): the game's crown before the name, no wrapping tag
+    local nm = (founder and "|TInterface\\GroupFrame\\UI-Group-LeaderIcon:13:13:0:0|t |cffffe08a" or (cc and cc.colorStr and ("|c" .. cc.colorStr) or "|cffffffff")) .. full .. "|r"
+      .. (x.me and " |cff9d9d9d(you)|r" or "")
     local alts = {}
     for _, ch in ipairs(chars) do if ch.n:lower() ~= tostring(x.n):lower() then alts[#alts + 1] = ch end end
     if #alts > 0 then nm = nm .. " |cff9d9d9d+" .. #alts .. "|r" end
@@ -3034,21 +3106,34 @@ tabs.Board = function()
       for _, ch in ipairs(chars) do if C.LooseMatch(q, ch.n) then altHit = true end end
       if x.gu and C.LooseMatch(q, x.gu) then altHit = true end
     end
-    local from = x.me and "|cff6ee678you, now|r" or (Bd.Ago(x.t) .. (x.via and ("|cff9d9d9d via " .. x.via .. "|r") or "|cff9d9d9d, their Kina|r"))
-    if not (q and q:find("%S")) or altHit or C.LooseMatch(q, tostring(x.n)) or C.LooseMatch(q, full) or C.LooseMatch(q, cur.title) then
-      out[#out + 1] = { who = (x.p ~= 2) and x.n or nil, me = x.me,
-        tip = x.me and "You (your numbers right now)." or ((x.via and ("Passed on by " .. x.via .. ": these are the numbers " .. x.via .. "'s Kina last heard, from " .. Bd.Ago(x.t) .. ".")
+    -- 2.5.30 (Taylor: "The leaderboard looks pretty low budget"): when, short (who passed it on is
+    -- in the tooltip); a dash for nothing yet; players with no numbers at all are tucked away
+    local from = x.me and "|cff6ee678now|r" or ("|cff9d9d9d" .. Bd.Ago(x.t) .. "|r")
+    local blank = not x.me and (x.r or 0) == 0 and (x.g or 0) == 0 and (x.f or 0) == 0
+    if (x.r or 0) == 0 then title = "|cff6d6d6d-|r" end
+    if blank and not ui.boardAll and not (q and q:find("%S")) then blankN = blankN + 1
+    elseif not (q and q:find("%S")) or altHit or C.LooseMatch(q, tostring(x.n)) or C.LooseMatch(q, full) or C.LooseMatch(q, cur.title) then
+      out[#out + 1] = { who = (x.p ~= 2) and x.n or nil, me = x.me, founder = founder or nil,
+        tip = (founder and ("|cffff8000Founder of Kina|r  |cffffd24amade Kina - Gold & Farming Intelligence|r\nRenown title: " .. title .. "\n") or "") .. (x.me and "You (your numbers right now)." or ((x.via and ("Passed on by " .. x.via .. ": these are the numbers " .. x.via .. "'s Kina last heard, from " .. Bd.Ago(x.t) .. ".")
           or ("From their own Kina, " .. Bd.Ago(x.t) .. ".")) .. (x.v and ("  Kina " .. x.v .. ".") or ""))
-          .. (x.gu and ("\nGuild: " .. x.gu) or "") .. charLine,
-        cols = { "#" .. x.rank, nm, gu, title, BreakUpLargeNumbers and BreakUpLargeNumbers(x.r or 0) or tostring(x.r or 0),
-          (x.ng and (x.g or 0) == 0) and "|cff808080-|r" or (C.Money(x.g or 0) .. "/hr"), C.Money(math.floor((x.f or 0) * 100)), from },
-        sort = { x.rank, tostring(x.n), x.gu or "~", x.r or 0, x.r or 0, x.g or 0, x.f or 0, x.t or 0 } }
+          .. (x.gu and ("\nGuild: " .. x.gu) or "") .. charLine),
+        cols = { "#" .. x.rank, nm, gu, founder and "|cffff8000Founder of Kina|r" or (x.me and C.ChosenTitle and C.ChosenTitle() and ("|cffff6a3c" .. C.ChosenTitle() .. "|r")) or (x.ti and C.TitleText and C.TitleText(x.ti) and ("|cffff6a3c" .. C.TitleText(x.ti) .. "|r")) or title, (x.r or 0) == 0 and "|cff6d6d6d-|r" or (BreakUpLargeNumbers and BreakUpLargeNumbers(x.r) or tostring(x.r)),
+          ((x.g or 0) == 0) and "|cff6d6d6d-|r" or (C.Money(x.g or 0) .. "/hr"), ((x.f or 0) == 0) and "|cff6d6d6d-|r" or C.Money(math.floor((x.f or 0) * 100)),
+          x.pt and ("|cffc58cff" .. x.pt .. "|r") or "|cff6d6d6d-|r", from },
+        sort = { x.rank, tostring(x.n), x.gu or "~", x.r or 0, x.r or 0, x.g or 0, x.f or 0, x.pt or -1, x.t or 0 } }
     end
   end
   -- (2.1.14: the Guild column moved Renown to column 5: once, start there)
   if not ui.sort.You or not ui.boardSort2114 then ui.sort.You = { col = 5, desc = true }; ui.boardSort2114 = true end
   local empty = (#all <= 1) and "Nobody else yet. Kina fills this in from the Kina network: every Kina says its own numbers every 10 minutes and passes on what it knows of others." or nil
-  return "", { "#", "Name", "Guild", "Title", "Renown", "Gold / hour", "Gold farmed", "Numbers from" }, { 0, 34, 190, 330, 460, 540, 640, 740 }, out, { top = 6, empty = empty }
+  if blankN > 0 then
+    out[#out + 1] = { fixed = true, cols = { "", "|cff9d9d9d+ " .. blankN .. " players with no numbers yet: " .. (ui.boardAll and "click to hide|r" or "click to show|r"), "", "", "", "", "", "", "" },
+      sort = { 0, "", "", 0, 0, 0, 0, 0, 0 }, action = function() ui.boardAll = not ui.boardAll; if C.Refresh then C.Refresh() end end }
+  elseif ui.boardAll then
+    out[#out + 1] = { fixed = true, cols = { "", "|cff9d9d9dHide players with no numbers yet|r", "", "", "", "", "", "", "" },
+      sort = { 0, "", "", 0, 0, 0, 0, 0, 0 }, action = function() ui.boardAll = nil; if C.Refresh then C.Refresh() end end }
+  end
+  return "", { "#", "Name", "Guild", "Title", "Renown", "Gold / hour", "Gold farmed", "Pets", "Seen" }, { 0, 40, 190, 320, 450, 530, 630, 730, 785 }, out, { top = 6, empty = empty, renumber = true }
 end
 -- 0.9.4 (Taylor): someone else's profile, in its own tab ("Tri's Profile", with an X)
 tabs.Profile = function()
@@ -3266,6 +3351,10 @@ local function buildSettings(f)
   toggle("Open Kina with the auction house", function() return st.autoOpen ~= false end, function(v) st.autoOpen = v end)
   toggle("Prices on profession windows |cffff9f1a(BETA)|r", function() return st.craftPrices ~= false end, function(v) st.craftPrices = v end,
     "Each reagent's cheapest price and source, where the finished item sells, and craft it or buy it.")
+  toggle("Ore and herb spawns on the minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
+    "Every spot where ore or herbs you can gather spawn, as faint icons on your minimap. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  toggle("Sparkles on ore and herbs in the world |cffff9f1a(BETA)|r", function() return st.nodeSparkles ~= false end, function(v) if C.NodeSparkles then C.NodeSparkles.SetOn(v) else st.nodeSparkles = v end end,
+    "Twinkles the game's gathering sparkle on every ore and herb you can gather within 30 yards, and lights its ring on your minimap. It turns on the game's interact-key settings for objects while it's on (Kina puts yours back when you switch this off).")
   toggle("Create All timer |cffff9f1a(BETA)|r", function() return st.craftTimer ~= false end, function(v) st.craftTimer = v; if not v and C.CraftTimer then C.CraftTimer.Hide() end end,
     "A timer for a batch of crafts: time left, how many are made, when it's done and what the batch is worth. Drag it anywhere.")
   toggle("Kina scans the auction house |cffff9f1a(BETA)|r", function() return st.kinaScans ~= false end, function(v) st.kinaScans = v; if not v then C.scanLoop = false end end,
@@ -3273,6 +3362,9 @@ local function buildSettings(f)
   toggle("Booty Bay prices on this character", function() return not (C.char and C.char.noBooty) end,
     function(v) if C.char then C.char.noBooty = not v or nil end; if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end; if C.Hot and C.Hot.Invalidate then C.Hot.Invalidate() end end,
     "Off: this character sees your own auction house's prices only (profession windows, tooltips, Prices, discoveries). For a character that won't get to Booty Bay or Gadgetzan for a while. Each character has its own switch.")
+  toggle("Sell at Booty Bay |cffff9f1a(BETA)|r", function() return st.sellNeutral == true end,
+    function(v) st.sellNeutral = v or nil; if C.Prices and C.Prices.Invalidate then pcall(C.Prices.Invalidate) end; if C.Hot and C.Hot.Invalidate then C.Hot.Invalidate() end end,
+    "Off (the default): Kina never counts selling at the neutral auction house (Booty Bay, Gadgetzan, Everlook), where things sell slowly. Profit, verdicts and tooltips use your own auction house. Booty Bay can still be the cheapest place to buy.")
   toggle("Keep scanning every 15 min after I click Scan", function() return st.autoScan ~= false end, function(v) st.autoScan = v; if not v then C.scanLoop = false end end,
     "One full scan per 15 minutes is the game's limit. Kina reads every full scan, whichever addon asks for it. With Crafter's Journal, ForeverForge's auction module or Auctionator installed, Kina doesn't repeat scans: it scans once per click and reads theirs.")
   toggle("Prices on item tooltips", function() return st.tooltip ~= false end, function(v) st.tooltip = v end)
@@ -3469,6 +3561,8 @@ local function buildSettings(f)
     "The volume itself is on the farm widget's speaker.")
   toggle("Play the Kina theme when a farm ends", function() return st.themeMusic ~= false end, function(v) st.themeMusic = v; if not v and C.Toast then C.Toast.ThemeStop() end end,
     "The game's music pauses while it plays.")
+  toggle("Chat message for level-ups and unlocks |cffff9f1a(BETA)|r", function() return st.chatMilestones ~= false end, function(v) st.chatMilestones = v end,
+    "A line in your chat when you reach a new Renown rank, a season track levels up, or you unlock a title, skin or ring.")
   header("Item tooltips")
   toggle("Kina prices on item tooltips", function() return st.tooltip ~= false end, function(v) st.tooltip = v end)
   toggle("Only Kina (hide other add-ons' lines)", function() return st.tipOnly == true end, function(v) st.tipOnly = v end)
@@ -4065,6 +4159,18 @@ local function build()
     GameTooltip:AddLine("Ledger says you still hold items you've already sold to a vendor? This lists the ones you no longer have (bags, bank, AH) and asks before marking them sold at vendor price.", 1, 1, 1, true); GameTooltip:Show() end)
   rb.held:SetScript("OnLeave", function() GameTooltip:Hide() end)
   rb.best:SetPoint("LEFT", rb.worth, "RIGHT", 6, 0)
+  -- 2.5.37: the Crafts page's profit line and its period buttons (all time / 30 / 7 days / today)
+  rb.pl = C.Text(rb, "OVERLAY", "GameFontHighlightSmall"); rb.pl:SetPoint("LEFT", rb, "LEFT", 2, 0); rb.pl:SetJustifyH("LEFT")
+  rb.plB = {}
+  local PERIODS = { { "all", "All time" }, { 30, "30 days" }, { 7, "7 days" }, { "today", "Today" } }
+  for i = #PERIODS, 1, -1 do
+    local key, label = PERIODS[i][1], PERIODS[i][2]
+    local pb = button(rb, label, 66, function() C.settings.craftPL = key; C.Refresh() end)
+    pb.key, pb.label = key, label
+    if i == #PERIODS then pb:SetPoint("RIGHT", rb, "RIGHT", -2, 0) else pb:SetPoint("RIGHT", rb.plB[#rb.plB], "LEFT", -4, 0) end
+    pb:SetHeight(20); pb:Hide()
+    rb.plB[#rb.plB + 1] = pb
+  end
   rb.info = C.Text(rb, "OVERLAY", "GameFontDisableSmall")
   rb.info:SetPoint("LEFT", rb.best, "RIGHT", 342, 0); rb.info:SetWidth(math.max(120, W - 806)); rb.info:SetJustifyH("LEFT")
   ui.roiBar = rb
@@ -4193,14 +4299,17 @@ local function build()
   -- 1.5.2: the You tab's pages
   do
     local yb = CreateFrame("Frame", nil, f); yb:SetSize(420, 24); yb.btns = {}
-    local pages = { { "you", "Overview", 86 }, { "youVouch", "Commendations", 124 }, { "youFarms", "Farm stats", 96 }, { "youCards", "Cards", 70 }, { "youBoard", "Leaderboard", 110 } }
+    local pages = { { "you", "Overview", 86 }, { "youVouch", "Commendations", 124 }, { "youFarms", "Farm stats", 96 }, { "youCards", "Cards", 70 }, { "youBoard", "Leaderboard", 110 },
+      { "youPets", "Pets", 60 }, { "youPetTrack", "Pet track", 86 } } -- 2.5.42
     local prev
     for _, pg in ipairs(pages) do
-      local b = button(yb, pg[2], pg[3], function() ui.youView = pg[1]; C.Refresh() end)
+      local b = button(yb, pg[2], pg[3], function() if ui.youView ~= pg[1] then ui.sort.You = nil; ui.offset = 0 end; ui.youView = pg[1]; C.Refresh() end)
       b:SetHeight(24)
       if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", yb, "LEFT", 0, 0) end
       prev = b; yb.btns[pg[1]] = b
     end
+    yb.info = C.Text(yb, "OVERLAY", "GameFontHighlightSmall"); yb.info:SetPoint("LEFT", prev, "RIGHT", 12, 0); yb.info:SetJustifyH("LEFT")
+    yb:SetSize(900, 24)
     yb:SetFrameLevel(f:GetFrameLevel() + 12)
     yb:Hide(); ui.youBar = yb
   end
@@ -4285,9 +4394,12 @@ local function build()
     row:SetScript("OnClick", function(self, btn)
       local d = self.data
       if not d then return end
-      if d.farmRow then -- 2.1.14: the Farms tab
+      if d.action then d.action() -- 2.5.30: a row that does one thing (show/hide)
+      elseif d.farmRow then -- 2.1.14: the Farms tab
         if btn == "RightButton" then if C.RouteTo then C.RouteTo(d.npc) elseif C.Hot then C.Hot.Waypoint(d.npc) end
         elseif C.ShowHotMob then C.ShowHotMob(d.npc) end
+      elseif d.pet then
+        if C.Pets and C.Pets.Show then C.Pets.Show(d.pet) end
       elseif d.disc then
         if btn == "RightButton" then if C.Discoveries then C.Discoveries.Start(d.disc) end
         elseif C.Discoveries then C.Discoveries.Show(d.disc) end
@@ -4465,6 +4577,10 @@ function C.Draw()
     if d and shown > 0 and used + h > avail then d, full = nil, true end
     row.data = d
     if d then row:SetHeight(h); row:Show(); used = used + h; shown = shown + 1 else row:Hide() end
+    if d and d.founder then
+      if not row.founderGlow then row.founderGlow = C.FounderGlow(row) end
+      row.founderGlow:Show()
+    elseif row.founderGlow then row.founderGlow:Hide() end
     if row.hotIcon then
       if d and d.hotIcon then
         -- centred on the first line, where the word HOT used to be
@@ -4476,6 +4592,83 @@ function C.Draw()
   ui.visible = math.max(1, shown)
   if ui.scroll and ui.scroll.KinaSet then ui.scroll:KinaSet((ui.count or 0) - ui.visible, ui.offset or 0) end
 end
+
+-- 2.5.37b (Taylor: "animate it a little cooler"): the founder's row. Everything is drawn on the
+-- row itself (under its text, over the window), driven by one OnUpdate while the row is shown:
+-- a breathing gold band with gold edges, a bright light sweeping across every few seconds, and
+-- star glints twinkling along the row, flaring as the sweep passes them.
+function C.FounderGlow(row)
+  local H = "Interface\\Buttons\\UI-Listbox-Highlight2"
+  local STAR = "Interface\\Cooldown\\star4"
+  local g = { parts = {} }
+  local function tex(layer, sub)
+    local t = row:CreateTexture(nil, layer, nil, sub)
+    g.parts[#g.parts + 1] = t
+    return t
+  end
+  local band = tex("BACKGROUND", 6); band:SetAllPoints(row); band:SetColorTexture(1, 0.74, 0.2, 0.22)
+  local shine = tex("BORDER", 1); shine:SetAllPoints(row); shine:SetTexture(H); shine:SetBlendMode("ADD"); shine:SetVertexColor(1, 0.78, 0.28, 0.6)
+  local edges = {}
+  for _, e in ipairs({ "TOP", "BOTTOM" }) do
+    local ln = tex("BORDER", 3); ln:SetColorTexture(1, 0.8, 0.3, 1); ln:SetHeight(1)
+    ln:SetPoint(e .. "LEFT", row, e .. "LEFT", 0, 0); ln:SetPoint(e .. "RIGHT", row, e .. "RIGHT", 0, 0)
+    edges[#edges + 1] = ln
+  end
+  local sweep = tex("BORDER", 5); sweep:SetTexture(H); sweep:SetBlendMode("ADD"); sweep:SetVertexColor(1, 0.95, 0.7, 1)
+  sweep:SetWidth(70)
+  local stars = {}
+  for i = 1, 4 do
+    local st = tex("BORDER", 6); st:SetTexture(STAR); st:SetBlendMode("ADD"); st:SetVertexColor(1, 0.9, 0.5, 1)
+    stars[i] = { t = st, x = 0, phase = i * 1.7 }
+  end
+  local driver = CreateFrame("Frame", nil, row)
+  local t0 = GetTime and GetTime() or 0
+  local CYCLE, SWEEP = 5, 1.4
+  local function place(st, w)
+    st.x = 40 + math.random() * math.max(1, w - 80)
+    st.t:ClearAllPoints(); st.t:SetPoint("CENTER", row, "LEFT", st.x, (math.random() - 0.5) * 6)
+  end
+  driver:SetScript("OnUpdate", function()
+    local now = (GetTime and GetTime() or 0) - t0
+    local w = row:GetWidth() or 600
+    -- the band breathes
+    local b = 0.5 + 0.5 * math.sin(now * 2.4)
+    band:SetAlpha(0.65 + 0.35 * b); shine:SetAlpha(0.35 + 0.45 * b)
+    for _, ln in ipairs(edges) do ln:SetAlpha(0.55 + 0.45 * b) end
+    -- the sweep: across in SWEEP seconds, then rests until the next cycle
+    local c = now % CYCLE
+    local sx
+    if c < SWEEP then
+      local k = c / SWEEP
+      k = k * k * (3 - 2 * k)
+      sx = -70 + k * (w + 70)
+      local lft, rgt = math.max(0, sx), math.min(w, sx + 70)
+      if rgt > lft then
+        sweep:ClearAllPoints()
+        sweep:SetPoint("TOPLEFT", row, "TOPLEFT", lft, 0); sweep:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", lft, 0)
+        sweep:SetWidth(rgt - lft)
+        sweep:SetTexCoord((lft - sx) / 70, (rgt - sx) / 70, 0, 1)
+        sweep:SetAlpha(math.sin(k * math.pi)); sweep:Show()
+      else sweep:Hide() end
+    else sweep:Hide() end
+    -- the glints twinkle, and flare when the sweep reaches them
+    for _, st in ipairs(stars) do
+      local p = (now + st.phase) % 2.6
+      if p < 0.03 or st.x == 0 then place(st, w) end
+      local tw = math.max(0, math.sin(p / 2.6 * math.pi)) ^ 3
+      local flare = (sx and math.abs((sx + 35) - st.x) < 40) and (1 - math.abs((sx + 35) - st.x) / 40) or 0
+      local a = math.min(1, tw * 0.8 + flare)
+      local sz = 6 + 10 * a
+      st.t:SetSize(sz, sz); st.t:SetAlpha(a)
+    end
+  end)
+  function g:Show() for _, t in ipairs(self.parts) do t:Show() end; driver:Show() end
+  function g:Hide() for _, t in ipairs(self.parts) do t:Hide() end; driver:Hide() end
+  function g:IsShown() return driver:IsShown() end
+  g.driver = driver
+  return g
+end
+C.FounderGlowTick = function(g) local f = g and g.driver and g.driver:GetScript("OnUpdate"); if f then f(g.driver, 0.03) end end
 
 local function sortRows(data, s)
   if not s then return end
@@ -4507,7 +4700,12 @@ local function sortRows(data, s)
     if x == nil then return false end
     if y == nil then return true end
     if type(x) == "string" then x, y = x:lower(), y:lower() end
-    if x == y then return false end
+    if x == y then
+      -- 2.5.30: ties keep one order (by the second column), so a list doesn't reshuffle
+      local p, q = a.sort and a.sort[2], b.sort and b.sort[2]
+      if p ~= nil and q ~= nil and p ~= q then return tostring(p):lower() < tostring(q):lower() end
+      return false
+    end
     if s.desc then return x > y else return x < y end
   end)
 end
@@ -4743,6 +4941,26 @@ function C.Refresh()
       rb.hotOpt:SetText(off > 0 and ("|cff7CFC00Options (" .. off .. " off)|r") or "Options")
     else rb.quick:Hide(); rb.hotType:Hide(); rb.hotOpt:Hide() end
     if tab == "Ledger" and not C.PUBLIC then rb.held:Show() else rb.held:Hide() end
+    -- 2.5.37: the Crafts page's profit line
+    local plOn = tab == "Ledger" and not ui.bookOf and (ui.ledgerView or "farms") == "crafts" and C.Batches and C.Batches.Period
+    if plOn then
+      local key = C.settings.craftPL or 7
+      local r = C.Batches.Period(C.Batches.Since(key))
+      local names = { all = "all time", [30] = "last 30 days", [7] = "last 7 days", today = "today" }
+      local tot = r.total >= 0 and ("|cff40ff40+" .. C.Money(r.total) .. "|r") or ("|cffff6060-" .. C.Money(-r.total) .. "|r")
+      rb.pl:SetText(string.format("|cffffd24aCrafts made %s:|r spent %s  ·  sold %s%s  ·  kept/used %s%s  ·  |cffffd24atotal|r %s",
+        names[key] or "", C.Money(r.spent), C.Money(r.sold), (r.mail or 0) > 0 and ("|cff9d9d9d (~" .. C.Money(r.mail) .. " in the mail)|r") or "",
+        C.Money(r.kept), (r.gone or 0) > 0 and ("|cff9d9d9d  ·  " .. C.Money(r.gone) .. " left without a sale Kina saw (not counted)|r") or "", tot))
+      rb.pl:SetPoint("RIGHT", rb.plB[#rb.plB], "LEFT", -8, 0)
+      rb.pl:Show()
+      for _, pb in ipairs(rb.plB) do
+        pb:SetText(pb.key == key and ("|cffffd24a" .. pb.label .. "|r") or pb.label); pb:Show()
+      end
+      rb.info:Hide()
+    else
+      rb.pl:Hide(); for _, pb in ipairs(rb.plB) do pb:Hide() end
+      rb.info:Show()
+    end
     rb.info:ClearAllPoints()
     local anchor = (tab == "Hot" and rb.hotOpt) or (tab == "Deals" and rb.quick) or (tab == "Invest" and rb.afford) or (tab == "Ledger" and rb.held) or (roiTab and rb.worth) or nil
     if anchor then rb.info:SetPoint("LEFT", anchor, "RIGHT", 10, 0) else rb.info:SetPoint("LEFT", rb, "LEFT", 2, 0) end
@@ -4766,6 +4984,9 @@ function C.Refresh()
   else
     sortRows(data, s)
   end
+  -- 2.5.30 (Taylor: "the numbers on the left are wrongly ordered"): a list that asks for it is
+  -- numbered in the order it's shown
+  if opts.renumber then local i = 0; for _, d in ipairs(data) do if d.cols and not d.fixed then i = i + 1; d.cols[1] = "#" .. i end end end
   ui.data = data
   if ui.empty then
     local msg = (#data == 0) and opts.empty or nil

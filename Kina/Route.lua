@@ -168,6 +168,7 @@ local function mmRadius()
   local indoors = GetCVar and GetCVar("minimapZoom") ~= nil and IsIndoors and IsIndoors()
   return (indoors and IN or OUT)[z] or 233.3
 end
+R.MinimapRadius = mmRadius
 
 local acc, phase = 0, 0
 local function onUpdate(_, el)

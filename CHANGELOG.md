@@ -1,3 +1,43 @@
+# Kina 2.5.51
+
+**New: the Pets track**
+- Kina > You > **Pets** lists every companion pet, where it comes from (vendor, craft, drop) and what it's worth to your Pets track. Click one for how to get it.
+- Every pet in your Pet Journal counts, promotions and collector's editions included. Rarer pets give more Pets XP.
+- 10 levels, each giving **+1% to all Renown you earn**, and 10 new titles. Titles stay yours forever: pick yours from **Cosmetics** on your profile.
+- Learning a new pet gets a short "Added to collection" celebration.
+- Mobs that can drop a pet show a pet badge over their nameplate.
+- Choose a pet to stand under your title on your profile.
+
+**New: Scarlet Rose and Scarlet Obsession**
+- Two window skins and animated portrait rings, unlocked at Pets level 5 and 10.
+- **Scarlet Rose:** crimson and gold scrollwork; neon light runs from the rose down the long swirls and ends in a flash.
+- **Scarlet Obsession:** roses, gold thorns, a red koru band that pulses like a heartbeat, and a carved necklace with greenstone drops.
+- Try any skin or ring before you earn it. Skins and rings are used separately, so any skin goes with any ring.
+
+**Profession windows: prices always fresh**
+- Prices for everything your recipes make and use are kept fresh all the time, window open or not.
+- "No price yet" is gone: an item that isn't listed right now shows the last price seen, marked "last seen" (and a ~ before its profit). Only an item never seen on any auction house says "Never listed".
+- Random-bonus greens are valued at their own suffix's price.
+- No gold-per-hour estimates on crafting anywhere: an hour of crafting isn't an hour of selling.
+
+**Ledger**
+- Crafts page: a profit/loss line for crafted items over today, 7 days, 30 days or all time.
+- Items you posted that left without a sale Kina saw are shown apart and not counted.
+- Farms view: what you farmed, and what your whole party farmed together.
+
+**Leaderboard**
+- Players drop off after 7 days without being seen on the Kina network.
+- New **Pets** column: click it to rank everyone by pets.
+- The titles players choose show on the board.
+
+**Gathering (BETA)**
+- Ore and herb spawn spots on your minimap, with what each node is worth and its rare drops. Near you, a spot turns into a ring in the ore's colour so the game's tracking dot shows inside it.
+- Ore and herbs you can gather within 30 yards sparkle in the world. Settings > Sparkles on ore and herbs.
+
+**And**
+- Kina posts a line in chat when you reach a new Renown rank, a season track levels up, or you unlock a title, skin or ring (Settings > Sound).
+- Fixed an error that could appear on some profession windows.
+
 # Kina 2.5.27
 
 **Crafts page: gold an hour**

@@ -108,8 +108,10 @@ function B.Mine()
   local gph = (P.BestGph and P.BestGph() or 0) * 10000
   local _, cls = UnitClass and UnitClass("player")
   local n, priv = B.DisplayName()
+  local pets
+  if C.Pets and C.Pets.Count then local ok, h = pcall(C.Pets.Count); if ok then pets = h end end
   return { n = n, r = math.floor(st.renown or 0), g = math.floor(gph), f = math.floor((st.gold or 0) * 100),
-    t = C.Now(), v = C.version, c = (priv ~= 2) and cls or nil, p = priv,
+    pt = pets, t = C.Now(), v = C.version, c = (priv ~= 2) and cls or nil, p = priv,
     o = (priv == 2 or (C.ShareData and not C.ShareData())) and 1 or nil }
 end
 
@@ -149,6 +151,9 @@ function B.Note(e, via)
   if e.ng then x.ng = 1 elseif g > 0 then x.ng = nil end
   if e.v and tostring(e.v):match("^%d+%.%d+") then x.v = tostring(e.v):sub(1, 12) end
   if x.p == 2 then x.c = nil elseif e.c and tostring(e.c):match("^%u+$") then x.c = tostring(e.c) end
+  -- 2.5.40: the title they chose (first-hand only; a known title key, or none)
+  if not via then x.ti = (e.ti and C.TitleText and C.TitleText(e.ti)) and tostring(e.ti) or nil end
+  if not via and tonumber(e.pt) then x.pt = math.floor(tonumber(e.pt)) end
   x.h = C.Now() -- when we last heard anything about them
   book[k] = x
   B.Trim()
@@ -206,7 +211,7 @@ function B.SendMine()
   if not (N and N.Broadcast and N.Enabled and N.Enabled()) then return end
   local m = B.Mine()
   if not m then return end
-  N.Broadcast(table.concat({ "LB", SEASON_TAG(), entryOut(m), tostring(C.version or ""), m.c or "" }, "|"))
+  N.Broadcast(table.concat({ "LB", SEASON_TAG(), entryOut(m), tostring(C.version or ""), m.c or "", (m.p ~= 2 and C.ChosenTitleKey and C.ChosenTitleKey()) or "", m.pt and b36(m.pt) or "" }, "|"))
   -- private: every other character of yours is hidden everywhere (a newer report, marked hidden).
   -- This character's own (LB: only it can speak for itself), the rest passed on (LD)
   if m.p then
@@ -299,6 +304,9 @@ local function onLB(from, f)
   -- (hidden, p = 2: only a player's own character can hide itself)
   if e.p == 2 and key(e.n) ~= key(from) then return end
   e.v, e.c = f[4], f[5]
+  if f[6] and f[6] ~= "" then e.ti = f[6] end
+  -- 2.5.49 (Taylor: "add pets as a filter and column on the leaderboards"): how many pets they have
+  if f[7] and f[7] ~= "" then local pt = n36(f[7]); if pt and pt >= 0 and pt <= 999 then e.pt = pt end end
   B.Note(e, nil)
 end
 B._onLB = onLB
@@ -315,11 +323,15 @@ end
 
 ------------------------------------------------------------------ reading it
 -- everyone, ranked: { n, r, g, f, t, via, rank, me } (with you in it); opted-out hidden
+B.ACTIVE_DAYS = 7
 function B.Ranked(by)
   local out = {}
   -- (copies: what's added below for the page stays out of your saved data)
+  -- 2.5.39 (Taylor: "after 7 days of inactivity on the kina network, you fall off the
+  -- leaderboards"): only players whose own Kina was heard from in the last 7 days
+  local cutoff = C.Now() - B.ACTIVE_DAYS * 86400
   for _, x in pairs(B.Book()) do
-    if type(x) == "table" and not x.o then
+    if type(x) == "table" and not x.o and (tonumber(x.t) or 0) >= cutoff then
       local c = {}; for k2, v in pairs(x) do c[k2] = v end
       out[#out + 1] = c
     end

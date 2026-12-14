@@ -182,7 +182,7 @@ function C.RecipeCatalog()
   end
   return catalog
 end
-function C.ResetRecipeCatalog() catalog = nil end
+function C.ResetRecipeCatalog() catalog = nil; if C.NetPrices and C.NetPrices.ResetKnown then C.NetPrices.ResetKnown() end end
 C.On("TRADE_SKILL_CLOSE", function() catalog = nil end)
 
 function C.MySkill(prof) return C.char.prof and C.char.prof[prof] end

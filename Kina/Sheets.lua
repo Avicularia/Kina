@@ -175,12 +175,13 @@ local function youPage(p, them)
 
   -- 2.0.15 (Taylor: three tracks, all on the profile): Renown (the ring), best gold per
   -- hour (the banner), gold farmed (the coin hoard), one row each: name, bar, what's next
-  local prog = box(p); prog:SetPoint("TOPLEFT", idBox, "TOPRIGHT", 12, 0); prog:SetPoint("RIGHT", p, "RIGHT", 0, 0); prog:SetHeight(196)
+  local prog = box(p); prog:SetPoint("TOPLEFT", idBox, "TOPRIGHT", 12, 0); prog:SetPoint("RIGHT", p, "RIGHT", 0, 0); prog:SetHeight(196) -- (2.5.43: a fourth row, Pets; 2.5.44: in the same height, the professions box was pushed out)
   local h1 = heading(prog, "Season 1"); h1:SetPoint("TOPLEFT", 16, -14)
   local hReset = text(prog, "GameFontDisableSmall", "RIGHT"); hReset:SetPoint("TOPRIGHT", -16, -18); hReset:SetText("all three reset each season")
   local tracks = {}
-  for i, def in ipairs({ { "Renown", "the ring and title", 0.30, 0.52, 0.90 }, { "Best gold / hour", "the banner", 0.85, 0.60, 0.18 }, { "Gold farmed", "the coin hoard", 0.85, 0.60, 0.18 } }) do
-    local y = -40 - (i - 1) * 50
+  for i, def in ipairs({ { "Renown", "the ring and title", 0.30, 0.52, 0.90 }, { "Best gold / hour", "the banner", 0.85, 0.60, 0.18 }, { "Gold farmed", "the coin hoard", 0.85, 0.60, 0.18 },
+      { "Pets", "the menagerie", 0.88, 0.32, 0.20 } }) do
+    local y = -36 - (i - 1) * 38
     local lab = text(prog, "GameFontHighlight"); lab:SetPoint("TOPLEFT", 16, y); lab:SetText(def[1] .. GREY .. "  ·  " .. def[2] .. "|r")
     local val = text(prog, "GameFontHighlightSmall", "RIGHT"); val:SetPoint("TOPRIGHT", -16, y)
     local br = bar(prog, def[3], def[4], def[5], true); br:SetPoint("TOPLEFT", 16, y - 16); br:SetPoint("RIGHT", prog, "RIGHT", -16, 0); br:SetHeight(10)
@@ -216,6 +217,16 @@ local function youPage(p, them)
     tracks[2].note:SetText(GREY .. "banner " .. bl .. " of " .. #(bTiers or {}) .. (bn and ("  ·  next at " .. gtext(bn) .. " an hour") or "  ·  top banner") .. "  ·  your share, best farm this season|r")
     local hl, hn = ladder(3, gold, hTiers or {}, "")
     tracks[3].note:SetText(GREY .. "hoard " .. hl .. " of " .. #(hTiers or {}) .. (hn and ("  ·  next at " .. gtext(hn)) or "  ·  top hoard") .. "  ·  every farm this season|r")
+    -- 2.5.43: Pets (Taylor: "Season 1 panel doesn't have a pet track on it yet")
+    if tracks[4] and C.Pets then
+      local PT = C.Pets
+      local xp, pl = PT.XP(), PT.Level()
+      local tiers = PT.Tiers()
+      local nxt, prev = tiers[pl + 1], tiers[pl] or 0
+      tracks[4].bar:Set(nxt and math.max(0, math.min(1, (xp - prev) / math.max(1, nxt - prev))) or 1, "")
+      tracks[4].val:SetText(nn(xp) .. (nxt and (" / " .. nn(nxt)) or "") .. " XP")
+      tracks[4].note:SetText(GREY .. "level " .. pl .. " of 10" .. (nxt and ("  ·  next: " .. (PT.TITLES[pl + 1] or "")) or "  ·  top level") .. "  ·  You > Pets|r")
+    end
     return r, bl, hl
   end
 
@@ -392,6 +403,30 @@ local function youPage(p, them)
     -- (2.0.19: no hoard art for now, so nothing to try)
     cos.try = C.Cos.Picker(idBox, "Try cosmetics", opts, function(v) pv[v[1]] = v[2] or nil; if v[1] == "ring" and C.Cos.UpdateGlows then C.Cos.UpdateGlows() end; redo() end)
     cos.try:SetPoint("TOPRIGHT", idBox, "TOPRIGHT", -8, -8)
+    -- 2.5.43 (Taylor: "the pet / title / try tabs are overlapping the banner and look super low
+    -- budget"): one Cosmetics button under your plates opens the cosmetics panel (Pets.lua)
+    cos.cosBtn = CreateFrame("Button", nil, idBox, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(cos.cosBtn) end
+    cos.cosBtn:SetSize(130, 22); cos.cosBtn:SetText("|cffffd24aCosmetics|r  |TInterface\\Buttons\\Arrow-Down-Up:12:12:0:-3|t")
+    cos.cosBtn:SetFrameLevel((idBox:GetFrameLevel() or 1) + 20)
+    cos.cosBtn:SetScript("OnClick", function(self) if C.Pets and C.Pets.OpenCosmetics then C.Pets.OpenCosmetics(self, redo) end end)
+    cos.title, cos.petBtn = nil, nil
+    do
+      local ok, m = pcall(CreateFrame, "PlayerModel", nil, idBox)
+      if ok and m then
+        m:SetSize(120, 100); m:SetPoint("BOTTOM", idBox, "BOTTOM", 0, 6)
+        m:SetFrameLevel((idBox:GetFrameLevel() or 1) + 5)
+        m:Hide(); cos.pet = m
+        m.facing, m.want, m.t = -0.35, -0.35, 0
+        -- now and then it turns a little, the way a pet looks around
+        m:SetScript("OnUpdate", function(self, el)
+          self.t = self.t + (el or 0)
+          if self.t > 6 + math.random() * 6 then self.t = 0; self.want = -0.35 + (math.random() - 0.5) * 1.2 end
+          self.facing = self.facing + (self.want - self.facing) * math.min(1, (el or 0) * 1.5)
+          if self.SetFacing then pcall(self.SetFacing, self, self.facing) end
+        end)
+        m:SetScript("OnShow", function(self) if self.npc then pcall(self.SetCreature, self, self.npc); if self.SetAnimation then pcall(self.SetAnimation, self, 0) end end end)
+      end
+    end
     cos.bars = CreateFrame("Frame", nil, prog); cos.bars:Hide() -- (1.0.5: the bar-frame preview is gone)
   end
   local function standingLine(stName, pts, vn, vbad)
@@ -403,7 +438,7 @@ local function youPage(p, them)
   local function refreshThem(who)
     makeCos()
     back:Hide(); pb:Hide(); share:Hide(); h4:SetText("You and " .. who) -- (0.9.4: the tab's X closes it)
-    if cos and cos.try then cos.try:Hide(); cos.bars:Hide() end
+    if cos and cos.try then cos.try:Hide(); cos.bars:Hide(); if cos.cosBtn then cos.cosBtn:Hide() end; if cos.pet then cos.pet:Hide() end end
     local pr = C.Share and C.Share.ProfileOf and C.Share.ProfileOf(who)
     local ch = pr and pr.char
     -- their live portrait when they're in sight, else their class crest
@@ -564,6 +599,22 @@ local function youPage(p, them)
       makeCos()
       -- 0.9.20: the Try previews only when unlocked (admin password in Settings)
       if cos.try then if C.Unlocked() then cos.try:Show() else cos.try:Hide(); cos.bars:Hide() end end
+      if cos.cosBtn then
+        cos.cosBtn:ClearAllPoints()
+        local under = (badgePlate and badgePlate:IsShown() and badgePlate) or titlePlate or lvl
+        -- 2.5.44 (Taylor: "They need to be bottom left on that profile box in the corner")
+        cos.cosBtn:SetPoint("BOTTOMLEFT", idBox, "BOTTOMLEFT", 10, 10)
+        cos.cosBtn:Show()
+        C.ui = C.ui or {}; C.ui.cosmeticsButton = cos.cosBtn -- (the tour points at it)
+        if cos.try then cos.try:ClearAllPoints(); cos.try:SetPoint("BOTTOMLEFT", cos.cosBtn, "TOPLEFT", 0, 4) end
+      end
+      if cos.pet then
+        local npc = C.Pets and C.Pets.Shown and C.Pets.Shown()
+        if npc then
+          if cos.pet.npc ~= npc then cos.pet.npc = npc; pcall(cos.pet.SetCreature, cos.pet, npc); if cos.pet.SetAnimation then pcall(cos.pet.SetAnimation, cos.pet, 0) end end
+          cos.pet:Show()
+        else cos.pet:Hide() end
+      end
       local pv = C.Cos.preview
       local rec0 = C.YouRecord and C.YouRecord() or {}
       local starter = (rec0.farms or 0) == 0 or ((rec0.farms or 0) == 1 and ((rec0.oweNow or 0) >= 1 or (rec0.owedNow or 0) >= 1))
@@ -571,14 +622,27 @@ local function youPage(p, them)
       if pv.badge == "leaf" then starter = true elseif pv.badge == "none" then starter = false
       elseif type(pv.badge) == "number" then starter, recruits = false, pv.badge end
       local rankNow = PG.Rank(st.renown)
-      C.Cos.UpdatePortrait(cos, pv.ring or PG.RING_ART[rankNow], pv.level or rankNow, recruits, starter)
+      -- 2.5.44: a Scarlet ring you've earned and chosen (Cosmetics)
+      local myRing = C.db.ring and C.Skin and C.Skin.Earned and C.Skin.Earned(C.db.ring) and (C.db.ring == "rose" and "ScarletRose" or "ScarletObsession") or nil
+      C.Cos.UpdatePortrait(cos, pv.ring or myRing or PG.RING_ART[rankNow], pv.level or rankNow, recruits, starter)
+      -- 2.5.43 (Taylor: "The mentor star is overlapping the BEST gold stat"): on your page the
+      -- star is pinned to the ring's upper right, clear of the banner's words
+      if cos.badge and cos.ring then cos.badge:ClearAllPoints(); cos.badge:SetPoint("CENTER", cos.ring, "TOPRIGHT", -(cos.W or 200) * 0.16, -(cos.W or 200) * 0.16) end
       cos.plate:Show(); cos.num:Show() -- 2.0.19 (Taylor: "I want the number plate back on the frame")
       if C.Cos.SetFounder then C.Cos.SetFounder(cos, C.Cos.IsFounder(nil)) end
       local stName = pv.ring or m.standing or "Unproven"
       local vn, _, vbad = 0, nil, 0
       if C.Vouch then vn, _, vbad = C.Vouch.Counts() end
       local _, curR = PG.Rank(st.renown)
-      standT:SetText((PG.QCOLOR[curR.q] or "") .. curR.title .. "|r")
+      local chosen = C.ChosenTitle and C.ChosenTitle()
+      standT:SetText(chosen and ("|cffff6a3c" .. chosen .. "|r") or ((PG.QCOLOR[curR.q] or "") .. curR.title .. "|r"))
+      -- 2.5.43 (Taylor: "The title doesn't fit the frame"): the plate grows to fit
+      if titlePlate and standT.GetUnboundedStringWidth then
+        local w = (standT:GetUnboundedStringWidth() or 0) + 56
+        titlePlate:SetWidth(math.max(200, math.min((idBox:GetWidth() or 340) - 24, w)))
+      elseif titlePlate and standT.GetStringWidth then
+        titlePlate:SetWidth(math.max(200, math.min((idBox:GetWidth() or 340) - 24, (standT:GetStringWidth() or 0) + 56)))
+      end
       plate:Hide(); plate.what:Hide() -- (the gold plate: the banner and hoard show it now)
       cos.xpF:Hide(); cos.stF:Hide() -- (1.0.5, Taylor: no frames on the level / standing bars)
     end
@@ -648,6 +712,9 @@ local function youPage(p, them)
       { "Kina high score", hsT .. "  |cff78beff>|r", (hsT:match("^(.-/hr|r)") or "") .. " |cff78beff>|r" },
       { "Farmed with", r.partners or (GREY .. "nobody yet|r") },
       { "Kina Partner", C.Pair and C.Pair.Short() or (GREY .. "none yet|r") },
+      { "Pets", (function() local PT = C.Pets; if not PT then return "" end; local h, a = PT.Count(); local g = PT.GameCount and PT.GameCount() or 0
+          return string.format("%d of %d%s  ·  level %d", h, a, g > h and (GREY .. " (" .. g .. " in all)|r") or "", PT.Level()) end)(),
+        tip = { "Pets", "Pets your account has learned that Kina knows (they count for the Pets track), and every pet you have in all. You > Pets." } },
       { "Season", (C.Season and C.Season.name or "") .. GREY .. "  (resets track bonuses)|r", C.Season and C.Season.name or "" },
       { "Net worth", C.NetWorth and (GOLD .. PG.ShortGold(C.NetWorth.Total() / 10000) .. "|r" .. GREY .. "  " .. C.NetWorth.Breakdown(PG.ShortGold) .. "|r") or "",
         C.NetWorth and (GOLD .. PG.ShortGold(C.NetWorth.Total() / 10000) .. "|r") or "" },

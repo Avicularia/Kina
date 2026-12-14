@@ -195,6 +195,23 @@ function Y.Collect(withLoot)
     end
   end
   if withLoot then
+    -- 2.5.32 (Taylor, on the Crafts page: "this is missing so much actual data. I don't have any
+    -- sapper charges on me, all of them were sold already"): what you crafted, bought, listed and
+    -- sold on one PC belongs on the other's Crafts page too. The last 45 days of this PC's own trades
+    -- (not ones that came from the other PC) go with the program's copy.
+    data.trades = {}
+    local cut = ((C.Now and C.Now()) or 0) - 45 * 86400
+    for _, e in ipairs(type(d.ledger) == "table" and type(d.ledger.trades) == "table" and d.ledger.trades or {}) do
+      if type(e) == "table" and not e.pc and (tonumber(e.t) or 0) >= cut then
+        local c = {}
+        for k, v in pairs(e) do
+          local tv = type(v)
+          if tv == "string" or tv == "number" or tv == "boolean" then c[k] = v
+          elseif tv == "table" and k == "used" then c.used = copy(v) end
+        end
+        data.trades[#data.trades + 1] = c
+      end
+    end
     data.loot = {}
     for npc, r in pairs(type(d.loot) == "table" and d.loot or {}) do
       if type(r) == "table" and ((r.kills or 0) > 0 or (r.looted or 0) > 0) then data.loot[npc] = copy(r) end
@@ -393,6 +410,29 @@ function Y.Merge(data)
       end
     end
   end
+  -- 2.5.32: the other PC's trades, each once (the same kind, item, time, count and gold is the same
+  -- trade), in time order; marked so they're never sent back
+  if type(data.trades) == "table" and #data.trades > 0 then
+    d.ledger = type(d.ledger) == "table" and d.ledger or {}
+    d.ledger.trades = type(d.ledger.trades) == "table" and d.ledger.trades or {}
+    local list = d.ledger.trades
+    local function key(e) return tostring(e.kind) .. "|" .. tostring(e.id) .. "|" .. tostring(math.floor(tonumber(e.t) or 0)) .. "|" .. tostring(e.qty) .. "|" .. tostring(e.total) end
+    local have = {}
+    for _, e in ipairs(list) do if type(e) == "table" then have[key(e)] = true end end
+    local added = 0
+    for _, e in ipairs(data.trades) do
+      if type(e) == "table" and type(e.kind) == "string" and tonumber(e.t) and not have[key(e)] then
+        local c = copy(e); c.pc = true
+        list[#list + 1] = c; have[key(e)] = true; added = added + 1
+      end
+    end
+    if added > 0 then
+      table.sort(list, function(a, b) return (tonumber(a.t) or 0) < (tonumber(b.t) or 0) end)
+      while #list > (C.LEDGER_MAX or 8000) do table.remove(list, 1) end
+      if C.Batches and C.Batches.Forget then C.Batches.Forget() end
+      sum.trades = added
+    end
+  end
   -- cards: a mob's whole record from the PC that has looted it more (its kill count and
   -- its drops belong together; adding just kills would skew the drop rates)
   d.loot = type(d.loot) == "table" and d.loot or {}
@@ -435,6 +475,7 @@ local function say(sum, from)
   if sum.commends > 0 then bits[#bits + 1] = sum.commends .. " commendation" .. (sum.commends == 1 and "" or "s") end
   if sum.keep > 0 then bits[#bits + 1] = sum.keep .. " kept item" .. (sum.keep == 1 and "" or "s") end
   if sum.streak then bits[#bits + 1] = "your streak" end
+  if (sum.trades or 0) > 0 then bits[#bits + 1] = sum.trades .. " trades for your Crafts page" end
   if #bits == 0 then return false end
   C.Print("|cffffc54aKina sync:|r " .. from .. ": " .. table.concat(bits, ", ") .. ". (/kina sync undo puts it back)")
   return true

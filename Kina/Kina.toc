@@ -1,11 +1,11 @@
 ## Interface: 16001
 ## Title: |cff4fc3f7Kina|r
 ## IconTexture: Interface\AddOns\Kina\Media\KinaLogo
-## Notes: Gold per hour, live Hot Farms, an AH browser that works anywhere, and fair group farms that earn Renown and Season 1 cosmetics, for WoW Forever.
+## Notes: Gold & Farming Intelligence for WoW Forever: profitable farms, crafting profits, live gold per hour and auction house prices shared across Kina players.
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.5.27
+## Version: 2.5.51
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
 ## OptionalDeps: Kina_Sync, ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
@@ -15,6 +15,7 @@ Core.lua
 Schema.lua
 SkinData.lua
 Skin.lua
+SkinFX.lua
 Dialog.lua
 Data.lua
 DropData.lua
@@ -80,6 +81,11 @@ DiscoveriesData.lua
 Discoveries.lua
 CraftPrices.lua
 Route.lua
+PetData.lua
+Pets.lua
+NodeDrops.lua
+MinimapNodes.lua
+NodeSparkles.lua
 TravelData.lua
 Travel.lua
 AutoSell.lua
@@ -100,6 +106,7 @@ Advisor.lua
 Tooltip.lua
 UI.lua
 Sheets.lua
+Milestones.lua
 Help.lua
 Cards.lua
 Tour.lua

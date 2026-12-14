@@ -44,21 +44,22 @@ CP.TOUR = {
       .. "and other Kina users share theirs.\n\n"
       .. "Before a crafting session, open the auction house for a minute. Prices that move fast (raid explosives, new "
       .. "content) can change a lot in a few hours.",
-    rules = "- No price on a reagent means nobody has scanned it yet: the recipe shows " .. GR .. "No price yet|r.\n"
+    rules = "- Kina keeps every price on this window fresh from the network while it's open. Nothing listed right now: the last price seen, tagged " .. GR .. "AH · last seen|r (a " .. GN .. "~|r before the profit). Never listed anywhere: " .. GR .. "Never listed|r.\n"
       .. "- Booty Bay prices count only for " .. G .. "30 minutes|r after a scan there.",
     target = window, side = "RIGHT" },
 
   { id = "cp-list", title = "The recipe list: what makes money",
     body = "Each recipe has a tag at the end of its line:\n\n"
-      .. GN .. "+30s 36c · 13g/hr|r  profit on each one after the AH's cut, and the gold an hour of crafting it\n"
+      .. GN .. "+30s 36c|r  profit on each one after the AH's cut\n"
       .. GR .. "Loss 2g 90s|r  you'd lose this much selling it (or it's cheaper bought ready)\n"
-      .. GR .. "No sale / No price yet|r  nobody is buying, or not scanned yet\n\n"
-      .. "Scroll the list for the " .. GN .. "green|r ones. When your time is short, the " .. G .. "gold an hour|r matters more than the profit on one.",
+      .. GR .. "No sale / Never listed|r  nobody is buying, or it has never been on the AH\n"
+      .. GN .. "~+30s|r  priced from the last time it was listed\n\n"
+      .. "Scroll the list for the " .. GN .. "green|r ones.",
     target = part("list_sell", nil), skip = missing("list_sell"), side = "LEFT" },
   { id = "cp-list2", title = "The recipe list: what makes money",
     body = "Each recipe has a tag at the end of its line:\n\n"
-      .. GN .. "+30s 36c · 13g/hr|r  profit on each one after the AH's cut, and the gold an hour\n"
-      .. GR .. "Loss|r, " .. GR .. "No sale|r, " .. GR .. "No price yet|r  don't craft it to sell\n\n"
+      .. GN .. "+30s 36c|r  profit on each one after the AH's cut\n"
+      .. GR .. "Loss|r, " .. GR .. "No sale|r, " .. GR .. "Never listed|r  don't craft it to sell\n\n"
       .. "Scroll the list and look for the " .. GN .. "green|r ones.",
     target = part("list", nil), skip = function() local p = CP.parts or {}; return p.list_sell ~= nil or not p.list end, side = "LEFT" },
 
@@ -100,10 +101,10 @@ CP.TOUR = {
     rules = "- How many failed listings to cover is yours to set: Settings, " .. G .. "Crafting: failed listings to cover|r (default 5).",
     target = part("verdict", nil), skip = missing("verdict"), side = "RIGHT" },
 
-  { id = "cp-time", title = "Time and gold an hour",
-    body = "How long one takes to craft, and the " .. G .. "gold an hour|r that makes.\n\n"
+  { id = "cp-time", title = "Craft time",
+    body = "How long one takes to craft.\n\n"
       .. "When Kina has you crafting a part too (" .. CR .. "Craft|r beside a reagent), the line shows both times: "
-      .. G .. "25s here, 49s with the Solid Blasting Powder you make|r. The grey line under it is the gold an hour if you "
+      .. G .. "25s here, 49s with the Solid Blasting Powder you make|r. The grey line under it is the time and profit if you "
       .. G .. "buy|r that part instead.\n\n"
       .. "Short on time: buy the parts. Waiting for a boat: craft them.",
     rules = "- Kina times your own crafts and uses those times once it has two.",
@@ -190,4 +191,40 @@ function CP.TourButton(top)
   btn:SetFrameStrata(top.GetFrameStrata and top:GetFrameStrata() or "MEDIUM")
   btn:SetFrameLevel(math.min(9000, ((top.GetFrameLevel and top:GetFrameLevel()) or 1) + 120))
   btn:Show()
+end
+
+-- 2.5.30: the switch at the top of the profession window: Kina's data on this window off and on
+local tbtn, tbtnFor
+function CP.ToggleButton(top)
+  if not top then if tbtn then tbtn:Hide() end; return end
+  if not tbtn then
+    tbtn = CreateFrame("Button", "KinaCraftToggleButton", UIParent, "UIPanelButtonTemplate")
+    tbtn.kinaCP = true
+    tbtn:SetSize(76, 20)
+    if C.Skin and C.Skin.Button then pcall(C.Skin.Button, tbtn) end
+    tbtn:SetScript("OnClick", function()
+      C.settings.cpHidden = not C.settings.cpHidden or nil
+      if CP.Draw then pcall(CP.Draw) end
+    end)
+    tbtn:SetScript("OnEnter", function(self)
+      if not GameTooltip then return end
+      GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+      GameTooltip:AddLine("Kina on this window", 1, 0.77, 0.29)
+      GameTooltip:AddLine(C.settings.cpHidden and "Off: click to show Kina's prices here again." or "On: click to hide Kina's prices on this window.", 1, 1, 1, true)
+      GameTooltip:Show()
+    end)
+    tbtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  end
+  tbtn:SetText(C.settings.cpHidden and "|cff9d9d9dKina: Off|r" or "|cff7cfc00Kina: On|r")
+  if tbtnFor ~= top then
+    tbtnFor = top
+    tbtn:SetParent(top)
+    tbtn:ClearAllPoints()
+    local cb = closeBtn(top)
+    -- left of the Tour button's spot (84 wide + gaps)
+    if cb then tbtn:SetPoint("RIGHT", cb, "LEFT", -96, 0) else tbtn:SetPoint("TOPRIGHT", top, "TOPRIGHT", -130, -8) end
+  end
+  tbtn:SetFrameStrata(top.GetFrameStrata and top:GetFrameStrata() or "MEDIUM")
+  tbtn:SetFrameLevel(math.min(9000, ((top.GetFrameLevel and top:GetFrameLevel()) or 1) + 120))
+  tbtn:Show()
 end

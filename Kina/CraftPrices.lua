@@ -40,21 +40,45 @@ function CP.Tag(where)
   if where == "craft" then return "|cfff5d76eCraft|r" end
   if where == "home" then return PURPLE .. homeTag() .. "|r" end
   if where == "bb" then return PINK .. "AH · BB/GZ|r" end
+  if where == "old" then return "|cff8a8a8aAH · last seen|r" end
   return BLUE .. "Vendor pays|r"
 end
 local function short(where) return where == "vendor" and "Vendor" or "AH" end
 
 ------------------------------------------------------------------ prices
 -- the cheapest way to buy one: price, where ("home" | "bb" | "vendor")
-function CP.Buy(id)
+-- 2.5.30 (Taylor's Transformer cost: Elemental Earth at 40s when buying 40 really cost about 70s
+-- each): a material costs what buying a batch's worth costs, walking up the listings from the
+-- cheapest. Short of listings, the rest counts at the dearest one seen.
+CP.BATCH = 20
+local function ladderAvg(mi, qty)
+  if not (mi and mi.l and qty and qty > 1 and #mi.l > 0) then return mi and mi.m end
+  local got, cost, last = 0, 0, nil
+  for _, l in ipairs(mi.l) do
+    local p, n = l[1], l[2] or 0
+    if p and p > 0 and n > 0 then
+      local take = math.min(qty - got, n)
+      cost = cost + take * p; got = got + take; last = p
+      if got >= qty then break end
+    end
+  end
+  if got <= 0 then return mi.m end
+  if got < qty then cost = cost + (qty - got) * last end
+  return cost / qty
+end
+CP.LadderAvg = ladderAvg
+function CP.Buy(id, qty)
   local best, where
   local function take(p, w) if p and p > 0 and (not best or p < best) then best, where = p, w end end
   local mi = C.MarketItem and C.MarketItem(id)
-  if mi and (mi.n or 0) > 0 then take(mi.m, "home") end
+  if mi and (mi.n or 0) > 0 then take(ladderAvg(mi, qty), "home") end
   local t = T()
   local bb = t and t.NeutralItem and t.NeutralItem(id)
-  if bb and (bb.n or 0) > 0 then take(bb.m, "bb") end
+  if bb and (bb.n or 0) > 0 then take(ladderAvg(bb, qty), "bb") end
   if C.MerchantPrice then take((C.MerchantPrice(id)), "vendor") end
+  -- 2.5.48: nothing listed right now: the last price an AH scan saw (tagged "last seen")
+  if not best and C.LastKnown then local lk = C.LastKnown(id); if lk then best, where = lk, "old" end end
+  if not best and C.NetPrices and C.NetPrices.WantProf then C.NetPrices.WantProf(id) end
   return best, where
 end
 -- where it sells: { { where, price (what buyers pay), net (what you keep) } }, best (by net) first
@@ -96,6 +120,12 @@ function CP.Sells(id)
       end
     end
   end
+  -- 2.5.48: not listed anywhere right now: what it last sold for on your AH, after the cut, tagged
+  if not bound and #out == 0 and C.LastKnown then
+    local lk = C.LastKnown(id)
+    if lk then out[#out + 1] = { where = "old", price = lk, net = math.floor(lk * 0.95), old = true } end
+  end
+  if #out == 0 and C.NetPrices and C.NetPrices.WantProf then C.NetPrices.WantProf(id) end
   -- (called directly: "C.VendorPrice and C.VendorPrice(id)" would keep only its first answer)
   local v, how, claimed
   if C.VendorPrice then v, how, claimed = C.VendorPrice(id) end
@@ -133,12 +163,12 @@ local function known(r) return r.spell and C.IsKnown and C.IsKnown(r.spell) or f
 CP.Known = known
 -- the cheapest way to have one: { price, where ("home" | "bb" | "vendor" | "craft"), buy, buyWhere,
 -- recipe (when crafting wins), alt = { recipe, price } (cheaper still, with a blueprint you don't have) }
-function CP.Cheapest(id, depth, memo)
+function CP.Cheapest(id, depth, memo, qty)
   memo = memo or {}
-  local key = id .. ":" .. (depth or 0)
+  local key = id .. ":" .. (depth or 0) .. ":" .. (qty or 1)
   if memo[key] ~= nil then return memo[key] or nil end
   memo[key] = false -- (a recipe loop can't recurse forever)
-  local p, w = CP.Buy(id)
+  local p, w = CP.Buy(id, qty)
   local best = { price = p, where = w, buy = p, buyWhere = w }
   if (depth or 0) > 0 then
     for _, r in ipairs(makers(id) or {}) do
@@ -146,7 +176,7 @@ function CP.Cheapest(id, depth, memo)
       if skill and skill >= (r.l or 0) then
         local cost, ok = 0, true
         for mat, q in pairs(r.reagents) do
-          local c = CP.Cheapest(mat, depth - 1, memo)
+          local c = CP.Cheapest(mat, depth - 1, memo, q * CP.BATCH)
           if c and c.price then cost = cost + c.price * q else ok = false; break end
         end
         if ok then
@@ -181,9 +211,26 @@ function CP.CraftSecs(r)
     local ok, _, _, _, c = pcall(GetSpellInfo, r.spell)
     if ok then ms = tonumber(c) end
   end
-  if ms and ms > 0 then return ms / 1000 end
+  -- 2.5.30 (Taylor: "Mithril frag bomb isn't a 3 second craft, it's 8 seconds"): Forever's spell
+  -- data says less than crafts really take. Until you've timed this one, it's at least what your
+  -- other crafts in that profession take (the middle of them)
+  local est = ms and ms > 0 and ms / 1000 or nil
+  local typical = CP.TypicalSecs(r.prof)
+  if typical and (not est or est < typical) then est = typical end
+  if est then return est, true end
   if m and (m.t or 0) > 0 then return m.t end
   return nil
+end
+function CP.TypicalSecs(prof)
+  local ts, cat = {}, C.RecipeCatalog and C.RecipeCatalog() or {}
+  for sp, m in pairs(C.db and C.db.craftTimes or {}) do
+    local rr = cat[sp]
+    if (m.n or 0) >= 2 and (m.t or 0) > 0 and (not prof or (rr and rr.prof == prof)) then ts[#ts + 1] = m.t end
+  end
+  if #ts == 0 and prof then return CP.TypicalSecs(nil) end
+  if #ts == 0 then return nil end
+  table.sort(ts)
+  return ts[math.ceil(#ts / 2)]
 end
 -- your own crafts, timed from the cast starting to it finishing
 do
@@ -239,14 +286,14 @@ function CP.Recipe(r)
   local x = { reagents = {}, missing = 0, cost = 0, out = r.out, recipe = r, yield = n, yieldLearned = learned }
   local memo = {}
   for id, q in pairs(r.reagents) do
-    local c = CP.Cheapest(id, 1, memo)
+    local c = CP.Cheapest(id, 1, memo, q * CP.BATCH)
     x.reagents[#x.reagents + 1] = { id = id, qty = q, price = c and c.price, where = c and c.where, path = c }
     if c and c.price then x.cost = x.cost + c.price * q else x.missing = x.missing + 1 end
   end
   table.sort(x.reagents, function(a, b) return a.id < b.id end)
   x.cost = x.cost / n
   x.sells = CP.Sells(r.out)
-  x.ready, x.readyWhere = CP.Buy(r.out)
+  x.ready, x.readyWhere = CP.Buy(r.out, CP.BATCH)
   if x.missing > 0 then x.cost = nil; return x end
   if x.ready and x.ready < x.cost then
     x.verdict = { kind = "buy", where = x.readyWhere, save = x.cost - x.ready }
@@ -256,9 +303,10 @@ function CP.Recipe(r)
   end
   -- 2.5.23: the time it takes, per finished item: this craft alone, and with the parts Kina has you
   -- crafting too; and the gold an hour of each (buying those parts instead, when they're on sale)
-  local one = CP.CraftSecs(r)
+  local one, est = CP.CraftSecs(r)
   if one then
     x.secs = one / n
+    x.secsEst = est
     local all, made, buyCost, buyOK = x.secs, {}, x.cost, true
     for _, rg in ipairs(x.reagents) do
       local pth = rg.path
@@ -289,7 +337,7 @@ end
 local GREYT = "|cff8a8a8a"
 local function noVerdict(x, short)
   if not x then return nil end
-  if not x.cost then return GREYT .. (short and "?" or "No price yet") .. "|r" end
+  if not x.cost then return GREYT .. (short and "?" or "Never listed") .. "|r" end
   local s = x.sells and x.sells[1]
   if not s then return GREYT .. (short and "-" or "No sale") .. "|r" end
   return GREYT .. (short and "-" or "Loss ") .. C.Money(math.max(0, x.cost - s.net)) .. "|r"
@@ -302,7 +350,9 @@ function CP.LineText(x)
   -- 2.5.23 (Taylor: "i feel like these two lines do the same thing"): buying it ready being cheaper
   -- is a loss when selling it too, so the list says Loss for both; "Buy it" stays in the details
   if v.kind == "buy" then return CP.BuyAsLoss(x) end
-  return GREEN .. "+" .. C.Money(v.net) .. (x.gph and (" · " .. CP.PerHour(x.gph) .. "/hr") or "") .. "|r"
+  -- 2.5.28 (Taylor: "The gold per hour estimations are wildly unrealistic... extremely misleading"):
+  -- an hour of crafting isn't an hour of selling, so no gold an hour on profession windows
+  return GREEN .. (v.where == "old" and "~+" or "+") .. C.Money(v.net) .. "|r"
 end
 function CP.BuyAsLoss(x, short)
   local s = x and x.sells and x.sells[1]
@@ -331,6 +381,9 @@ function CP.BlockLines(x, name, withReagents)
   local function add(t, click) L[#L + 1] = { text = t, click = click } end
   -- 2.5.24: a Kina header over Kina's lines (never dropped for room)
   add(CP.LOGO .. "|cffffcf55Kina|r"); L[#L].part = "kina"
+  -- 2.5.30 (Taylor: Mithril Frag Bomb was a "field" pick but needs an anvil): where you can make it
+  if x.station == false then add(GREEN .. "Field craft: no station needed|r"); L[#L].opt = true
+  elseif x.station then add("|cffffa040Needs " .. x.station .. ": not a field craft|r") end
   local function row(kind, a, b, c, d) L[#L + 1] = { cols = { a or "", b or "", c or "", d or "" }, kind = kind } end
   local r = x.recipe
   if r then
@@ -341,7 +394,7 @@ function CP.BlockLines(x, name, withReagents)
   local anyPrice = false
   for _, rg in ipairs(x.reagents) do if rg.price then anyPrice = true end end
   if not anyPrice then
-    add(GREY .. "No prices yet: open the auction house once (or wait for a Kina scan) and they fill in.|r")
+    add(GREY .. "None of these has ever been listed on an auction house Kina has seen. Kina is asking the network now.|r")
     return L
   end
   -- the reagents, when the window had no room for a price beside each one
@@ -350,7 +403,7 @@ function CP.BlockLines(x, name, withReagents)
       local nm = itemName(rg.id) or ("item " .. rg.id)
       local rid = rg.id
       row("reag", GREY .. (rg.qty > 1 and (rg.qty .. " × ") or "") .. "|r" .. nm,
-        rg.price and (WHITE .. C.Money(rg.price * rg.qty) .. "|r") or (GREY .. "no price|r"), rg.price and CP.Tag(rg.where) or "")
+        rg.price and (WHITE .. C.Money(rg.price * rg.qty) .. "|r") or (GREY .. "never listed|r"), rg.price and CP.Tag(rg.where) or "")
       L[#L].click = function() CP.Graph(rid) end; L[#L].tip = GRAPH_TIP; L[#L].both = true
     end
   end
@@ -362,7 +415,7 @@ function CP.BlockLines(x, name, withReagents)
     local avg = string.format("%.1f", x.yield or 1):gsub("%.0$", "")
     per = GREY .. "each: makes " .. rng .. (rng ~= avg and ((x.yieldLearned and ", yours average " or ", about ") .. avg) or "") .. "|r"
   end
-  row("money", GREY .. "Cost to make|r", x.cost and (WHITE .. C.Money(x.cost) .. "|r") or (GREY .. "?|r"), x.cost and per or (GREY .. "a reagent has no price yet|r"))
+  row("money", GREY .. "Cost to make|r", x.cost and (WHITE .. C.Money(x.cost) .. "|r") or (GREY .. "?|r"), x.cost and per or (GREY .. "a reagent has never been listed|r"))
   L[#L].part = "cost"
   if x.out then L[#L].click = function() CP.Graph(x.out, x.cost) end; L[#L].tip = GRAPH_TIP; L[#L].priceOnly = true end
   for _, rg in ipairs(x.reagents) do
@@ -389,7 +442,7 @@ function CP.BlockLines(x, name, withReagents)
     -- (a vendor sale that isn't the best is the first thing dropped when the window is short of room)
     if s.where == "vendor" and i > 1 then L[#L].opt = true end
   end
-  if #x.sells == 0 then row("money", GREY .. "Sell|r", GREY .. "?|r", GREY .. "no price yet|r") end
+  if #x.sells == 0 then row("money", GREY .. "Sell|r", GREY .. "?|r", GREY .. "never listed on any AH Kina has seen|r") end
   -- 2.5.25: a vendor price the game claims but no merchant has been seen paying, above the AH: shown,
   -- never counted (Iron Grenades: the game says 5s, vendors pay 1s 25c)
   if x.sells.vendorQ then
@@ -433,13 +486,14 @@ function CP.BlockLines(x, name, withReagents)
     local what
     if x.made and #x.made == 1 then what = "the " .. (itemName(x.made[1]) or "part") .. " you make"
     elseif x.made and #x.made > 1 then what = "the parts you make" end
-    local t = WHITE .. CP.Secs(x.secs) .. "|r" .. GREY .. " here|r"
+    local t = WHITE .. (x.secsEst and "~" or "") .. CP.Secs(x.secs) .. "|r" .. GREY .. " here|r"
     if what and x.secsAll then t = t .. GREY .. ", |r" .. WHITE .. CP.Secs(x.secsAll) .. "|r" .. GREY .. " with " .. what .. "|r" end
-    add(GREY .. ((x.yield or 1) > 1 and "Time each: |r" or "Time: |r") .. t .. (x.gph and ("   " .. GOLD .. "~" .. CP.PerHour(x.gph) .. " an hour|r") or ""))
+    if x.secsEst then t = t .. GREY .. " (until you've timed it)|r" end
+    add(GREY .. ((x.yield or 1) > 1 and "Time each: |r" or "Time: |r") .. t)
     L[#L].part = "time"
     if what and x.buyNet then
       local nm = (#x.made == 1) and ("the " .. (itemName(x.made[1]) or "part")) or "the parts"
-      if x.gphBuy then add(GREY .. "   Buying " .. nm .. ": " .. CP.Secs(x.secs) .. ", ~" .. CP.PerHour(x.gphBuy) .. " an hour|r")
+      if x.gphBuy then add(GREY .. "   Buying " .. nm .. " instead: " .. CP.Secs(x.secs) .. ", +" .. C.Money(math.floor(x.buyNet)) .. " each|r")
       else add(GREY .. "   Buying " .. nm .. " leaves no profit|r") end
       L[#L].opt = true
     end
@@ -742,7 +796,7 @@ function CP.LineShort(x)
   local v = x and x.verdict
   if not v then return noVerdict(x, true) end
   if v.kind == "buy" then return CP.BuyAsLoss(x, true) end
-  return GREEN .. "+" .. C.Money(v.net) .. "|r"
+  return GREEN .. (v.where == "old" and "~+" or "+") .. C.Money(v.net) .. "|r"
 end
 
 -- 2.5.5: left-click a reagent or the product for its price graph (PriceHist.lua)
@@ -788,13 +842,134 @@ end
 local function hitsDone() for i = hitUsed + 1, #hitPool do hitPool[i]:Hide() end end
 CP.HitsShown = function() local n = 0; for i = 1, #hitPool do if hitPool[i]:IsShown() then n = n + 1 end end; return n end
 
+-- 2.5.30: the station a recipe needs, read from the window's "Requires:" line. Tools you carry
+-- (a hammer, a spanner) don't count; an anvil or a forge does. Kept, for field picks.
+CP.STATIONS = { "Anvil", "Forge", "Cooking Fire", "Moonwell", "Altar", "Workbench" }
+function CP.StationOf(all, r)
+  local found
+  for _, fs in ipairs(all or {}) do
+    local t = clean(fs:GetText())
+    if t and t:find("^Requires:") then
+      found = false
+      for _, s in ipairs(CP.STATIONS) do if t:find(s, 1, true) then found = s; break end end
+      break
+    end
+  end
+  if found ~= nil and r and C.db then
+    C.db.recipeStation = C.db.recipeStation or {}
+    C.db.recipeStation[r.spell or r.out or 0] = found
+  end
+  if found == nil and r and C.db and C.db.recipeStation then found = C.db.recipeStation[r.spell or r.out or 0] end
+  return found
+end
+local function ago(t)
+  local s = math.max(0, (C.Now and C.Now() or time()) - t)
+  if s < 3600 then return math.floor(s / 60) .. "m ago" end
+  if s < 86400 then return math.floor(s / 3600) .. "h ago" end
+  return math.floor(s / 86400) .. "d ago"
+end
+function CP.ScanAges()
+  local t = T()
+  if not t then return nil end
+  local ht, hwho = t.Home and t.Home()
+  local parts = {}
+  parts[#parts + 1] = ht and (t.HomeShort() == "OG" and "Horde AH " or "Alliance AH ") .. ago(ht) .. (hwho and (" (" .. hwho .. ")") or "") or "Alliance AH: no scan yet"
+  local _, bt = t.Neutral and t.Neutral()
+  if bt then
+    local note = ""
+    if not (t.SellNeutral and t.SellNeutral()) then note = ", not used for selling"
+    elseif not t.NeutralFresh() then note = ", too old to count" end
+    parts[#parts + 1] = "Booty Bay " .. ago(bt) .. note
+  else parts[#parts + 1] = "Booty Bay: no scan" end
+  return GREY .. "Scans: " .. table.concat(parts, " · ") .. "|r"
+end
+-- 2.5.30: other addons drawing on the profession window. A named frame on the window that isn't
+-- the game's or Kina's, showing text, is another addon's; its name is matched to the addon.
+local BLIZZ = { "^TradeSkill", "^Professions", "^Craft", "^ProfessionsFrame", "^GameTooltip", "^DropDownList", "^UIDropDown", "^Kina" }
+local function blizz(name)
+  for _, p in ipairs(BLIZZ) do if name:find(p) then return true end end
+  return false
+end
+local addonTitles
+local function addonFor(name)
+  if not addonTitles then
+    addonTitles = {}
+    local n = (C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetNumAddOns()) or (GetNumAddOns and GetNumAddOns()) or 0
+    for i = 1, n do
+      local folder, title = (C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo)(i)
+      if folder then addonTitles[#addonTitles + 1] = { key = folder:lower():gsub("[^%w]", ""), name = folder } end
+    end
+    table.sort(addonTitles, function(a, b) return #a.key > #b.key end)
+  end
+  local k = name:lower():gsub("[^%w]", "")
+  for _, a in ipairs(addonTitles) do if #a.key >= 3 and k:find(a.key, 1, true) == 1 then return a.name end end
+  return name:match("^([%a]+)") or name
+end
+local function hasText(f, depth)
+  if depth > 6 then return false end
+  if f.GetRegions then for _, r in ipairs({ f:GetRegions() }) do
+    if r.GetObjectType and r:GetObjectType() == "FontString" and r:IsVisible() and (r:GetText() or "") ~= "" then return true end
+  end end
+  if f.GetChildren then for _, c in ipairs({ f:GetChildren() }) do if c.IsVisible and c:IsVisible() and hasText(c, depth + 1) then return true end end end
+  return false
+end
+local foreignCache, foreignAt, foreignFor = {}, -99, nil
+function CP.Foreign(top)
+  local now = GetTime and GetTime() or 0
+  if foreignFor == top and now - foreignAt < 5 then return foreignCache end
+  foreignFor, foreignAt = top, now
+  local found, list = {}, {}
+  -- 2.5.36: forbidden frames (the game's protected ones) can't even be asked if they're shown;
+  -- touching one threw "calling 'IsVisible' on bad self"
+  local function usable(f)
+    if not f or (f.IsForbidden and f:IsForbidden()) then return false end
+    local ok, vis = pcall(f.IsVisible, f)
+    return ok and vis
+  end
+  local function walk(f, depth)
+    if depth > 8 or not usable(f) or f.kinaCP then return end
+    local name = f.GetName and f:GetName()
+    if name and not blizz(name) and hasText(f, 0) then
+      local a = addonFor(name)
+      if a and not found[a] then found[a] = true; list[#list + 1] = a end
+      return
+    end
+    if f.GetChildren then for _, c in ipairs({ f:GetChildren() }) do walk(c, depth + 1) end end
+  end
+  if top then pcall(walk, top, 0) end
+  -- frames on UIParent pinned to the window
+  if top and UIParent and UIParent.GetChildren then
+    for _, c in ipairs({ UIParent:GetChildren() }) do
+      pcall(function()
+      if usable(c) and not c.kinaCP and c.GetPoint and c.GetName and c:GetName() and not blizz(c:GetName()) then
+        local _, rel = c:GetPoint(1)
+        local p = rel
+        local d = 0
+        while p and d < 10 do if p == top then break end; p = p.GetParent and p:GetParent(); d = d + 1 end
+        if p == top and hasText(c, 0) then
+          local a = addonFor(c:GetName())
+          if a and not found[a] then found[a] = true; list[#list + 1] = a end
+        end
+      end
+      end)
+    end
+  end
+  table.sort(list)
+  foreignCache = list
+  return list
+end
+
 -- 2.5.22: what's where on the window right now, for the Kina Tour (CraftTour.lua)
 CP.parts = {}
 function CP.Draw()
   used = 0
   hitUsed = 0
   local top = CP.On() and profFrame()
-  if not top then hideRest(0); hitsDone(); if CP.TourButton then CP.TourButton(nil) end; return end
+  if not top then hideRest(0); hitsDone(); if CP.TourButton then CP.TourButton(nil) end; if CP.ToggleButton then CP.ToggleButton(nil) end; return end
+  -- 2.5.30 (Taylor: "Add a toggle at the top of the profession window that turns kina's data off on
+  -- that page and back on"): off leaves only the switch
+  if CP.ToggleButton then CP.ToggleButton(top) end
+  if C.settings and C.settings.cpHidden then hideRest(0); hitsDone(); if CP.TourButton then CP.TourButton(nil) end; return end
   local parts = {}
   CP.parts = parts
   parts.window = top
@@ -899,6 +1074,13 @@ function CP.Draw()
   end
   CP.last = { sel = sel and sel.name, reagents = #reagentFS, matches = #matches, split = split, texts = #all }
   -- the recipe list: a tag at the right end of each line (the short form when the name is long)
+  CP.shownIds = {}
+  for _, m in ipairs(matches) do
+    if m.r and m.r.out then
+      CP.shownIds[m.r.out] = true
+      for rid in pairs(m.r.reagents or {}) do CP.shownIds[rid] = true end
+    end
+  end
   for _, m in ipairs(matches) do
     local left = m.fs:GetLeft() or 0
     if m.fs ~= selFS and left < split then
@@ -951,7 +1133,7 @@ function CP.Draw()
           end
           if hit then
             if fits then
-              local txt = rg.price and ((rg.qty > 1 and (rg.qty .. " × ") or "") .. "|cffffffff" .. C.Money(rg.price) .. "|r " .. CP.Tag(rg.where)) or (GREY .. "no price|r")
+              local txt = rg.price and ((rg.qty > 1 and (rg.qty .. " × ") or "") .. "|cffffffff" .. C.Money(rg.price) .. "|r " .. CP.Tag(rg.where)) or (GREY .. "never listed|r")
               local rid = rg.id
               CP.nextTip = GRAPH_TIP
               local tag = label(hit, "LEFT", "RIGHT", 10, 0, txt, nil, function() CP.Graph(rid) end)
@@ -973,7 +1155,15 @@ function CP.Draw()
       -- the recipe's title opens the product's graph, with your cost to make on it
       do local out, cost = sel.out, x.cost; hitOver(selFS, function() CP.Graph(out, cost) end) end
       local anchor = lowest or selFS
+      x.station = CP.StationOf(all, sel)
       local lines = CP.BlockLines(x, sel.name, not fits) or {}
+      -- 2.5.30 (Taylor: "I also don't see a way to determine how old each scan is"): both scans' age
+      local ages = CP.ScanAges()
+      if ages then lines[#lines + 1] = { text = ages, opt = true } end
+      -- 2.5.30 (Taylor: "make absolutely sure there are no other addons trying to write in the same
+      -- profession window space... pinpoint which addon"): name any that is
+      local foreign = CP.Foreign(top)
+      if #foreign > 0 then lines[#lines + 1] = { text = "|cffff8040Also writing on this window: " .. table.concat(foreign, ", ") .. "|r" } end
       -- keep it inside the window: if it would run into the buttons at the bottom, the extra sell
       -- lines and sales note go first
       -- 2.5.22: the game's Create buttons and Track Recipe box take about 64 at the bottom, and a

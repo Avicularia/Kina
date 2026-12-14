@@ -371,8 +371,14 @@ function C.RefreshWidget()
       elseif sc.phase == "done" then txt = string.format("|cff7CFC00Scan done: %d listings|r", sc.rows or 0)
       elseif left > 0 then txt = string.format("%s  |cff9d9d9d(next in %d:%02d)|r", C.scanLoop and "Auto-scanning" or "Scan AH", math.floor(left / 60), left % 60)
       else txt = C.scanLoop and "Auto-scanning: scanning now" or "Scan AH" end
+      local was = w.scan:IsShown()
       w.scan:SetText(txt); w.scan:Show()
-    else w.scan:Hide() end
+      if not was and w.idle and w.idle:IsShown() and w.idle.last then pcall(w.idle.fill, w.idle.last) end
+    else
+      local was = w.scan:IsShown()
+      w.scan:Hide()
+      if was and w.idle and w.idle:IsShown() and w.idle.last then pcall(w.idle.fill, w.idle.last) end
+    end
   end
   local s = C.session
   if w.sndIcon then w.sndIcon:SetTexture(C.Cos.Tex(C.Volume() == 0 and "sound_off" or "sound_on"))
@@ -822,6 +828,7 @@ local function build()
     local PILL = { settled = { "SETTLED", 0.12, 0.35, 0.16, 0.45, 0.86, 0.48 }, owe = { "YOU OWE", 0.40, 0.18, 0.06, 1, 0.55, 0.25 },
       owed = { "OWED TO YOU", 0.35, 0.28, 0.05, 1, 0.82, 0.3 }, waiting = { "WAITING", 0.2, 0.2, 0.2, 0.6, 0.6, 0.6 }, solo = { "SOLO", 0.16, 0.16, 0.2, 0.55, 0.55, 0.65 } }
     card.fill = function(last)
+      card.last = last
       if not last then card:Hide(); w.best:Show(); w.bestIcon:Show(); w.status:Show(); return end
       w.best:Hide(); w.bestIcon:Hide(); w.status:Hide()
       zone:SetText(last.label or last.zone or "Farm")
@@ -843,7 +850,9 @@ local function build()
       if pill.SetBackdropColor then pill:SetBackdropColor(p[2], p[3], p[4], 0.95); pill:SetBackdropBorderColor(p[5], p[6], p[7], 1) end
       pill:SetWidth(math.max(64, (pt:GetStringWidth() or 50) + 18))
       -- the Pay / Scan button sits under it when it's showing
-      local compact = w.pay:IsShown() or w.scan:IsShown()
+      -- 2.5.31 (Taylor: "formating is off on the widget": the scan line sat on top of the card): the
+      -- Scan line shows whenever the auction house is open, so the card makes room for it then too
+      local compact = w.pay:IsShown() or w.scan:IsShown() or (w.scan and C.ahOpen and true) or false
       card:SetHeight(compact and 46 or 66)
       -- compact (the Pay / Scan button is under it): the line that matters most
       local owing = state == "owe" or state == "owed" or state == "waiting"

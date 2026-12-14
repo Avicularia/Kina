@@ -7,7 +7,8 @@ C.Cos = K
 local P = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Cos\\"
 K.FONT = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Fonts\\Cinzel-Bold.ttf"
 local RING = { Unproven = "ring_base", Vouched = "ring_vouched", Reliable = "ring_reliable", Trusted = "ring_trusted",
-  Honored = "ring_honored", Revered = "ring_revered", Exalted = "ring_exalted" } -- 2.0: no broken rings
+  Honored = "ring_honored", Revered = "ring_revered", Exalted = "ring_exalted", -- 2.0: no broken rings
+  ScarletRose = "ring_scarlet_rose", ScarletObsession = "ring_scarlet_obsession" } -- 2.5.44: the Pets track's rings
 local PROF = { Mining = "prof_mining", Herbalism = "prof_herbalism", Skinning = "prof_skinning", Enchanting = "prof_enchanting" }
 function K.Tex(name) return P .. name end
 function K.RingFor(standing) return P .. (RING[standing or "Unproven"] or "ring_base") end
@@ -43,6 +44,15 @@ function K.StandingColor(st) return COLOR[st or "Unproven"] or "|cffbfbfbf" end
 --  halo2 = an inner second halo (same fields); rays = { alpha, r, g, b }
 --  sparks / sparkTint, embers (at full size) / emberTints, glint = true
 local FX = {
+  -- 2.5.48 (Taylor: "I like the spikes and glow effects on the thorns one"): Scarlet Obsession beats.
+  -- 2.5.49: its band is a red koru (kowhaiwhai) pattern engraved in black stone: the light runs
+  -- around it one section at a time, and on each heartbeat the whole pattern flares; Scarlet's
+  -- necklace and the roses stay on top
+  ScarletObsession = { beat = 0.5, heart = true, segs = 10, tex = "ring_scarlet_obsession", mode = "beat" },
+  -- 2.5.50 (Taylor: "start at the rose and swirl down through the swirls and finish with a nice big
+  -- flash"): Scarlet Rose's long wind swirls light neon blue from the rose down both sides; where
+  -- they meet at the bottom, the tridents and feather strokes flash, then it all fades to gold
+  ScarletRose = { heart = true, segs = 12, tex = "ring_scarlet_rose", mode = "pour", period = 3.6 },
   Vouched  = { halo = { 0.95, 0.70, 0.45, 1.55, 0.20, 0, 0 } },
   Reliable = { halo = { 0.55, 0.95, 0.60, 1.60, 0.26, 0.15, 0.9 } },
   Trusted  = { halo = { 0.59, 0.75, 1.00, 1.75, 0.34, 0.05, 0.8 }, glint = true },
@@ -126,6 +136,18 @@ function K.Portrait(box, portrait, opts)
   o.ringLight = top:CreateTexture(nil, "OVERLAY", nil, 3)
   o.ringLight:SetPoint("CENTER", portrait, "CENTER", -W * 0.008, W * 0.012); o.ringLight:SetSize(W * 1.30, W * 1.30)
   o.ringLight:SetBlendMode("ADD"); o.ringLight:SetVertexColor(1, 0.92, 0.75, 0.22)
+  o.segs = {}
+  for i = 1, 12 do
+    local sg = top:CreateTexture(nil, "OVERLAY", nil, 3)
+    sg:SetPoint("CENTER", portrait, "CENTER", 0, 0); sg:SetSize(W * 1.30, W * 1.30); sg:Hide()
+    o.segs[i] = sg
+  end
+  o.heart = top:CreateTexture(nil, "OVERLAY", nil, 3)
+  o.heart:SetPoint("CENTER", portrait, "CENTER", 0, 0); o.heart:SetSize(W * 1.30, W * 1.30); o.heart:Hide()
+  -- (2.5.49, Taylor: "the maori symbols are animating on top of the roses"): the roses and
+  -- necklace sit a layer above the glow, and the level plate above them
+  o.heartTop = top:CreateTexture(nil, "OVERLAY", nil, 4)
+  o.heartTop:SetPoint("CENTER", portrait, "CENTER", 0, 0); o.heartTop:SetSize(W * 1.30, W * 1.30); o.heartTop:Hide()
   o.vig = top:CreateTexture(nil, "OVERLAY", nil, 1); o.vig:SetAllPoints(portrait); o.vig:SetTexture(P .. "fx_vig2"); o.vig:Hide()
   o.glint = addTex("OVERLAY", 3, "fx_glint", W * 1.30)
   o.cracks = top:CreateTexture(nil, "OVERLAY", nil, 1); o.cracks:SetAllPoints(portrait); o.cracks:SetTexture(P .. "fx_cracks")
@@ -134,7 +156,7 @@ function K.Portrait(box, portrait, opts)
   o.sparks = {}
   for i = 1, 2 do o.sparks[i] = addTex("OVERLAY", 6, "fx_spark", W * 0.32) end
   o.embers = {}
-  o.plate = top:CreateTexture(nil, "OVERLAY", nil, 4)
+  o.plate = top:CreateTexture(nil, "OVERLAY", nil, 5)
   -- 0.9.13 (Taylor): the level sits on a small copy of the Kina nameplate
   -- (curved to follow the bottom of the ring; the plate's body sits 27/256 below the texture's centre)
   o.plate:SetSize(math.max(40, W * 0.66), math.max(20, W * 0.33)); o.plate:SetPoint("CENTER", o.ring, "BOTTOM", 0, W * 0.105)
@@ -157,6 +179,33 @@ function K.Portrait(box, portrait, opts)
       local function breathe(h, tex) if h then tex:SetAlpha(math.max(0, math.min(1, h[5] * (1 + h[6] * math.sin(t * (h[7] > 0 and h[7] or 1)))))) end end
       breathe(fx.halo, o.halo); breathe(fx.halo2, o.halo2)
       local beat = fx.beat and heartbeat(t, fx.beat) or 0
+      if fx.heart and o.heart and fx.mode == "beat" then
+        o.heart:SetAlpha(math.min(1, 0.95 * beat))
+        local ph = (t * fx.beat) % 1
+        for i = 1, fx.segs do
+          local d = math.abs(((ph - (i - 0.5) / fx.segs + 0.5) % 1) - 0.5)
+          o.segs[i]:SetAlpha(0.92 * math.exp(-(d / 0.07) * (d / 0.07)))
+        end
+      elseif fx.heart and o.heart and fx.mode == "pour" then
+        local T = 0.55
+        local p = (t / fx.period) % 1
+        local flash = 0
+        if p >= T then
+          local q = (p - T) / 0.06
+          flash = q < 1 and q or math.exp(-(p - T - 0.06) / 0.12)
+        end
+        o.heart:SetAlpha(math.min(1, flash))
+        local front = p / T * 180
+        for i = 1, fx.segs do
+          local c = (i - 0.5) / fx.segs * 360
+          local dtop = math.min(c, 360 - c)
+          local a
+          if p < T then
+            a = math.exp(-((dtop - front) / 28) ^ 2) + ((dtop < front) and 0.25 * math.exp(-(front - dtop) / 90) or 0)
+          else a = flash end
+          o.segs[i]:SetAlpha(math.min(1, a))
+        end
+      end
       if fx.beat and fx.halo then o.halo:SetAlpha(math.min(1, fx.halo[5] * (0.55 + 0.6 * beat))) end
       if fx.darkRays and o.rays.SetRotation then pcall(o.rays.SetRotation, o.rays, -t * 0.1); o.rays:SetAlpha(fx.darkRays) end
       if fx.beat and o.vigOn then o.vig:SetAlpha(math.min(1, o.vigOn * (0.6 + 0.4 * beat))) end
@@ -268,6 +317,18 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
   o.plate:SetTexture(P .. ((fx0 and fx0.plate) or "kina_plaque_arc"))
   local fx = FX[standing or ""]
   o.fx = fx
+  if o.heart then
+    if fx and fx.heart then
+      o.heart:SetTexture(P .. fx.tex .. "_flash"); o.heart:Show()
+      o.heartTop:SetTexture(P .. fx.tex .. "_top"); o.heartTop:Show()
+      for i, sg in ipairs(o.segs) do
+        if i <= fx.segs then sg:SetTexture(P .. fx.tex .. "_seg" .. i); sg:Show() else sg:Hide() end
+      end
+    else
+      o.heart:Hide(); o.heartTop:Hide()
+      for _, sg in ipairs(o.segs) do sg:Hide() end
+    end
+  end
   local W = o.W or 80
   setHalo(o.halo, fx and fx.halo, W); setHalo(o.halo2, fx and fx.halo2, W)
   o.glow:Hide()
@@ -380,6 +441,7 @@ function K.SetPlain(o, on)
       o.plus:SetPoint("CENTER", o.portrait, "CENTER", W * 0.38, -W * 0.36); o.plus:SetTexture(P .. "kina_plus")
     end
     o.ring:Hide(); o.plate:Hide(); o.num:Hide(); o.badge:Hide(); o.badgeGlow:Hide()
+    if o.heart then o.heart:Hide(); o.heartTop:Hide(); for _, sg in ipairs(o.segs) do sg:Hide() end end
     if o.ringShadow then o.ringShadow:Hide(); o.ringLight:Hide() end
     if o.halo then o.halo:Hide() end; if o.halo2 then o.halo2:Hide() end; if o.rays then o.rays:Hide() end
     o.rim:Show(); o.plus:Show()
@@ -391,6 +453,7 @@ function K.SetPlain(o, on)
   else
     if o.rim then o.rim:Hide(); o.plus:Hide() end
     o.ring:Show()
+    if o.heart and o.fx and o.fx.heart then o.heart:Show(); o.heartTop:Show(); for i, sg in ipairs(o.segs) do if i <= o.fx.segs then sg:Show() end end end
     if o.ringShadow then o.ringShadow:Show(); o.ringLight:Show() end
     o.plain = nil
   end

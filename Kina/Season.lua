@@ -56,6 +56,12 @@ C.Season = {
     -- PLACEHOLDER gold amounts until Kina's own farm data sets them (Taylor: normal 1-60,
     -- then steeply higher ranks)
     { id = "hoard",  name = "Gold farmed",     stat = "gold", tiers = { 1, 3, 8, 20, 40, 65, 75, 100, 150, 200 } },
+    -- 2.5.40 (Taylor, Dec 13): Pets, the menagerie. Pet XP: 100 x each pet's multiplier
+    -- (gold, time, rarity). "Level 5 should require definitely some concentrated effort and
+    -- then the difficulty curve gets quite a bit extended up to level 10" - medium overall,
+    -- since it changes each season. Not part of Master of Coin (noMaster).
+    { id = "pets",   name = "Pets",            stat = "petXP", noMaster = true,
+      tiers = { 200, 450, 800, 1300, 2000, 3000, 4200, 5600, 7200, 9000 } },
   },
   -- the season's 20 card mobs (a fixed list, so rotating the hot list never strands a
   -- card). Until Taylor picks them, the current hot list stands in.
