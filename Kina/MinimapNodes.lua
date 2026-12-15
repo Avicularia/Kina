@@ -54,9 +54,119 @@ local function learned(map)
   C.db.nodeLearn = type(C.db.nodeLearn) == "table" and C.db.nodeLearn or {}
   return C.db.nodeLearn[map]
 end
+------------------------------------------------------------------ which nodes show (2.5.54)
+-- Taylor, Dec 14: Herbs or Ores, never mixed; Auto: level shows what can still raise your skill
+-- (orange, yellow, green) up to your skill and moves with it; at max skill it hands over to your
+-- picks; Auto: price shows the 10 most valuable you can gather; Manual is your own picks.
+MN.MODES = { level = true, price = true, manual = true }
+MN.MAXSKILL = 300
+function MN.ItemsOf(prof)
+  local out, seen = {}, {}
+  for _, n in pairs(C.Gather and C.Gather.NODES or {}) do
+    if n[2] == prof and not seen[n[4]] then
+      local b = nodeOf(n[4])
+      if b then seen[n[4]] = true; out[#out + 1] = { item = n[4], name = b.name, skill = b.skill, prof = prof } end
+    end
+  end
+  table.sort(out, function(a, b) if a.skill ~= b.skill then return a.skill < b.skill end return a.name < b.name end)
+  return out
+end
+function MN.Skill(prof) return skillOf(prof) end
+-- the skill-up colour of a node at your skill: o(range), y(ellow), g(reen), gr(ey), r(ed: too high)
+function MN.Color(skill, req)
+  if not skill or skill < req then return "r" end
+  if skill >= MN.MAXSKILL then return "gr" end
+  if skill < req + 25 then return "o" elseif skill < req + 50 then return "y" elseif skill < req + 100 then return "g" end
+  return "gr"
+end
+MN.COLORS = { o = { 1, 0.54, 0.12 }, y = { 1, 0.88, 0.29 }, g = { 0.31, 0.88, 0.23 }, gr = { 0.54, 0.54, 0.54 }, r = { 0.88, 0.19, 0.16 } }
+-- what an item is worth: the AH or the vendor, whichever is higher (and where/how old)
+function MN.Price(item)
+  local best, where, old
+  local cp = C.CraftPrices
+  if cp and cp.Sells then
+    local ok, list = pcall(cp.Sells, item)
+    for _, sl in ipairs(ok and list or {}) do
+      if sl.price and (not best or sl.price > best) then best, where, old = sl.price, sl.where, sl.old end
+    end
+  end
+  if not best then
+    local sell = GetItemInfo and select(11, GetItemInfo(item))
+    if tonumber(sell) and sell > 0 then best, where = sell, "vendor" end
+  end
+  return best, where, old
+end
+local function cfg(prof)
+  C.db.gather = type(C.db.gather) == "table" and C.db.gather or {}
+  local g = C.db.gather[prof]
+  if type(g) ~= "table" then g = { mode = "level", pick = {} }; C.db.gather[prof] = g end
+  if not MN.MODES[g.mode] then g.mode = "level" end
+  if type(g.pick) ~= "table" then g.pick = {} end
+  return g
+end
+MN.Cfg = cfg
+MN.ver = 0
+function MN.Changed() MN.ver = MN.ver + 1; for k in pairs(cache) do cache[k] = nil end; if C.GatherPicker and C.GatherPicker.Refresh then pcall(C.GatherPicker.Refresh) end end
+function MN.SetMode(prof, mode)
+  if not MN.MODES[mode] then return end
+  local g = cfg(prof)
+  if mode == "manual" and g.mode ~= "manual" and not next(g.pick) then
+    for item in pairs(MN.Allowed(prof)) do g.pick[item] = true end -- (start from what you see now)
+  end
+  g.mode = mode; MN.Changed()
+end
+function MN.Toggle(prof, item, only)
+  local g = cfg(prof)
+  if g.mode ~= "manual" then
+    local cur = MN.Allowed(prof)
+    g.pick = {}; for i in pairs(cur) do g.pick[i] = true end
+    g.mode = "manual"
+  end
+  if only then g.pick = { [item] = true } else g.pick[item] = not g.pick[item] or nil end
+  MN.Changed()
+end
+function MN.SetAll(prof, on)
+  local g = cfg(prof)
+  g.mode = "manual"; g.pick = {}
+  if on then for _, it in ipairs(MN.ItemsOf(prof)) do g.pick[it.item] = true end end
+  MN.Changed()
+end
+-- level mode with nothing left to level from (maxed): it hands over to your picks
+function MN.HandedOver(prof)
+  local g = cfg(prof)
+  local sk = skillOf(prof)
+  return g.mode == "level" and sk ~= nil and sk >= MN.MAXSKILL
+end
+local allowCache = {}
+function MN.Allowed(prof)
+  local g = cfg(prof)
+  local sk = skillOf(prof)
+  local bucket = math.floor((C.Now and C.Now() or 0) / 300)
+  local key = g.mode .. ":" .. tostring(sk) .. ":" .. MN.ver .. ":" .. (g.mode == "price" and bucket or 0)
+  local c = allowCache[prof]
+  if c and c.key == key then return c.set end
+  local set = {}
+  local items = MN.ItemsOf(prof)
+  if g.mode == "manual" or MN.HandedOver(prof) then
+    for _, it in ipairs(items) do if g.pick[it.item] then set[it.item] = true end end
+  elseif g.mode == "level" then
+    for _, it in ipairs(items) do
+      local col = MN.Color(sk, it.skill)
+      if col == "o" or col == "y" or col == "g" then set[it.item] = true end
+    end
+  else -- price: the 10 most valuable you can gather
+    local can = {}
+    for _, it in ipairs(items) do if sk and sk >= it.skill then can[#can + 1] = { item = it.item, p = MN.Price(it.item) or 0 } end end
+    table.sort(can, function(a, b) return a.p > b.p end)
+    for i = 1, math.min(10, #can) do set[can[i].item] = true end
+  end
+  allowCache[prof] = { key = key, set = set }
+  return set
+end
+
 function MN.Points(map)
   if MN.CITY[map] then return {} end
-  local skills = (skillOf("Mining") or -1) .. ":" .. (skillOf("Herbalism") or -1)
+  local skills = (skillOf("Mining") or -1) .. ":" .. (skillOf("Herbalism") or -1) .. ":" .. MN.ver .. ":" .. math.floor((C.Now and C.Now() or 0) / 300)
   local c = cache[map]
   if c and c.skills == skills then return c.list end
   local list = {}
@@ -68,7 +178,7 @@ function MN.Points(map)
     local n = nodeOf(item)
     local mine = n and skillOf(n.prof)
     local need = key < 0 and 275 or (n and n.skill) or 999
-    if mine and mine >= need then
+    if mine and mine >= need and MN.Allowed(n.prof)[item] then
       for x, y in str:gmatch("(%d+),(%d+)") do
         local fx, fy = tonumber(x) / 1000, tonumber(y) / 1000
         local wn, ww
@@ -85,7 +195,7 @@ function MN.Points(map)
     local n = MN.Shown(e) and nodeOf(item)
     local mine = n and skillOf(n.prof)
     local need = rich and 275 or (n and n.skill) or 999
-    if mine and mine >= need then
+    if mine and mine >= need and MN.Allowed(n.prof)[item] then
       local wn, ww
       if R and R.World then wn, ww = R.World(map, e[2] / 1000, e[3] / 1000) end
       local col = MN.COLOR[item] or (n and n.prof == "Herbalism" and { 0.55, 1, 0.45 }) or { 1, 0.85, 0.4 }

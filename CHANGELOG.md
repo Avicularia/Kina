@@ -1,3 +1,14 @@
+# Kina 2.5.54
+
+- **Kina Gathering Nodes:** choose which herbs and ores show on your minimap, from Settings > Gathering, two small new buttons on the widget's side, or /kina gather. Herbs and ores each have their own list, in every skin.
+  - **Auto: level** (the default) shows only what can still raise your skill, up to your skill, and moves with you as you level. At max skill it hands over to your own picks.
+  - **Auto: price** shows the ten most valuable nodes you can gather.
+  - **Manual** shows only what you tick.
+- Every herb and ore shows its price (AH or vendor, whichever pays more) and its skill, coloured by skill-up chance. Sort by skill or by price.
+- Click a herb or ore for its price chart, the top 3 recipes by profit and by sale price that use it, and the zones with the most spots.
+- The minimap setting is now called "Kina Gathering nodes on minimap", and one switch turns both herbs and ores on.
+- Herb and ore prices are kept fresh from the Kina network, right after your bag items and your recipes.
+
 # Kina 2.5.53
 
 - **Scarlet track rebuilt.** Every WoW Forever pet is now weighted by how it's earned: vendor pets ×1, crafted pets and holiday gifts ×2, tradeable drops ×3 to ×6 (rarer is more), Black Market pets ×3, quest pets ×8, reputation and Legacy pets ×10, and the bind-on-pickup rare-spawn pets ×20. Pets bought with real money still show in your list but count ×0. Level 5 now takes about 15 cheap vendor pets; level 10 takes most vendor pets, the quest pets and a couple of drops.

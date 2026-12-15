@@ -3414,8 +3414,10 @@ local function buildSettings(f)
   y = y + 4
   -- 2.5.52 (Taylor: "theres no toggle that i can find for the minimap gathering nodes"): its own section
   header("Gathering")
-  toggle("Ore and herb spawns on the minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
-    "Every spot where ore or herbs you can gather spawn, as faint icons on your minimap. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  toggle("Kina Gathering nodes on minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
+    "Kina's herb and ore spots, as faint icons on your minimap (both on with this one switch). Choose which herbs and ores show with the buttons below. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  local herbsB = action("Herbs...", function() if C.GatherPicker then C.GatherPicker.Open("herbs") end end, 110)
+  action("Ores...", function() if C.GatherPicker then C.GatherPicker.Open("ores") end end, 110, herbsB)
   toggle("Sparkles on ore and herbs in the world |cffff9f1a(BETA)|r", function() return st.nodeSparkles ~= false end, function(v) if C.NodeSparkles then C.NodeSparkles.SetOn(v) else st.nodeSparkles = v end end,
     "Twinkles the game's gathering sparkle on every ore and herb you can gather within 30 yards, and lights its ring on your minimap. It turns on the game's interact-key settings for objects while it's on (Kina puts yours back when you switch this off).")
   header("Deals and profit")
@@ -3606,8 +3608,10 @@ local function buildSettings(f)
   toggle("Create All timer |cffff9f1a(BETA)|r", function() return st.craftTimer ~= false end, function(v) st.craftTimer = v; if not v and C.CraftTimer then C.CraftTimer.Hide() end end,
     "A timer for a batch of crafts: time left, how many are made, when it's done and what the batch is worth. Drag it anywhere.")
   header("Gathering")
-  toggle("Ore and herb spawns on the minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
-    "Every spot where ore or herbs you can gather spawn, as faint icons on your minimap. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  toggle("Kina Gathering nodes on minimap |cffff9f1a(BETA)|r", function() return st.minimapNodes ~= false end, function(v) st.minimapNodes = v end,
+    "Kina's herb and ore spots, as faint icons on your minimap (both on with this one switch). Choose which herbs and ores show with the buttons below. When your Find Minerals or Find Herbs yellow dot shows under one, the node is up. Hover an icon for the skill it takes and what it's worth.")
+  local herbsB = action("Herbs...", function() if C.GatherPicker then C.GatherPicker.Open("herbs") end end, 110)
+  action("Ores...", function() if C.GatherPicker then C.GatherPicker.Open("ores") end end, 110, herbsB)
   toggle("Sparkles on ore and herbs in the world |cffff9f1a(BETA)|r", function() return st.nodeSparkles ~= false end, function(v) if C.NodeSparkles then C.NodeSparkles.SetOn(v) else st.nodeSparkles = v end end,
     "Twinkles the game's gathering sparkle on every ore and herb you can gather within 30 yards, and lights its ring on your minimap. It turns on the game's interact-key settings for objects while it's on (Kina puts yours back when you switch this off).")
   end

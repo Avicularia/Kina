@@ -105,6 +105,8 @@ SlashCmdList.KINA = function(msg)
   elseif (cmd == "bags" or cmd == "farms" or cmd == "deals" or cmd == "vendor" or cmd == "crafts" or cmd == "favor"
       or cmd == "track" or cmd == "ledger" or cmd == "session") and rest == "" then
     C.Toggle(cmd:sub(1, 1):upper() .. cmd:sub(2))
+  elseif cmd == "gather" and C.GatherPicker then -- 2.5.54: Kina Gathering Nodes
+    C.GatherPicker.Open(rest == "ores" and "ores" or (rest == "herbs" and "herbs" or nil))
   elseif cmd == "fanfare" and C.Pets and C.Pets.LevelUp then -- 2.5.53: see the Scarlet track fanfare
     C.Pets.LevelUp(tonumber(rest) or math.max(1, C.Pets.Level()))
   elseif cmd == "export" and C.Sync then -- 2.3.0: your progress, to carry to your other PC

@@ -512,6 +512,50 @@ local function build()
     handle:SetFrameLevel(w:GetFrameLevel() + 1)
   end
   C.MakeDraggable(w, "widget", handle)
+  -- 2.5.54 (Taylor: "a tiny button on the side of the widget that opens that page"): Herbs and Ores,
+  -- each only when this character has the profession
+  w.gather = {}
+  for i, k in ipairs({ { "herbs", "Herbalism", 2447 }, { "ores", "Mining", 2770 } }) do
+    local b = CreateFrame("Button", nil, w)
+    b:SetSize(22, 22); b:SetPoint("TOPLEFT", w, "TOPRIGHT", 3, -4 - (i - 1) * 26)
+    local bg = b:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.06, 0.03, 0.02, 0.9)
+    local ic = b:CreateTexture(nil, "ARTWORK"); ic:SetPoint("TOPLEFT", 2, -2); ic:SetPoint("BOTTOMRIGHT", -2, 2)
+    ic:SetTexture(GetItemIcon and GetItemIcon(k[3]) or "Interface\\Icons\\INV_Misc_QuestionMark")
+    if ic.SetTexCoord then ic:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    for _, p in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+      local t = b:CreateTexture(nil, "OVERLAY"); t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
+      t:SetPoint(p[1]); t:SetPoint(p[2]); if p[3] then t:SetHeight(1) else t:SetWidth(1) end
+    end
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetScript("OnClick", function() if C.GatherPicker then C.GatherPicker.Open(k[1]) end end)
+    b:SetScript("OnEnter", function(self)
+      C.TipOwner(self)
+      GameTooltip:AddLine("Kina Gathering Nodes: " .. (k[1] == "herbs" and "Herbs" or "Ores"), 1, 0.82, 0)
+      local M = C.MinimapNodes
+      if M and M.Allowed and M.ItemsOf then
+        local on, all = 0, #M.ItemsOf(k[2])
+        for _ in pairs(M.Allowed(k[2])) do on = on + 1 end
+        local mode = M.Cfg(k[2]).mode
+        GameTooltip:AddLine((mode == "level" and "Auto: level · " or mode == "price" and "Auto: price · " or "") .. on .. " of " .. all .. " on your minimap", 1, 1, 1)
+      end
+      GameTooltip:AddLine("Click to choose which show", 0.6, 0.6, 0.6)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:Hide()
+    w.gather[i] = { b = b, prof = k[2] }
+  end
+  local function gatherShow()
+    local M = C.MinimapNodes
+    local n = 0
+    for _, g in ipairs(w.gather) do
+      local has = M and M.Skill and M.Skill(g.prof) and (not C.settings or C.settings.minimapNodes ~= false)
+      if has then n = n + 1; g.b:ClearAllPoints(); g.b:SetPoint("TOPLEFT", w, "TOPRIGHT", 3, -4 - (n - 1) * 26); g.b:Show() else g.b:Hide() end
+    end
+    if C.GatherPicker and C.GatherPicker.CheckMaxed then pcall(C.GatherPicker.CheckMaxed) end
+  end
+  if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(5, function() pcall(gatherShow) end) end
+  if C.After then C.After(3, function() pcall(gatherShow) end) end
   -- 2.0.4 (Taylor: "make the widget scale to a much smaller size while keeping the
   -- relevant stats large enough to see"): two big boxes, and the grip goes down to 40%
   if C.ScaleGrip then C.ScaleGrip(w, "widgetScale", 0.4) end

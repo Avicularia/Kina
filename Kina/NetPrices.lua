@@ -739,6 +739,14 @@ local function profIds()
   for id in pairs(profWanted) do add(id) end
   for id in pairs(NP.KnownCraftItems()) do add(id) end
   table.sort(out)
+  -- 2.5.54 (Taylor: the gathering list's prices "should be the third priority"): after your bag
+  -- items and your recipes, every herb or ore for the gathering professions this character has
+  local M = C.MinimapNodes
+  if M and M.ItemsOf and M.Skill then
+    for _, prof in ipairs({ "Herbalism", "Mining" }) do
+      if M.Skill(prof) then for _, it in ipairs(M.ItemsOf(prof)) do add(it.item) end end
+    end
+  end
   return out, newest
 end
 NP._profIds = profIds

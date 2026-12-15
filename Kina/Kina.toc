@@ -5,7 +5,7 @@
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.5.53
+## Version: 2.5.54
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
 ## OptionalDeps: Kina_Sync, ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
@@ -85,6 +85,7 @@ PetData.lua
 Pets.lua
 NodeDrops.lua
 MinimapNodes.lua
+GatherPicker.lua
 NodeSparkles.lua
 TravelData.lua
 Travel.lua
