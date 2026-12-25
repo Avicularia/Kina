@@ -71,12 +71,14 @@ C.Season = {
 -- gold per hour (copper) a typical group earns at a level: the pace target (pace 1.0).
 -- Approved Nov 21 (tentative; reviewed every other Friday). Levels 1-44 from Wowhead
 -- Forever drop rates priced at the Realm 5 AH, checked against Taylor's 42 hours of farms
--- (212c a kill, about 50 kills an hour): 1004 x level^0.726. No data above 44 yet: level 60
--- is a set 10g/h, and 45-59 rise smoothly to it.
+-- (212c a kill, about 50 kills an hour): 1004 x level^0.726. Level 60 raised to 40g/h on
+-- Dec 25 (Taylor approved; level-60 group farms ran about 50g/h, a decent group farm is
+-- 40-50g/h), and 45-59 rise smoothly to it.
+local TARGET_60 = 400000
 function C.Season.Target(level)
   level = math.max(1, math.min(60, level or 1))
-  if level >= 60 then return 100000 end
+  if level >= 60 then return TARGET_60 end
   if level <= 44 then return math.floor(1004 * level ^ 0.726) end
   local c44 = 1004 * 44 ^ 0.726
-  return math.floor(c44 * (100000 / c44) ^ ((level - 44) / 16))
+  return math.floor(c44 * (TARGET_60 / c44) ^ ((level - 44) / 16))
 end
