@@ -1,20 +1,19 @@
--- Kina: "What's new" (1.0.5, Taylor). After an update that changes something big or adds a
--- major feature, a short tour of what's new shows once: after 90 seconds of play, or the
--- first time you press Start farm, whichever comes first. Never in combat. A brand-new
--- install gets the full tour instead (Tour.lua), not this.
--- To add one: put the version in MAJOR with its pages. Small builds get no entry.
+-- Kina
+
+
+
+
 local _, C = ...
 local W = {}
 C.WhatsNew = W
-W.AFTER = 90 -- seconds of play (2.5.0: 5 minutes was long enough to miss it)
+W.AFTER = 90
 
 local GOLD, GREY = "|cffffc54a", "|cff9d9d9d"
 W.MAJOR = {
   { ver = "1.0.5", pages = {
     { "Hot Farms", "A new tab on the far left: the mobs worth far more per kill than anything else at their level. They burn on their nameplates (grey until Kina users have 30 kills of them). Click one for where it spawns and a waypoint to the thickest spot.", tab = "Hot Farms" },
     { "Hot mobs while you quest", "Following a guide? When a hot mob is close, a small line under your quest tracker says what it pays per kill, how far and which way, next to what your own last kills were worth. Click it for a waypoint. Never in combat, dungeons or cities; turn it off in Settings." },
-    { "Disputes that arrive", "Pressing Dispute now pops a Confirm / Decline box on the other player's Kina. If they're offline, guildmates' Kina carry it to them, and anything still waiting shows at your mailbox." },
-    { "Records and high scores", "Profiles show a player's record (standing changes, bad votes, debts that ran out) and their Kina high score, their best gold per hour farm. Click either one. Both players need Kina 1.0.5." },
+    { "Records and high scores", "Profiles show a player's record (Renown, commendations) and their Kina high score, their best gold per hour farm. Click either one. Both players need Kina 1.0.5." },
     { "Season 1 Cosmetics", "Help > Season 1 Cosmetics: every ring, star and crest you can earn this season, what each takes, and how close you are. Each progress bar has Details with the exact rules.", help = "Season 1 Cosmetics" },
     { "A window that fits", "Make the Kina window bigger and its pages grow with it; smaller and they shrink to fit. Scrollbars can be dragged again." },
   } },
@@ -31,12 +30,11 @@ W.MAJOR = {
     { "Updates and scans", "When a newer Kina is out, the widget shows Update available. The scan bar now says whose AH scan is coming in, how far along it is and about how long is left." },
   } },
   { ver = "1.0.8", pages = {
-    { "Dungeon farms fixed", "Walking into a dungeon mid-farm now ends the old farm properly (split, commendations) before the new one starts, and your partners get into the new one." },
+    { "Dungeon farms fixed", "Walking into a dungeon mid-farm now ends the old farm properly (commendations too) before the new one starts, and your partners get into the new one." },
     { "See the Kina network", "Settings > Network log (or /kina net) shows what Kina sends and receives, who it's talking to and which AH scans came in." },
   } },
   { ver = "1.0.9", pages = {
     { "The Kina network works", "AH scans now reach every Kina on the realm, on every layer, including people who log in later. Your scan plus one other Kina is enough for a shared price. See it live: /kina net." },
-    { "No more debts", "Splits now just show each player's fair share of what the group looted. Nobody owes anybody, and there's nothing to pay or chase." },
   } },
   { ver = "2.0.0", pages = {
     { "Kina 2.0: Renown", "Farm with other Kinas to earn Renown: ten ranks from the Wanderer to the Everlasting, each a title in its quality color. Everyone in the farm gets credit for the whole group's loot." },
@@ -58,8 +56,8 @@ W.MAJOR = {
     { "Hot mob cards", "Every mob that's been hot has a card under You > Cards. Kills while it's hot level it up: Common at 30, then Uncommon, Rare, Epic and Legendary at 1000. Others see your cards on your profile." },
     { "Accounts and guilds", "The Leaderboard now shows accounts and their guilds, and a profile lists the characters on that account." },
   } },
-  -- 2.5.0 (Taylor, Dec 8: "Make sure the what's new pops up with a mini tour"): nothing had an
-  -- entry since 2.2.0, so the box hadn't shown for three updates. This one covers them all.
+
+
   { ver = "2.5.0", pages = {
     { "Prices on every profession", "Open any profession: each reagent shows its cheapest price and where to get it, and each recipe line says Sell AH (profit) or Buy AH (cheaper than crafting). Under the reagents: cost to make, where it sells best, and craft it or buy it.", help = "Professions" },
     { "The cheapest path", "A reagent you can craft is priced both ways and the cheaper one is used. Missing a blueprint? Click [blueprint] for where to get it, and Start route takes you there.", help = "Professions" },
@@ -78,10 +76,46 @@ W.MAJOR = {
     { "Your crafting record", "Ledger > Crafts: what each batch cost, what sold, deposits lost, and whether to keep making it. Kina now reads your auction sales from the mailbox. Open it after selling.", help = "Professions" },
     { "Create All timer", "Craft a batch and a timer shows the time left, when it's done and what it's worth. Drag it anywhere.", help = "Professions" },
   } },
+
+
+
+
+  { ver = "3.0.0", pages = {
+    { "Shopping list", "Add what you want to keep stocked, or press + To craft on a recipe and say how many. Kina lists every material, what's cheaper to make than to buy, and buys at the auction house up to the price you set. It opens beside your profession window too, ready to make.",
+      show = function() C.Toggle("Hot Farms"); return function() return C.ui and C.ui.shopButton or C.UI and C.UI.shopButton end end },
+    { "Ore and herbs on your minimap", "Every spot where ore or herbs grow shows as its icon on your minimap. The ore and herb buttons on the left edge of the widget open the list: tick the ones you want to see. Full list, at its top, opens the big window.",
+      when = function() local M = C.MinimapNodes; return M and M.Skill and (M.Skill("Mining") or M.Skill("Herbalism")) and true or false end,
+
+
+      show = function()
+        local M = C.MinimapNodes
+        local key = (M and M.Skill and M.Skill("Mining")) and "ores" or "herbs"
+        if C.ShowWidget then pcall(C.ShowWidget, true) end
+        if C.Fly and C.Fly.Close then pcall(C.Fly.Close) end
+        return function() return C.Fly and C.Fly.Button and C.Fly.Button(key) end
+      end },
+    { "Pickpocket Goal", "Pick the junkboxes, gems or recipes you're after. Kina lists the mobs that carry them, marks where they stand on your minimap, and counts what you got.",
+      when = function() return C.Pockets and C.Pockets.Active and C.Pockets.Active() and true or false end,
+      show = function() C.Toggle("Hot Farms"); return function() return C.UI and C.UI.hotPickButton end end },
+    { "Dungeon runs", "Every dungeon run is timed door to door with what it made, and Kina counts the entries you have left this hour.",
+      show = function() C.UI.bookOf = nil; C.UI.ledgerView = "runs"; C.Toggle("Ledger"); return function() return C.UI and C.UI.viewBar and C.UI.viewBar.btns and C.UI.viewBar.btns.runs end end },
+    { "Your whole look on one screen", "Try on every ring, window skin, title and pet, earned or not, and see what each one takes.",
+      show = function() C.UI.youWho = nil; C.UI.youView = nil; C.Toggle("You"); return function() return C.ui and C.ui.cosmeticsButton or C.UI and C.UI.cosmeticsButton end end },
+  } },
 }
 
+function W.Pages(m)
+  local out = {}
+  for _, p in ipairs(m and m.pages or {}) do
+    local ok, yes = true, true
+    if p.when then ok, yes = pcall(p.when) end
+    if ok and yes then out[#out + 1] = p end
+  end
+  return out
+end
+
 local function verNum(v) local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.?(%d*)"); return a and (tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)) or 0 end
--- the newest major update you haven't seen, or nil
+
 function W.Pending()
   local st = C.settings
   if not st then return nil end
@@ -96,26 +130,103 @@ function W.Pending()
 end
 local function markSeen() if C.settings then C.settings.whatsNewSeen = C.version end end
 
------------------------------------------------------------------- the window
-local f, page, cur
+
+local f, page, cur, pages
+
+
+
+local had, hadTab
+local SIDE = { "KinaShopping", "KinaSkinDemo", "KinaHotOptions", "KinaPetFlyout", "KinaProfile", "KinaGuideFlyout" }
+
+
+local function box(w)
+  local l, r, t, b = w:GetLeft(), w:GetRight(), w:GetTop(), w:GetBottom()
+  if not (l and r and t and b) then return nil end
+  local k = (w:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+  return l * k, r * k, t * k, b * k
+end
+local function dodge()
+  if not (f and f:IsShown() and C.KinaStack) then return end
+  if f.userPlaced then return end
+  local names = C.KinaStack()
+  local w
+  for i = #names, 1, -1 do if names[i] ~= "KinaWhatsNew" then w = _G[names[i]]; break end end
+  if not w then return end
+  local l, r, t, b = box(f)
+  local wl, wr, wt, wb = box(w)
+  if not (l and wl) or r <= wl or l >= wr or t <= wb or b >= wt then return end
+  local sw, sh = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
+  local bw, bh, gap = r - l, t - b, 10
+  local top = math.max(bh + 4, math.min(wt, sh - 4))
+  local x, y
+  if wr + gap + bw <= sw then x, y = wr + gap, top
+  elseif wl - gap - bw >= 0 then x, y = wl - gap - bw, top
+  elseif wb - gap - bh >= 0 then x, y = math.max(0, math.min(wl, sw - bw)), wb - gap
+  elseif wt + gap + bh <= sh then x, y = math.max(0, math.min(wl, sw - bw)), wt + gap + bh
+  else return end
+  local k = (UIParent:GetEffectiveScale() or 1) / (f:GetEffectiveScale() or 1)
+  f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x * k, y * k)
+end
+W.Dodge = dodge
+
+
+
+
+
+local seen = {}
+local function watch()
+  if not (f and f:IsShown()) then return end
+  local now, new = {}, false
+  for _, n in ipairs(C.KinaStack and C.KinaStack() or {}) do
+    if n ~= "KinaWhatsNew" then now[n] = true; if not seen[n] then new = true end end
+  end
+  seen = now
+  if new then dodge() end
+  if C.After then C.After(0.4, watch) end
+end
+W._watch = function() local g = C.After; C.After = nil; watch(); C.After = g end
+local function tidy(done)
+  if not had then return end
+  for _, k in ipairs(C.OpenWindows and C.OpenWindows() or {}) do
+    if k == _G.KinaFrame and C.CloseKina then C.CloseKina() else k:Hide() end
+  end
+  for _, n in ipairs(SIDE) do local k = _G[n]; if k and not had[n] and k.IsShown and k:IsShown() then k:Hide() end end
+  if not done then return end
+  local list, tab = had, hadTab
+  had, hadTab = nil, nil
+  for _, k in ipairs(list) do
+    if k == _G.KinaFrame then C.Toggle(tab); if C.SolidKina then C.SolidKina() end
+    else k:Show(); if C.RaiseKina then C.RaiseKina(k) end end
+  end
+end
+local function clearStage()
+  if not had then
+    had, hadTab = C.OpenWindows and C.OpenWindows() or {}, C.ui and C.ui.tab
+    for _, n in ipairs(SIDE) do local k = _G[n]; if k and k.IsShown and k:IsShown() then had[n] = true end end
+  end
+  tidy()
+end
+local BOX = 440
 local function draw()
-  local p = cur and cur.pages[page]
+  local p = pages and pages[page]
   if not p then return end
   f.title:SetText(GOLD .. p[1] .. "|r")
+  if C.Shrink then C.Shrink(f.title, BOX - 36) end
   f.body:SetText(p[2])
-  f.count:SetText(GREY .. page .. " / " .. #cur.pages .. "|r")
+  f.count:SetText(GREY .. page .. " / " .. #pages .. "|r")
   f.back:SetShown(page > 1)
-  f.next:SetText(page < #cur.pages and "Next" or "Done")
-  f.show:SetShown(p.tab ~= nil or p.help ~= nil)
-  -- (the box grows to fit a longer page, so text never runs under the buttons)
+  f.next:SetText(page < #pages and "Next" or "Done")
+  f.show:SetShown(p.tab ~= nil or p.help ~= nil or p.show ~= nil)
+
   local h = (f.body.GetStringHeight and f.body:GetStringHeight()) or 0
   f:SetHeight(math.max(230, h + 140))
+  if C.CheckTextSoon then C.CheckTextSoon() end
 end
 local function build()
   if f then return f end
   f = CreateFrame("Frame", "KinaWhatsNew", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  f:SetSize(440, 230); f:SetFrameStrata("FULLSCREEN_DIALOG"); if f.SetToplevel then f:SetToplevel(true) end; f:SetFrameLevel(120); f:SetClampedToScreen(true); f:EnableMouse(true); f:SetMovable(true)
-  f:RegisterForDrag("LeftButton"); f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  f:SetSize(BOX, 230); f:SetFrameStrata("FULLSCREEN_DIALOG"); if f.SetToplevel then f:SetToplevel(true) end; f:SetFrameLevel(120); f:SetClampedToScreen(true); f:EnableMouse(true); f:SetMovable(true)
+  f:RegisterForDrag("LeftButton"); f:SetScript("OnDragStart", function(self) self.userPlaced = true; self:StartMoving() end); f:SetScript("OnDragStop", f.StopMovingOrSizing)
   if C.Skin and C.Skin.Panel then C.Skin.Panel(f) elseif f.SetBackdrop then
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     f:SetBackdropColor(0.07, 0.055, 0.04, 0.97); f:SetBackdropBorderColor(0.6, 0.45, 0.2)
@@ -125,7 +236,10 @@ local function build()
   f.head = C.Text(f, "OVERLAY", "GameFontNormal"); f.head:SetPoint("LEFT", logo, "RIGHT", 10, 8)
   f.title = C.Text(f, "OVERLAY", "GameFontNormalLarge"); f.title:SetPoint("TOPLEFT", logo, "BOTTOMLEFT", 0, -10)
   if C.Cos and C.Cos.Font then C.Cos.Font(f.title, 20, "") end
-  f.body = C.Text(f, "OVERLAY", "GameFontHighlight"); f.body:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -8); f.body:SetPoint("RIGHT", f, "RIGHT", -18, 0)
+  f.body = C.Text(f, "OVERLAY", "GameFontHighlight"); f.body:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -8)
+
+
+  f.body:SetWidth(BOX - 36)
   f.body:SetJustifyH("LEFT"); if f.body.SetWordWrap then f.body:SetWordWrap(true) end
   f.count = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); f.count:SetPoint("BOTTOMLEFT", 18, 18)
   local function btn(label, w)
@@ -135,12 +249,19 @@ local function build()
   f.next = btn("Next", 80); f.next:SetPoint("BOTTOMRIGHT", -16, 14)
   f.back = btn("Back", 70); f.back:SetPoint("RIGHT", f.next, "LEFT", -6, 0)
   f.show = btn("Show me", 90); f.show:SetPoint("RIGHT", f.back, "LEFT", -6, 0)
-  f.next:SetScript("OnClick", function() if cur and page < #cur.pages then page = page + 1; draw() else f:Hide() end end)
-  f.back:SetScript("OnClick", function() if page > 1 then page = page - 1; draw() end end)
+  f.next:SetScript("OnClick", function() if C.SpotlightOff then C.SpotlightOff() end; if pages and page < #pages then tidy(); page = page + 1; draw() else f:Hide() end end)
+  f.back:SetScript("OnClick", function() if C.SpotlightOff then C.SpotlightOff() end; tidy(); if page > 1 then page = page - 1; draw() end end)
   f.show:SetScript("OnClick", function()
-    local p = cur and cur.pages[page]
+    local p = pages and pages[page]
     if not p then return end
-    if p.tab and C.Toggle then C.Toggle(p.tab)
+    if C.SpotlightOff then C.SpotlightOff() end
+    clearStage()
+
+
+    if p.show then
+      local ok, target = pcall(p.show)
+      if ok and C.Spotlight then C.Spotlight(target, f) end
+    elseif p.tab and C.Toggle then C.Toggle(p.tab)
     elseif p.help and C.Toggle then
       C.Toggle("Help")
       if C.ShowHelpTopic then pcall(C.ShowHelpTopic, p.help) end
@@ -148,6 +269,7 @@ local function build()
   end)
   local x = CreateFrame("Button", nil, f, "UIPanelCloseButton"); x:SetPoint("TOPRIGHT", -4, -4)
   tinsert(UISpecialFrames, "KinaWhatsNew")
+  f:HookScript("OnHide", function() if C.SpotlightOff then C.SpotlightOff() end; tidy(true) end)
   f:Hide()
   return f
 end
@@ -157,16 +279,22 @@ function W.Show(m)
   if not m then return false end
   if InCombatLockdown and InCombatLockdown() then W.waiting = true; return false end
   build()
-  cur, page = m, 1
+  cur, page, pages = m, 1, W.Pages(m)
+  if #pages == 0 then markSeen(); return false end
   f.head:SetText(GOLD .. "What's new in Kina " .. m.ver .. "|r")
   draw()
   f:ClearAllPoints(); f:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-  f:Show(); f:Raise()
+  f.userPlaced = nil
+  f:Show(); if C.RaiseKina then C.RaiseKina(f) else f:Raise() end
+  seen = {}; for _, n in ipairs(C.KinaStack and C.KinaStack() or {}) do seen[n] = true end
+  if C.After then C.After(0.4, watch) end
+  draw()
+  if C.After then C.After(0.05, function() if f:IsShown() then draw() end end) end
   markSeen()
   return true
 end
 
------------------------------------------------------------------- when
+
 local played, armed = 0, false
 local function trigger()
   if not armed then return end
@@ -178,7 +306,7 @@ local function trigger()
 end
 W.Trigger = trigger
 local clock = CreateFrame("Frame")
-clock:SetScript("OnUpdate", function(_, el)
+C.GuardScript(clock, "OnUpdate", "WhatsNew:179", function(_, el)
   if not armed then return end
   played = played + el
   if played >= W.AFTER then pcall(trigger) end
@@ -186,12 +314,12 @@ end)
 C.On("PLAYER_LOGIN", function()
   local st = C.settings
   if not st then return end
-  -- a brand-new install sees the full tour, not "what's new"
+
   if not st.tourSeen and not st.whatsNewSeen and not (C.db and C.db.sessions and #C.db.sessions > 0) then markSeen(); return end
   armed = W.Pending() ~= nil
 end)
 C.On("PLAYER_REGEN_ENABLED", function() if W.waiting then W.waiting = nil; if C.After then C.After(2, function() if armed then trigger() end end) end end end)
--- the first Start farm after the update
+
 do
   local start = C.StartSession
   if type(start) == "function" then

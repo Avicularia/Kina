@@ -1,8 +1,8 @@
--- Kina: Milestones (2.5.48)
--- Taylor: "a chat message when we level anything up ingame and unlock a new cosmetic or
--- milestone would be cool." Kina keeps a small snapshot of your ladders (Renown rank, every
--- season track, Pets titles, skins and rings) and says in chat what changed since it last
--- looked, in its own orange-on-blue line. The first look is silent (no flood on first run).
+-- Kina
+
+
+
+
 local addonName, C = ...
 local M = {}
 C.Milestones = M
@@ -37,7 +37,7 @@ local function rankTitle(r)
   return rk and rk.title
 end
 
--- what changed between two snapshots, in the order it happened (lowest level first)
+
 local function lvOf(x) local n = type(x) == "table" and tonumber(x.lv); return (n and n == n and n >= 0 and n < 1000) and math.floor(n) or nil end
 local function clean(s)
   local out = {}
@@ -54,7 +54,7 @@ function M.Diff(old, new)
   old, new = clean(old), clean(new)
   if not (old and new) then return out end
   local full = M.DiffRaw(old, new)
-  -- (adversarial pass: a big jump, or a corrupted save, never floods chat)
+
   if #full <= M.MAX_LINES then return full end
   for i = 1, M.MAX_LINES - 1 do out[i] = full[#full - M.MAX_LINES + 1 + i] end
   table.insert(out, 1, string.format("%s|r and %d more level-ups and unlocks: see your profile.", ORANGE .. "Kina", #full - (M.MAX_LINES - 1)))
@@ -93,9 +93,9 @@ function M.DiffRaw(old, new)
   return out
 end
 
--- (final adversarial pass) the saved snapshot keeps the highest level each ladder has reached this
--- season, so a ladder that reads low for a while (data still loading at login, a new partner's
--- bond) never announces the same level again when it climbs back
+
+
+
 local function season() return tostring(C.Season and C.Season.id or "") end
 function M.Keep(old, new)
   local o = clean(old)
@@ -112,12 +112,12 @@ function M.Check(quiet)
   local new = M.Snap()
   local old = C.db.milestones
   C.db.milestones = M.Keep(old, new)
-  if type(old) == "table" and old._season ~= nil and old._season ~= season() then return end -- (a new season: quiet)
+  if type(old) == "table" and old._season ~= nil and old._season ~= season() then return end
   if quiet or not on() then return end
   for _, line in ipairs(M.Diff(old, C.db.milestones)) do say(line) end
 end
 
--- look a little after login (silent the first time ever), then every 20 seconds
+
 local f = CreateFrame and CreateFrame("Frame")
 if f then
   f:RegisterEvent("PLAYER_LOGIN")

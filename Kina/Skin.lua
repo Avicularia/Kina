@@ -1,55 +1,70 @@
--- Kina: the iron look (1.1.0). Draws Kina's windows, buttons, tiles, tabs and chips
--- with the LOCKED UI pieces (handoff Revs 58-64): A-30 window frame, A-31 buttons
--- (4 states), A-32 stat tile, A-33 header bar, A-34 tabs, A-35 chip, A-36 row.
--- The art is only resized for the game (Media/UI/*.tga, SkinData.lua), never redrawn.
--- 9-slice rules (Rev 59): corners kept whole, edges TILED from the middle 30-70% of
--- each side (never stretched), centre stretched. Settings > "Kina iron look" turns it
--- off (the classic look); the switch applies after a /reload.
+-- Kina
+
+
+
+
+
+
 local _, C = ...
 local S = {}
 C.Skin = S
 
 local PATH = "Interface\\AddOns\\Kina\\Media\\UI\\"
--- 2.5.44 (Taylor: "when we make full ui skins ... they need to be made to replace every stock
--- forged iron border. This should be a modular process"): a skin is a folder under Media\UI
--- holding its own copy of any piece (frame, buttons, tabs, header, rows, tiles, scrollbar,
--- leather); a piece a skin doesn't have stays iron. Buttons and panels, drawn in code, take
--- the skin's colours. Earned skins only; chosen in Cosmetics; applied with a /reload.
+
+
+
+
+
 S.SKINS = {
   rose = { name = "Scarlet Rose", need = 5, btn = { normal = { 0.40, 0.06, 0.05, 0.17, 0.02, 0.02 }, over = { 0.58, 0.10, 0.07, 0.26, 0.03, 0.03 },
     down = { 0.20, 0.03, 0.02, 0.30, 0.05, 0.04 }, sel = { 0.72, 0.16, 0.08, 0.38, 0.06, 0.04 } }, rim = { 1, 0.8, 0.38 }, panel = { 0.09, 0.015, 0.012, 0.72 }, text = { 1, 0.88, 0.7 } },
   obsession = { name = "Scarlet Obsession", need = 10, petals = true, btn = { normal = { 0.46, 0.05, 0.12, 0.19, 0.02, 0.05 }, over = { 0.64, 0.09, 0.18, 0.28, 0.03, 0.07 },
     down = { 0.22, 0.02, 0.06, 0.34, 0.04, 0.09 }, sel = { 0.78, 0.14, 0.24, 0.42, 0.05, 0.10 } }, rim = { 1, 0.82, 0.45 }, panel = { 0.10, 0.012, 0.03, 0.72 }, text = { 1, 0.86, 0.86 } },
+
+
+  evergreen = { name = "Evergreen", winter = "holly", btn = { normal = { 0.12, 0.42, 0.20, 0.05, 0.18, 0.09 }, over = { 0.17, 0.56, 0.27, 0.07, 0.25, 0.12 },
+    down = { 0.05, 0.20, 0.10, 0.10, 0.32, 0.16 }, sel = { 0.22, 0.68, 0.33, 0.10, 0.34, 0.16 } }, rim = { 1, 0.8, 0.38 }, panel = { 0.085, 0.014, 0.016, 0.72 }, text = { 0.96, 0.92, 0.82 } },
+  frost = { name = "First Frost", winter = "cap", btn = { normal = { 0.17, 0.36, 0.61, 0.07, 0.16, 0.30 }, over = { 0.24, 0.48, 0.78, 0.10, 0.22, 0.40 },
+    down = { 0.08, 0.18, 0.34, 0.14, 0.30, 0.52 }, sel = { 0.30, 0.58, 0.92, 0.13, 0.28, 0.50 } }, rim = { 0.81, 0.9, 1 }, panel = { 0.02, 0.035, 0.085, 0.72 }, text = { 0.92, 0.96, 1 } },
 }
 function S.Earned(key)
   local sk = S.SKINS[key]
-  return sk ~= nil and ((C.Pets and C.Pets.BestLevel and C.Pets.BestLevel()) or 0) >= sk.need
+  if not sk then return false end
+  if not sk.need then
+    local o = C.Objectives and C.Objectives.ForSkin(key)
+    return o ~= nil and C.Objectives.Done(o.key)
+  end
+  return ((C.Pets and C.Pets.BestLevel and C.Pets.BestLevel()) or 0) >= sk.need
 end
--- the skin in use (set at load: a /reload applies a new choice)
+
 local current
 function S.Current()
   if current == nil then
-    if not C.db then return nil end -- (2.5.52: not before your saved data is loaded)
+    if not C.db then return nil end
     local k = C.db.skin
     current = (k and S.Earned(k)) and k or false
   end
   return current or nil
 end
 function S.Dir(key) key = key or S.Current(); return key and (key .. "\\") or "" end
-local function skinOf(opts) return (opts and opts.skin) or S.Current() end
+local function skinOf(opts)
+  local k = opts and opts.skin
+  if k == "iron" then return nil end
+  return k or S.Current()
+end
 
 function S.On()
   return C.settings ~= nil and C.settings.look ~= "classic" and C.SkinData ~= nil and C.SkinData.frame ~= nil
 end
 
------------------------------------------------------------------- 9-slice
+
 local Nine = {}
 Nine.__index = Nine
 
--- piece: a SkinData name. border: in-game size of the top edge (or, for a strip with
--- no top/bottom inset, the strip's height). opts: layer, sub, outset, noCenter, alpha,
--- owner (the frame that holds the textures, when it isn't the one they're measured on:
--- so a strip can sit under its window's text)
+
+
+
+
 function S.Nine(parent, piece, border, opts)
   local n = setmetatable({ parent = parent, piece = piece, border = border, opts = opts or {}, pool = {}, used = 0 }, Nine)
   if parent.HookScript then
@@ -70,15 +85,15 @@ function Nine:get()
   t:ClearAllPoints()
   local sk = skinOf(self.opts)
   t:SetTexture(PATH .. S.Dir(sk) .. self.piece)
-  -- 0.9.16 (Taylor): the banner/logo gold. The art files stay as they are (locked); their
-  -- gold is warmed as it's drawn. The iron frame keeps its own colour. (A skin: as painted.)
+
+
   if self.piece ~= "frame" and not sk then t:SetVertexColor(1, 0.86, 0.62) else t:SetVertexColor(1, 1, 1) end
   if self.opts.alpha then t:SetAlpha(self.opts.alpha) end
   t:Show()
   return t
 end
 
--- x, y from the top-left of the drawn area (in game units); u/v in texture pixels
+
 function Nine:place(x, y, w, h, u0, u1, v0, v1)
   if w <= 0.01 or h <= 0.01 then return end
   local d, o = C.SkinData[self.piece], self.opts.outset or 0
@@ -88,9 +103,9 @@ function Nine:place(x, y, w, h, u0, u1, v0, v1)
   t:SetTexCoord(u0 / d.tw, u1 / d.tw, v0 / d.th, v1 / d.th)
 end
 
--- a run of tiles along an edge: copies of the source's middle 30-70%, the last one cut short
+
 function Nine:run(horiz, from, to, fixedPos, thick, a0, a1, b0, b1, k)
-  -- the tiled part: the middle 30-70% of the edge, or the piece's own clean range (mid)
+
   local d = C.SkinData[self.piece]
   local m0, m1 = 0.3, 0.7
   if d and d.mid then m0, m1 = d.mid[1], d.mid[2] end
@@ -116,14 +131,14 @@ function Nine:Layout()
   local o = self.opts.outset or 0
   local W = (self.parent:GetWidth() or 0) + 2 * o
   local H = (self.parent:GetHeight() or 0) + 2 * o
-  -- nothing changed since the last layout: keep it (buttons are shown and hidden a lot)
+
   local key = self.piece .. ":" .. math.floor(W * 4 + 0.5) .. ":" .. math.floor(H * 4 + 0.5) .. ":" .. o
   if key == self.key then return end
   self.key = key
   self.used = 0
   if W > 1 and H > 1 then
     if not d.inset then
-      -- stretched whole (the oval chip)
+
       self:place(0, 0, W, H, 0, d.w, 0, d.h)
     else
       local l, r, t, b = d.inset[1], d.inset[2], d.inset[3], d.inset[4]
@@ -132,13 +147,13 @@ function Nine:Layout()
       elseif l == 0 and r == 0 then k = W / d.w
       else k = self.border / math.max(t, b) end
       local cl, cr, ct, cb = l * k, r * k, t * k, b * k
-      -- never let the corners overlap on a small frame
+
       if cl + cr > W then local f = W / (cl + cr); cl, cr = cl * f, cr * f end
       if ct + cb > H then local f = H / (ct + cb); ct, cb = ct * f, cb * f end
       local x1, x2, y1, y2 = l, d.w - r, t, d.h - b
       local midW, midH = W - cl - cr, H - ct - cb
       if l == 0 and r == 0 then
-        -- a vertical strip (the scrollbar track): end caps whole, middle tiled
+
         self:place(0, 0, W, ct, 0, d.w, 0, y1)
         self:place(0, H - cb, W, cb, 0, d.w, y2, d.h)
         self:run(false, ct, H - cb, 0, W, y1, y2, 0, d.w, k)
@@ -153,9 +168,9 @@ function Nine:Layout()
         self:run(true, cl, W - cr, H - cb, cb, x1, x2, y2, d.h, k)
       end
       if l == 0 and r == 0 then
-        -- (vertical strip: done above)
+
       elseif t == 0 and b == 0 then
-        -- a horizontal strip: end caps whole, middle tiled
+
         self:place(0, 0, cl, H, 0, x1, 0, d.h)
         self:place(W - cr, 0, cr, H, x2, d.w, 0, d.h)
         self:run(true, cl, W - cr, 0, H, x1, x2, 0, d.h, k)
@@ -174,7 +189,7 @@ function Nine:SetPiece(piece)
   local a, b = C.SkinData[self.piece], C.SkinData[piece]
   self.piece = piece
   if a and b and a.tw == b.tw and a.th == b.th and a.w == b.w and a.h == b.h and self.key then
-    -- same size and slices (the 4 button states, the 3 tabs): just swap the texture
+
     for i = 1, self.used do self.pool[i]:SetTexture(PATH .. S.Dir(skinOf(self.opts)) .. piece) end
     self.key = piece .. self.key:match("(:.*)$")
     return
@@ -184,15 +199,15 @@ end
 
 function Nine:Show(on) for i = 1, self.used do if on then self.pool[i]:Show() else self.pool[i]:Hide() end end end
 
------------------------------------------------------------------- pieces
--- the window frame: drawn on its own frame above the content (clicks pass through);
--- the gold trim sits just inside the window's edge
+
+
+
 function S.Frame(f, border, bg)
   if not S.On() or f.kinaFrame then return end
   if bg ~= false then
     local fill = f:CreateTexture(nil, "BACKGROUND", nil, -7)
     fill:SetPoint("TOPLEFT", 2, -2); fill:SetPoint("BOTTOMRIGHT", -2, 2)
-    -- 1.5.5: a textured dark background (leather and stone), still solid
+
     fill:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\bg_texture"); fill:SetVertexColor(1, 1, 1, 1)
     if S.Current() then fill:SetTexture(PATH .. S.Dir() .. "leather") end
     f.kinaFill = fill
@@ -203,7 +218,26 @@ function S.Frame(f, border, bg)
   holder:SetFrameLevel(f:GetFrameLevel() + 30)
   if holder.EnableMouse then holder:EnableMouse(false) end
   f.kinaFrame = S.Nine(holder, "frame", border, { layer = "ARTWORK", outset = math.floor(border * 0.7), noCenter = true })
+  f.kinaBorder = border
+  if f.kinaX then S.CornerX(f, f.kinaX) end
   return f.kinaFrame
+end
+
+
+
+S.CORNER = {}
+function S.CornerX(f, x)
+  if not (f and x) then return end
+  f.kinaX = x
+  if not (f.kinaFrame and f.kinaBorder) then return end
+  local b = f.kinaBorder
+  local off = b / 3 - (b - math.floor(b * 0.7))
+  local size = math.floor(26 * b / 24 + 0.5)
+  x:ClearAllPoints(); if x.SetScale then x:SetScale(1) end
+  x:SetSize(size, size); x:SetPoint("CENTER", f, "TOPRIGHT", off, off + 1)
+  x:SetFrameLevel((f:GetFrameLevel() or 1) + 60)
+  x.onRivet = true
+  S.CORNER[f] = x
 end
 
 local function hideRegions(b)
@@ -216,10 +250,10 @@ local function hideRegions(b)
   end
 end
 
--- a button: 4 states (normal / hover / pressed / disabled)
--- 1.5.5 (Taylor: "all bars and buttons get the same pass"): one look everywhere: a dark
--- bronze fill with a soft vertical gradient, a fine gold rim, a light top edge; brighter
--- on hover, gold-filled when selected (tabs and page buttons), dim when disabled.
+
+
+
+
 local BTN = { normal = { 0.13, 0.10, 0.06, 0.07, 0.055, 0.035 }, over = { 0.22, 0.17, 0.09, 0.12, 0.09, 0.05 },
   down = { 0.06, 0.05, 0.03, 0.10, 0.08, 0.045 }, sel = { 0.36, 0.27, 0.10, 0.20, 0.15, 0.06 } }
 local function grad(t, c)
@@ -240,7 +274,7 @@ function S.Button(b, border)
   end
   local shine = b:CreateTexture(nil, "BORDER", nil, 1); shine:SetPoint("TOPLEFT", 2, -2); shine:SetPoint("TOPRIGHT", -2, -2); shine:SetHeight(1)
   shine:SetColorTexture(1, 0.78, 0.43, 0.22)
-  b.kinaSkin = { fill = fill, rim = rim }
+  b.kinaSkin = { fill = fill, rim = rim, shine = shine }
   local function state()
     hideRegions(b)
     local sk = S.SKINS[b.kinaSkinKey or S.Current() or ""]
@@ -271,11 +305,16 @@ function S.Button(b, border)
   state()
 end
 
--- 1.2.0: a big panel: the tray's iron border (A-32) on a flat dark fill (its recessed
--- centre only works small; stretched to a panel it looked like a pit)
+
+
 function S.Panel(f, border)
   if not S.On() or f.kinaSkin then return end
-  -- 1.5.5: a dark glass panel over the textured window, fine gold rim, light top line
+
+
+  if f.GetParent and f:GetParent() == UIParent and not tostring(f.GetName and f:GetName() or ""):find("^KinaWidget") then
+    local under = f:CreateTexture(nil, "BACKGROUND", nil, -8); under:SetPoint("TOPLEFT", 1, -1); under:SetPoint("BOTTOMRIGHT", -1, 1)
+    under:SetColorTexture(0.03, 0.02, 0.015, 1)
+  end
   local fill = f:CreateTexture(nil, "BACKGROUND", nil, 1)
   fill:SetPoint("TOPLEFT", 1, -1); fill:SetPoint("BOTTOMRIGHT", -1, 1)
   fill:SetColorTexture(0.035, 0.03, 0.025, 0.66)
@@ -290,14 +329,14 @@ function S.Panel(f, border)
   f.kinaSkin = { fill = fill }
 end
 
--- a stat tile (the recessed tray)
+
 function S.Tile(t, border)
   if not S.On() or t.kinaSkin then return end
   t.kinaSkin = S.Nine(t, "tile", border or 6, { layer = "BACKGROUND", sub = 2 })
 end
 
--- a horizontal bar (header A-33, row divider A-36) across a frame
--- (the textures belong to the parent, so its text stays on top; the holder only sizes them)
+
+
 function S.Strip(parent, piece, height, layer)
   if not S.On() then return end
   local holder = CreateFrame("Frame", nil, parent)
@@ -307,7 +346,7 @@ function S.Strip(parent, piece, height, layer)
   return holder
 end
 
--- the oval status chip: the colour moves from the background to the text
+
 function S.Chip(chip)
   if not S.On() or chip.kinaSkin then return end
   chip.kinaSkin = S.Nine(chip, "chip", chip:GetHeight() or 18, { layer = "BACKGROUND" })
@@ -315,13 +354,13 @@ function S.Chip(chip)
 end
 function S.ChipColor(chip, r, g, b)
   if not (chip and chip.kinaSkin) then return false end
-  -- lighten the state colour so it reads on dark iron
+
   local function up(v) return math.min(1, 0.35 + v * 1.6) end
   if chip.text then chip.text:SetTextColor(up(r), up(g), up(b)) end
   return true
 end
 
--- a tab: active (raised, bright) or inactive (dimmed, 4 px lower)
+
 function S.Tab(b)
   if not S.On() or b.kinaTab then return end
   hideRegions(b)
@@ -332,10 +371,10 @@ function S.TabActive(b, on)
   if not (b and b.kinaTab) then return end
   b.kinaTab:SetPiece(on and "tab_active" or "tab_dim")
   b.kinaTab.opts.outset = on and 2 or 0
-  b.kinaTab:Layout() -- (the layout key includes the outset)
+  b.kinaTab:Layout()
 end
 
--- the Blizzard window template's own art, hidden under the iron frame
+
 function S.HideTemplate(f)
   if not S.On() then return end
   for _, k in ipairs({ "NineSlice", "Bg", "TitleBg", "TopTileStreaks", "Inset" }) do
@@ -345,14 +384,14 @@ function S.HideTemplate(f)
   if f.Inset then f.Inset:Hide() end
 end
 
--- 1.1.1: the corner resize grip as an iron knob (A-37), no gold box
+
 function S.Grip(grip)
   if not S.On() then return false end
   grip:SetSize(22, 22)
-  -- inside the frame's corner, above the frame (which is drawn over the window's edge)
+
   local p = grip:GetParent()
   if p then
-    -- 1.2.0: on the frame's bottom-right rivet (grab the rivet to resize), clear of the buttons
+
     grip:ClearAllPoints(); grip:SetPoint("CENTER", p, "BOTTOMRIGHT", 3, -3)
     grip:SetFrameLevel(p:GetFrameLevel() + 40)
   end
@@ -361,25 +400,27 @@ function S.Grip(grip)
   local d = C.SkinData.scroll_knob
   t:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th)
   t:SetAlpha(1)
-  -- 1.0.5 (Taylor: make the draggables easier to notice): a soft gold glow on the knob
+
   local g = grip:CreateTexture(nil, "OVERLAY")
-  g:SetPoint("CENTER", t, "CENTER"); g:SetSize(34, 34)
-  g:SetTexture(PATH .. S.Dir() .. "scroll_knob"); g:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th); g:SetBlendMode("ADD"); g:SetVertexColor(1, 0.7, 0.25); g:SetAlpha(0.4)
-  grip.kinaKnob = t
-  grip:HookScript("OnEnter", function() g:SetAlpha(1) end)
-  grip:HookScript("OnLeave", function() g:SetAlpha(0.4) end)
+
+
+  g:SetAllPoints(t)
+  g:SetTexture(PATH .. S.Dir() .. "scroll_knob"); g:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th); g:SetBlendMode("ADD"); g:SetVertexColor(1, 1, 1); g:SetAlpha(0)
+  grip.kinaKnob, grip.kinaKnobGlow = t, g
+  grip:HookScript("OnEnter", function() g:SetAlpha(0.3) end)
+  grip:HookScript("OnLeave", function() g:SetAlpha(0) end)
   return true
 end
 
--- 1.1.1: a vertical scrollbar (A-37 track and knob). onScroll(value) gets whole steps.
+
 function S.Scrollbar(parent, onScroll)
   local sb = CreateFrame("Slider", nil, parent)
   sb:SetWidth(18)
-  -- 1.0.5 (Taylor: dragging still didn't work): above the list rows, which reached under
-  -- it and took the clicks
+
+
   if sb.SetFrameLevel and parent.GetFrameLevel then sb:SetFrameLevel((parent:GetFrameLevel() or 1) + 30) end
-  -- 1.0.5 (Taylor: "this scroll bar doesn't work when you click to drag it"): a slider
-  -- only takes the mouse when it's told to; without this the knob couldn't be dragged
+
+
   sb:EnableMouse(true)
   if sb.SetHitRectInsets then sb:SetHitRectInsets(-4, -4, 0, 0) end
   if sb.SetOrientation then sb:SetOrientation("VERTICAL") end
@@ -387,7 +428,7 @@ function S.Scrollbar(parent, onScroll)
   if sb.SetValueStep then sb:SetValueStep(1) end
   if sb.SetObeyStepOnDrag then sb:SetObeyStepOnDrag(true) end
   local thumb = sb:CreateTexture(nil, "OVERLAY")
-  thumb:SetSize(22, 26) -- (1.0.5: bigger, easier to see and grab)
+  thumb:SetSize(22, 26)
   if S.On() then
     sb.track = S.Nine(sb, "scroll_track", 16, { layer = "BACKGROUND" })
     thumb:SetTexture(PATH .. S.Dir() .. "scroll_knob")
@@ -398,7 +439,7 @@ function S.Scrollbar(parent, onScroll)
     thumb:SetColorTexture(1, 0.63, 0.06, 0.85); thumb:SetSize(12, 24)
   end
   if sb.SetThumbTexture then sb:SetThumbTexture(thumb) end
-  -- 1.0.5: a glow on the knob when the mouse is over the bar or dragging it
+
   local glow = sb:CreateTexture(nil, "OVERLAY", nil, 1)
   glow:SetPoint("CENTER", thumb, "CENTER"); glow:SetSize(34, 38)
   if S.On() then local d = C.SkinData.scroll_knob; glow:SetTexture(PATH .. S.Dir() .. "scroll_knob"); glow:SetTexCoord(0, d.w / d.tw, 0, d.h / d.th)
@@ -406,8 +447,8 @@ function S.Scrollbar(parent, onScroll)
   glow:SetBlendMode("ADD"); glow:SetVertexColor(1, 0.7, 0.25); glow:SetAlpha(0.35)
   sb:SetScript("OnEnter", function() glow:SetAlpha(0.9) end)
   sb:SetScript("OnLeave", function(self) if not self.kinaDrag then glow:SetAlpha(0.35) end end)
-  -- 1.0.5: Kina drags it itself (click anywhere on the bar and hold): the knob follows the
-  -- mouse whatever the game's slider does, and redraws don't snap it back mid-drag
+
+
   local function follow(self)
     local top, bottom = self:GetTop(), self:GetBottom()
     local _, y = GetCursorPosition()
@@ -439,9 +480,9 @@ function S.Scrollbar(parent, onScroll)
     if self.kinaQuiet then return end
     onScroll(math.floor((v or 0) + 0.5))
   end)
-  -- set range and position without calling back
+
   function sb:KinaSet(maxV, v)
-    if self.kinaDrag then -- (mid-drag: only the range may change)
+    if self.kinaDrag then
       if self.kinaMax ~= math.max(0, maxV) then self.kinaMax = math.max(0, maxV); self.kinaQuiet = true; self:SetMinMaxValues(0, self.kinaMax); self.kinaQuiet = false end
       return
     end
@@ -455,8 +496,8 @@ function S.Scrollbar(parent, onScroll)
   return sb
 end
 
--- 1.1.1: strip a Blizzard window template down to nothing: every texture it made and
--- every child frame except the close button (called before Kina adds its own parts)
+
+
 function S.StripTemplate(f)
   if not S.On() then return end
   for _, r in ipairs({ f:GetRegions() }) do

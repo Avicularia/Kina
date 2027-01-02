@@ -1,4 +1,4 @@
--- Kina hot list (made by make_hotlist.lua). Which mobs are hot: mob IDs only, no drop data.
+-- Kina
 local _, C = ...
 C.Data = C.Data or {}
 C.Data.hotList = { made = "2026-11-17", mobs = {

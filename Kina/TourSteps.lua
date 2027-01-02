@@ -1,11 +1,11 @@
 local _, C = ...
--- Kina: the welcome tour's steps (0.9.1). Plain data: edit freely.
---  * order here = order in the tour; delete a block to drop a step; copy one to add one
---  * title / body / rules are what the card says (|cff...|r colours work)
---  * target returns the frame to light up (nil = a card in the middle of the screen)
---  * open gets the screen ready (open a window, show a sample); close puts it back
--- The engine is Tour.lua. Numbers in the rules match Rep.lua / Payout.lua / Vouch.lua:
--- change them here too if a rule changes.
+
+
+
+
+
+
+
 local T = C.Tour
 if not T then return end
 local G, GR, R, W = "|cffffc54a", "|cff9d9d9d", "|cffff6a50", "|r"
@@ -31,7 +31,7 @@ local STEPS = {
   { id = "welcome", title = "Welcome to Kina",
     body = "Kina is your gold companion for WoW Forever.\n\n"
       .. "It finds the " .. G .. "hot mobs|r worth farming, tracks your " .. G .. "gold per hour|r live, and when you farm with "
-      .. "other Kina users, every Kina keeps the " .. G .. "same record|r of the loot and shows each player's fair share.\n\n"
+      .. "other Kina users, every Kina keeps the " .. G .. "same record|r of the loot.\n\n"
       .. "Farm with other Kinas and your " .. G .. "Renown|r and rank grow, with titles and cosmetics for everyone to see.\n\n"
       .. GR .. "This tour shows you every part of Kina. It takes about two minutes.|r" },
 
@@ -41,33 +41,33 @@ local STEPS = {
     target = function() return _G.KinaMinimapButton end },
 
   { id = "widget", title = "The farm widget",
-    body = "Your farm at a glance: gold per hour, the farm clock, and the group's totals, live.\n\n"
+    body = "Your farm at a glance: your gold per hour, the farm clock and what you've made, live.\n\n"
       .. "Drag it by the iron bar to put it anywhere. Hide or show it in Settings, or with " .. G .. "/kina widget|r.",
     target = widget("frame"), side = "RIGHT" },
 
-  -- 2.1.10 (Taylor: "I want the widget minimizes in there too")
+
   { id = "compact", title = "Make it smaller",
-    body = "The " .. G .. "minimize button|r beside the X shrinks the widget to just the rate, the timer and the two boxes. "
-      .. "Press it again to bring everything back.\n\n"
-      .. "While it's small, " .. G .. "right-click|r the widget for Start, Pause, Log and Kina.",
+    body = "The " .. G .. "minimize button|r beside the X shrinks the widget to just the gold, the clock and the boxes. "
+      .. "Press it again for the minimalist widget, and once more to bring everything back.\n\n"
+      .. G .. "Right-click|r the widget any time for Start, Pause, the farm log and Kina.",
     target = widget("miniBtn") },
 
   { id = "start", title = "Start and stop a farm",
     body = "Press " .. G .. "Start|r when you begin farming. If other Kina users are in your group, they get an invite, "
-      .. "and everyone who joins shares " .. G .. "one farm log|r: every widget shows the same numbers.\n\n"
+      .. "and everyone who joins shares " .. G .. "one farm log|r. Your widget keeps showing what you make.\n\n"
       .. "Press " .. G .. "Stop|r when you're done. It stops the farm for everyone. If whoever started it has logged off, "
       .. "Stop takes you out of the farm on your own.",
     rules = "- A farm counts for Renown after " .. G .. "15 minutes|r (paused time doesn't count).\n"
-      .. "- If anyone in the farm is " .. R .. "under level 10|r, the farm gives no progression. The split still works.\n"
+      .. "- If anyone in the farm is " .. R .. "under level 10|r, the farm gives no progression. The gold tracking still works.\n"
       .. "- A solo farm runs until you press Stop. A group farm stops itself " .. G .. "an hour after its last kill|r.",
     target = widget("go") },
 
   { id = "tiles", title = "The numbers",
-    -- 2.1.10: the two boxes of the 2.0 widget
-    body = G .. "NET LOOTED|r  everything the group made: loot, coin and quests, minus what you used. Items count at "
+
+    body = G .. "LOOTED|r  what you made: loot, coin and quests, minus what you used. Items count at "
       .. "their best price: auction house, vendor or disenchant.\n"
-      .. G .. "XP / HOUR|r  your character's experience per hour, with the kills underneath (kills at max level).\n\n"
-      .. "Everyone in the farm sees the same numbers, from the same log.",
+      .. G .. "XP / HOUR|r  your character's experience per hour. At max level the first box takes the whole row.\n\n"
+      .. "Farming with others? The group's total is on the farm's page in the " .. G .. "Ledger|r.",
     target = widget("tNet", "tKills") },
 
   { id = "sound", title = "Sound",
@@ -77,7 +77,7 @@ local STEPS = {
     target = widget("snd") },
 
   { id = "party", title = "Your party",
-    body = "In a group, your party shows under the widget: each portrait in its owner's ring, with their rank.\n\n"
+    body = "In a group, the widget gets a " .. G .. "Party|r button: click it for each portrait in its owner's ring, with their rank.\n\n"
       .. "Click a portrait to open that player's Kina profile.",
     target = function()
       local s = C.Widget and C.Widget.Part and C.Widget.Part("strip")
@@ -98,7 +98,7 @@ local STEPS = {
     end,
     close = function() if _G.KinaCommend then _G.KinaCommend:Hide() end end },
 
-  -- 2.1.10: Hot Farms, Kina's first page
+
   { id = "hot", title = "Hot Farms",
     body = "Where to farm right now. Every mob near your level, with its " .. G .. "gold per kill|r and " .. G .. "why|r: the drop "
       .. "that makes it worth it and how often it drops.\n\n"
@@ -113,12 +113,12 @@ local STEPS = {
   { id = "session", title = "The Session page",
     body = "Your farm in detail: every kill and item in the shared log, who looted it, and what it's worth.\n\n"
       .. "Right-click a partner's item to " .. G .. "leave it out|r of the farm, or " .. G .. "dispute|r its price.",
-    rules = "- You can't leave out your own loot: it would change the split. A partner can.\n"
+    rules = "- You can't leave out your own loot. A partner can.\n"
       .. "- A dispute counts the item at its vendor price for everyone, and it's logged.",
     open = mainTab("Session"), target = mainFrame, close = hideMain },
 
   { id = "ledger", title = "The Ledger",
-    body = "Every farm you've done, with what the group looted and each player's fair share. " .. G .. "Gold flow|r and "
+    body = "Every farm you've done, with what the group looted. " .. G .. "Gold flow|r and "
       .. G .. "XP|r show where your gold and Renown came from.",
     open = mainTab("Ledger"), target = mainFrame, close = hideMain },
 
@@ -139,7 +139,7 @@ local STEPS = {
       .. "- Each season starts every track and its bonus over. Your titles and cosmetics stay.",
     open = mainTab("You", "you"), target = mainFrame, close = hideMain },
 
-  -- 2.5.44 (Taylor: "the tour should highlight it")
+
   { id = "cosmetics", title = "Your cosmetics",
     body = "The " .. G .. "Cosmetics|r button, bottom left of your profile: choose your title, the pet that stands on your profile, "
       .. "and your window skin and ring. " .. G .. "Demo|r shows a skin running before you've earned it.",
@@ -161,8 +161,8 @@ local STEPS = {
     target = function()
       if not (GameTooltip and GameTooltip.SetOwner) then return nil end
       GameTooltip:SetOwner(UIParent, "ANCHOR_NONE"); GameTooltip:ClearAllPoints(); GameTooltip:SetPoint("CENTER", UIParent, "CENTER", -220, 40)
-      -- (0.9.2: an item from your own bags, which the game always has loaded; an item the
-      -- game hasn't seen this session gives an empty tooltip that hides itself)
+
+
       local done = false
       local CC = C_Container
       if CC and CC.GetContainerNumSlots and CC.GetContainerItemID and GameTooltip.SetBagItem then
@@ -188,7 +188,7 @@ local STEPS = {
     beside = mainFrame, close = hideMain },
 
   { id = "done", title = "You're ready",
-    -- 0.9.2 (Taylor): the reward is a surprise: only this last page mentions it
+
     body = function() return "1.  Group up with other Kina users.\n"
       .. "2.  Press " .. G .. "Start|r and farm together for 15 minutes or more.\n"
       .. "3.  Press " .. G .. "Stop|r, and scan the auction house when asked.\n"

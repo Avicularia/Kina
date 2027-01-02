@@ -1,26 +1,27 @@
--- Kina 2.5.0: the fastest way anywhere (Taylor, Dec 7: "If I'm somewhere random, it should check
--- what flight points I have available, and then choose the fastest path ... some addons make you
--- go the long route, making you walk when you have flight paths, or taking boats that don't really
--- make sense").
---   * the flight points THIS character has: recorded each time a flight map opens
---   * flight times: measured on every flight you take, estimated until then
---   * boats, zeppelins and trams: Blizzard's docks (TravelData.lua)
---   * your hearthstone, when it's ready and gets you closer
--- TV.Plan(map, x, y, title) works out the quickest mix (shortest total time) and returns the
--- steps; C.RouteSteps follows them with Kina's arrow, one step at a time.
+-- Kina
+
+
+
+
+
+
+
+
+
 local _, C = ...
+local GetItemCount, GetItemCooldown = C.GetItemCount, C.GetItemCooldown
 local TV = {}
 C.Travel = TV
 
-TV.RUN = 7              -- yards a second on foot
-TV.MOUNT = 1.6          -- mounted (WoW Forever: level 40)
-TV.TERRAIN = 1.25       -- straight lines aren't roads
-TV.FLY = 30             -- yards a second on a flight path (estimate until measured)
-TV.FLY_BEND = 1.25      -- flight paths aren't straight either
-TV.FLY_EXTRA = 15       -- take-off and landing
-TV.RIDE = { boat = 150, zeppelin = 120, tram = 50, portal = 5 }   -- the crossing
-TV.WAIT = { boat = 90, zeppelin = 90, tram = 20, portal = 0 }     -- waiting for it, on average
-TV.HEARTH = 15          -- cast and loading
+TV.RUN = 7
+TV.MOUNT = 1.6
+TV.TERRAIN = 1.25
+TV.FLY = 30
+TV.FLY_BEND = 1.25
+TV.FLY_EXTRA = 15
+TV.RIDE = { boat = 150, zeppelin = 120, tram = 50, portal = 5 }
+TV.WAIT = { boat = 90, zeppelin = 90, tram = 20, portal = 0 }
+TV.HEARTH = 15
 local HEARTHSTONE = 6948
 
 local function side()
@@ -40,8 +41,8 @@ local function dist(a, b)
 end
 local function short(name) return (tostring(name or ""):gsub(",.*$", "")) end
 
------------------------------------------------------------------- what you have
--- your flight points: { [name] = true }, nil until a flight map has been opened on this character
+
+
 function TV.Known()
   return C.char and type(C.char.fp) == "table" and next(C.char.fp) and C.char.fp or nil
 end
@@ -56,7 +57,7 @@ local function noteFlightMap()
     if ty == "CURRENT" then TV.here = nm end
   end
 end
--- flight times you've flown: C.db.flightTimes["A|B"] = seconds
+
 local flying
 local function onTaxi() return UnitOnTaxi and UnitOnTaxi("player") end
 if hooksecurefunc and rawget(_G, "TakeTaxi") then
@@ -89,7 +90,7 @@ local function hearth()
   if (start or 0) > 0 and (dur or 0) > 1.5 then return nil, "hearthstone on cooldown" end
   local bind = GetBindLocation and GetBindLocation()
   if not bind or bind == "" then return nil end
-  -- where it takes you: the flight master of that town
+
   for _, p in ipairs(C.Data.travel and C.Data.travel.fp or {}) do
     local town = short(p[1])
     if sideOK(p[5]) and (town == bind or bind:find(town, 1, true) or town:find(bind, 1, true)) then
@@ -99,8 +100,8 @@ local function hearth()
   return nil, "hearthstone set to " .. bind
 end
 
------------------------------------------------------------------- the plan
--- returns { steps = { { how, text, map, x, y, title, radius } }, secs, notes = { ... } } or nil, why
+
+
 function TV.Plan(map, x, y, title)
   if not (C.Route and C.Route.Player) then return nil, "no route support" end
   local pmap, px, py = C.Route.Player()
@@ -123,7 +124,7 @@ function TV.Plan(map, x, y, title)
   local docks = {}
   for _, l in ipairs(C.Data.travel and C.Data.travel.links or {}) do
     if sideOK(l[8]) and l[5] then
-      -- "Boat to Auberdine, Darkshore" -> walk to "the boat to Auberdine", arrive at "Auberdine"
+
       local dest = short((l[9]:gsub("^%a+ to ", ""):gsub(" and onto.*$", "")))
       local a = add({ kind = "dock", map = l[1], x = l[2], y = l[3], pct = true, how = l[7], dest = dest, title = "the " .. l[7] .. " to " .. dest })
       local b = add({ kind = "land", map = l[4], x = l[5], y = l[6], pct = true, title = dest .. " dock" })
@@ -132,7 +133,7 @@ function TV.Plan(map, x, y, title)
   end
   local H, hearthWhy = hearth()
   local hn = H and add({ kind = "hearth", map = H.map, x = H.x, y = H.y, pct = true, title = H.name })
-  -- edges
+
   local mounted = (UnitLevel and UnitLevel("player") or 1) >= 40
   local speed = TV.RUN * (mounted and TV.MOUNT or 1)
   local edges = {}
@@ -155,7 +156,7 @@ function TV.Plan(map, x, y, title)
   end
   for _, dk in ipairs(docks) do edge(dk[1], dk[2], (TV.RIDE[dk[3]] or 120) + (TV.WAIT[dk[3]] or 60), dk[3]) end
   if hn then edge(S, hn, TV.HEARTH, "hearth") end
-  -- shortest time (Dijkstra; a hundred-odd places)
+
   local best, prev, done = { [S.i] = 0 }, {}, {}
   while true do
     local u, ub
@@ -168,7 +169,7 @@ function TV.Plan(map, x, y, title)
     end
   end
   if not best[G.i] then return nil, "no way there Kina knows (another continent with no boat it knows)" end
-  -- the steps, walking legs merged
+
   local chain = {}
   local v = G.i
   while prev[v] do table.insert(chain, 1, { from = nodes[prev[v][1]], to = nodes[v], how = prev[v][2], secs = prev[v][3] }); v = prev[v][1] end
@@ -178,7 +179,7 @@ function TV.Plan(map, x, y, title)
     local yd = dist(c.from, c.to)
     if c.how == "walk" then
       s.text = string.format("%s %d yd to %s", mounted and "Ride" or "Walk", math.floor((yd or 0) * TV.TERRAIN + 0.5), c.to.title)
-      -- a flight master or a dock isn't a pin-point: close enough is there
+
       if c.to.kind == "fp" or c.to.kind == "dock" then s.radius = 25 end
     elseif c.how == "fly" then
       s.text = string.format("Fly %s to %s (about %d min)", short(c.from.name), short(c.to.name), math.max(1, math.floor(c.secs / 60 + 0.5)))
@@ -190,7 +191,7 @@ function TV.Plan(map, x, y, title)
     end
     steps[#steps + 1] = s
   end
-  -- what it passed on, so the choice makes sense
+
   local notes = {}
   if not known then notes[#notes + 1] = "open any flight master once so Kina knows your flight points" end
   if hearthWhy then notes[#notes + 1] = hearthWhy end
@@ -202,13 +203,13 @@ function TV.Plan(map, x, y, title)
   return { steps = steps, secs = best[G.i], notes = notes }
 end
 
--- "about 7 min"
+
 function TV.Time(secs)
   if secs < 90 then return "about 1 min" end
   return string.format("about %d min", math.floor(secs / 60 + 0.5))
 end
 
--- plan and follow it (falls back to a straight arrow when there's no plan)
+
 function C.RouteSteps(map, x, y, title, opts)
   local plan, why = TV.Plan(map, x, y, title)
   if not plan or #plan.steps <= 1 then

@@ -1,18 +1,18 @@
 local ADDON, C = ...
--- 1.4.0: Kina's cosmetics (Taylor's Scenario art, Nov 6): standing rings around the
--- portrait, the level plate, Mentor Star / starter leaf, profession emblems, forged XP and
--- standing bar frames, and the KINA title in the Cinzel font.
+
+
+
 local K = {}
 C.Cos = K
 local P = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Cos\\"
 K.FONT = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Fonts\\Cinzel-Bold.ttf"
 local RING = { Unproven = "ring_base", Vouched = "ring_vouched", Reliable = "ring_reliable", Trusted = "ring_trusted",
-  Honored = "ring_honored", Revered = "ring_revered", Exalted = "ring_exalted", -- 2.0: no broken rings
-  ScarletRose = "ring_scarlet_rose", ScarletObsession = "ring_scarlet_obsession" } -- 2.5.44: the Pets track's rings
+  Honored = "ring_honored", Revered = "ring_revered", Exalted = "ring_exalted",
+  ScarletRose = "ring_scarlet_rose", ScarletObsession = "ring_scarlet_obsession" }
 local PROF = { Mining = "prof_mining", Herbalism = "prof_herbalism", Skinning = "prof_skinning", Enchanting = "prof_enchanting" }
 function K.Tex(name) return P .. name end
 function K.RingFor(standing) return P .. (RING[standing or "Unproven"] or "ring_base") end
--- 2.5.52: the ring another player chose (from their Kina), else what their standing gives
+
 function K.TheirRing(pr, fallback)
   local r = pr and pr.ring
   if r == "rose" then return "ScarletRose" elseif r == "obsession" then return "ScarletObsession" end
@@ -21,7 +21,7 @@ end
 function K.ProfIcon(prof) return P .. (PROF[prof] or "prof_generic") end
 function K.StarFor(recruits)
   recruits = tonumber(recruits) or 0
-  if recruits >= 50 then return P .. "star_50" end -- 0.9.9: square, gem-set like the rings
+  if recruits >= 50 then return P .. "star_50" end
   if recruits >= 20 then return P .. "star_20" end
   if recruits >= 10 then return P .. "star_10" end
   if recruits >= 5 then return P .. "star_5" end
@@ -34,32 +34,32 @@ function K.Font(fs, size, flags)
   end
 end
 
--- the portrait: a round portrait inside the standing ring (with a glow from Honored
--- up, a slow pulse at Exalted), the badge crowning the ring, the level plate at its foot
+
+
 local COLOR = { Unproven = "|cffbfbfbf", Vouched = "|cffd8d8d8", Reliable = "|cffd9a35a", Trusted = "|cffe0b060",
   Honored = "|cffe8d8a0", Revered = "|cfff2e6b8", Exalted = "|cffffd34d", Delinquent = "|cffff6040", Disgraced = "|cffff4030", Oathbreaker = "|cffd02020", Blacklisted = "|cff8a1010" }
 function K.StandingColor(st) return COLOR[st or "Unproven"] or "|cffbfbfbf" end
--- 0.9.7 (Taylor, mocks approved): every tier's look, in one family. Round soft halos
--- (no more blurry copies of the ring), getting bigger and warmer as you climb; Trusted
--- adds a glint that runs round the rim; Honored adds two circling sparks and rising
--- embers; Revered a violet-and-gold double halo, turning rays and more embers; Exalted
--- all of it, brightest. Dishonour is deliberately NOT pretty: no glow, a grey portrait,
--- dimmed or broken rings, and at Oathbreaker and Blacklisted a dark red shadow that
--- throbs in from the edge.
---  halo  = { r, g, b, size (x portrait), alpha, breathe depth, breathe speed }
---  halo2 = an inner second halo (same fields); rays = { alpha, r, g, b }
---  sparks / sparkTint, embers (at full size) / emberTints, glint = true
+
+
+
+
+
+
+
+
+
+
 local FX = {
-  -- 2.5.48 (Taylor: "I like the spikes and glow effects on the thorns one"): Scarlet Obsession beats.
-  -- 2.5.49: its band is a red koru (kowhaiwhai) pattern engraved in black stone: the light runs
-  -- around it one section at a time, and on each heartbeat the whole pattern flares; Scarlet's
-  -- necklace and the roses stay on top
-  -- 2.5.53 (Taylor: "too fast, halve it. And after the last flash ... make the green emeralds
-  -- glint"): half the speed, and the necklace's emeralds glint in three steps down the necklace
+
+
+
+
+
+
   ScarletObsession = { beat = 0.25, heart = true, segs = 10, tex = "ring_scarlet_obsession", mode = "beat", gems = 3 },
-  -- 2.5.50 (Taylor: "start at the rose and swirl down through the swirls and finish with a nice big
-  -- flash"): Scarlet Rose's long wind swirls light neon blue from the rose down both sides; where
-  -- they meet at the bottom, the tridents and feather strokes flash, then it all fades to gold
+
+
+
   ScarletRose = { heart = true, segs = 12, tex = "ring_scarlet_rose", mode = "pour", period = 3.6 },
   Vouched  = { halo = { 0.95, 0.70, 0.45, 1.55, 0.20, 0, 0 } },
   Reliable = { halo = { 0.55, 0.95, 0.60, 1.60, 0.26, 0.15, 0.9 } },
@@ -72,35 +72,35 @@ local FX = {
   Exalted  = { halo = { 1.00, 0.76, 0.30, 2.60, 0.75, 0.20, 2.4 }, halo2 = { 1.00, 0.95, 0.78, 1.60, 0.50, 0.20, 2.4 },
                rays = { 0.55, 1.00, 0.82, 0.40 }, sparks = 2, sparkTint = { 1, 0.95, 0.80 }, glint = true,
                embers = 26, emberTints = { { 1, 0.80, 0.42 }, { 1, 0.95, 0.80 } } },
-  -- 0.9.13 (Taylor, redesign approved: "I like the design of oathbreaker"): dishonour
-  -- BREAKS you, a step at a time. Delinquent: one crack through ring and portrait, a
-  -- chip off the level plate. Disgraced: the portrait shattered, a chunk broken out of
-  -- the ring, the plate cracked. Oathbreaker: ring and portrait snapped in two, the
-  -- plate split. Nothing glows. damage = overlay on the portrait, ring/plate = the
-  -- broken versions, ash = grit falling from grit = { x, y, spread } (portrait widths)
+
+
+
+
+
+
 }
 local function heartbeat(t, rate)
   local p = (t * rate) % 1
   local function g(d) return math.exp(-(d / 0.07) * (d / 0.07)) end
   return g(p) + g(p - 1) + 0.6 * g(p - 0.2)
 end
--- the Kina level numeral, in each ring's colour
+
 local NUMCOL = { Unproven = { 0.71, 0.71, 0.71 }, Vouched = { 0.91, 0.57, 0.35 }, Reliable = { 0.86, 0.69, 0.34 },
   Trusted = { 0.75, 0.83, 0.95 }, Honored = { 1.00, 0.79, 0.24 }, Revered = { 0.79, 0.64, 1.00 }, Exalted = { 1.00, 0.88, 0.40 },
   Delinquent = { 0.85, 0.39, 0.23 }, Disgraced = { 0.76, 0.23, 0.16 }, Oathbreaker = { 0.69, 0.08, 0.11 }, Blacklisted = { 0.54, 0.06, 0.06 } }
--- grey portrait (Delinquent half grey), how dark the portrait gets, the ring's dimming,
--- and the creeping red shadow (alpha) for the worst
-local SHAME = { Delinquent = 1, Disgraced = 1, Oathbreaker = 1, Blacklisted = 1 } -- 0.9.13: all fully grey
+
+
+local SHAME = { Delinquent = 1, Disgraced = 1, Oathbreaker = 1, Blacklisted = 1 }
 local DARK = { Delinquent = 0.9, Disgraced = 0.85, Oathbreaker = 0.62, Blacklisted = 0.5 }
 local RINGDIM = { Delinquent = 0.85, Disgraced = 0.78, Oathbreaker = 0.72, Blacklisted = 0.6 }
 local VIGNETTE = { Delinquent = 0.6, Disgraced = 0.75, Oathbreaker = 0.9, Blacklisted = 1 }
 local VIGCOL = { Delinquent = { 0.10, 0.05, 0.03 }, Disgraced = { 0.10, 0.04, 0.03 }, Oathbreaker = { 0.08, 0.03, 0.02 }, Blacklisted = { 0.16, 0, 0 } }
--- 0.9.12 (Taylor: the portrait "looks like a nintendo 64 cd art cover"): the big
--- portraits show the character's live 3D model when the game has it (you, and anyone
--- in sight). The game's 2D portrait is a small, blurry picture; the model is drawn at
--- full size. The model sits between the portrait and the ring: a dark inner rim hides
--- its square edges, the ring and its effects draw on top.
-local models = setmetatable({}, { __mode = "k" }) -- [portrait texture] = cosmetics object
+
+
+
+
+
+local models = setmetatable({}, { __mode = "k" })
 local modelUnit = setmetatable({}, { __mode = "k" })
 function K.Portrait(box, portrait, opts)
   local o = {}
@@ -109,7 +109,7 @@ function K.Portrait(box, portrait, opts)
   o.portrait = portrait
   local W = box:GetWidth() or 80
   o.W = W
-  -- everything over the portrait lives on a frame above it (so it also draws over the model)
+
   local top = CreateFrame("Frame", nil, box); top:SetAllPoints(box)
   if top.SetFrameLevel and box.GetFrameLevel then top:SetFrameLevel((box:GetFrameLevel() or 1) + 3) end
   o.top = top
@@ -133,11 +133,10 @@ function K.Portrait(box, portrait, opts)
   o.halo = addTex("BACKGROUND", -5, "fx_round", W * 2)
   o.halo2 = addTex("BACKGROUND", -4, "fx_round", W * 1.5)
   o.rays = addTex("BACKGROUND", -3, "fx_rays", W * 1.95)
-  o.glow = addTex("BACKGROUND", -2, "fx_round", W) -- (kept for older callers; unused)
   o.ring = top:CreateTexture(nil, "OVERLAY", nil, 2)
   o.ring:SetPoint("CENTER", portrait, "CENTER", 0, 0); o.ring:SetSize(W * 1.30, W * 1.30)
-  -- 2.0.20 (Taylor: the ring looked flat next to the game's own art): a shadow of the ring's
-  -- own shape under it, and a faint light along its top-left edge (the ring's texture twice)
+
+
   o.ringShadow = top:CreateTexture(nil, "OVERLAY", nil, 1)
   o.ringShadow:SetPoint("CENTER", portrait, "CENTER", W * 0.03, -W * 0.05); o.ringShadow:SetSize(W * 1.32, W * 1.32)
   o.ringShadow:SetVertexColor(0, 0, 0, 0.6)
@@ -152,8 +151,8 @@ function K.Portrait(box, portrait, opts)
   end
   o.heart = top:CreateTexture(nil, "OVERLAY", nil, 3)
   o.heart:SetPoint("CENTER", portrait, "CENTER", 0, 0); o.heart:SetSize(W * 1.30, W * 1.30); o.heart:Hide()
-  -- (2.5.49, Taylor: "the maori symbols are animating on top of the roses"): the roses and
-  -- necklace sit a layer above the glow, and the level plate above them
+
+
   o.heartTop = top:CreateTexture(nil, "OVERLAY", nil, 4)
   o.heartTop:SetPoint("CENTER", portrait, "CENTER", 0, 0); o.heartTop:SetSize(W * 1.30, W * 1.30); o.heartTop:Hide()
   o.gems = {}
@@ -171,8 +170,8 @@ function K.Portrait(box, portrait, opts)
   for i = 1, 2 do o.sparks[i] = addTex("OVERLAY", 6, "fx_spark", W * 0.32) end
   o.embers = {}
   o.plate = top:CreateTexture(nil, "OVERLAY", nil, 5)
-  -- 0.9.13 (Taylor): the level sits on a small copy of the Kina nameplate
-  -- (curved to follow the bottom of the ring; the plate's body sits 27/256 below the texture's centre)
+
+
   o.plate:SetSize(math.max(40, W * 0.66), math.max(20, W * 0.33)); o.plate:SetPoint("CENTER", o.ring, "BOTTOM", 0, W * 0.105)
   o.plate:SetTexture(P .. "kina_plaque_arc")
   o.num = top:CreateFontString(nil, "OVERLAY")
@@ -200,7 +199,7 @@ function K.Portrait(box, portrait, opts)
           local d = math.abs(((ph - (i - 0.5) / fx.segs + 0.5) % 1) - 0.5)
           o.segs[i]:SetAlpha(0.92 * math.exp(-(d / 0.07) * (d / 0.07)))
         end
-        -- the glints: after the second (last) flash of each beat, one step after another
+
         for i = 1, (fx.gems or 0) do
           local c = 0.30 + (i - 1) * 0.06
           local d = (ph - c) / 0.025
@@ -260,7 +259,7 @@ function K.Portrait(box, portrait, opts)
         sp:SetAlpha(0.55 + 0.45 * math.sin(t * 3 + i))
       end
       if fx.glint and o.glint.SetRotation then
-        -- a glint runs a quarter of the way round the rim every 4.2 s
+
         local k = (t % 4.2) / 1.0
         if k <= 1 then
           pcall(o.glint.SetRotation, o.glint, math.pi * 0.75 - k * math.pi * 0.5)
@@ -283,13 +282,13 @@ function K.Portrait(box, portrait, opts)
   end)
   return o
 end
--- the framing (0.9.15 rework, Taylor: "each character's height is different"): the
--- game's own portrait camera, exactly as unit-frame 3D portraits use it. Every race and
--- body has its own portrait camera aimed at its face, so nothing here may move the
--- MODEL (0.9.12-0.9.14 moved it up a fixed amount, which suited one dwarf and not the
--- other). It's set again once the model has loaded: other players' models load a moment
--- after SetUnit, and framing an empty model aimed at nothing. A nudge, if ever wanted,
--- moves the picture on screen (the same for everyone): /kina face <pixels>.
+
+
+
+
+
+
+
 local function frame(m)
   if m.SetPosition then pcall(m.SetPosition, m, 0, 0, 0) end
   if m.SetCamDistanceScale then pcall(m.SetCamDistanceScale, m, 1) end
@@ -302,12 +301,12 @@ function K.ModelUnit(m, unit)
   pcall(m.ClearModel, m)
   local ok = pcall(m.SetUnit, m, unit)
   frame(m)
-  -- and again when it has loaded (and a beat later, for clients without that event)
+
   if m.HasScript and m:HasScript("OnModelLoaded") then m:SetScript("OnModelLoaded", function(self) frame(self) end) end
   if C.After then C.After(0.3, function() frame(m) end); C.After(1.5, function() frame(m) end) end
   return ok
 end
--- show the live 3D model for this portrait (true), or false: keep the 2D picture
+
 function K.ShowModel(portrait, unit)
   local o = models[portrait]
   if not (o and o.model and unit) or o.noModel then return false end
@@ -355,14 +354,13 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
   end
   local W = o.W or 80
   setHalo(o.halo, fx and fx.halo, W); setHalo(o.halo2, fx and fx.halo2, W)
-  o.glow:Hide()
   if fx and fx.darkRays then
     o.rays:SetBlendMode("BLEND"); o.rays:SetVertexColor(0.09, 0, 0); o.rays:SetSize(W * 2.0, W * 2.0); o.rays:Show()
   elseif fx and fx.rays then
     o.rays:SetBlendMode("ADD"); o.rays:SetSize(W * 1.95, W * 1.95); o.rays:SetVertexColor(fx.rays[2], fx.rays[3], fx.rays[4]); o.rays:Show()
   else o.rays:Hide() end
   if fx and fx.damage then o.cracks:SetTexture(P .. fx.damage); o.cracks:SetAlpha(1); o.cracks:Show() else o.cracks:Hide() end
-  -- falling ash and embers (in front), rising smoke (behind)
+
   local small = W < 120 and (W / 160) or 1
   local nAsh, nFall = math.floor((fx and fx.ash or 0) * small), math.floor((fx and fx.fall or 0) * small)
   for i = 1, nAsh + nFall do
@@ -396,7 +394,7 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
     if on then local c = fx.sparkTint or { 1, 0.95, 0.8 }; o.sparks[i]:SetVertexColor(c[1], c[2], c[3]); o.sparks[i]:Show() else o.sparks[i]:Hide() end
   end
   if not (fx and fx.glint) then o.glint:Hide() end
-  -- embers: fewer on small portraits (the party strip)
+
   local want = fx and fx.embers or 0
   if W < 120 then want = math.floor(want * W / 160) end
   for i = 1, want do
@@ -410,7 +408,7 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
     p.tex:SetVertexColor(c[1], c[2], c[3]); p.tex:Show(); p.on = true
   end
   for i = want + 1, #o.embers do o.embers[i].on = false; o.embers[i].tex:Hide() end
-  -- dishonour: grey, darker portrait; dimmed or broken ring; the red shadow
+
   local sh = SHAME[standing or ""]
   if o.portrait then
     if o.portrait.SetDesaturation then pcall(o.portrait.SetDesaturation, o.portrait, sh or 0)
@@ -426,9 +424,9 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
   local nc = NUMCOL[standing or "Unproven"] or NUMCOL.Unproven
   o.num:SetTextColor(nc[1], nc[2], nc[3])
   if o.num.SetShadowOffset then o.num:SetShadowOffset(1, -2); o.num:SetShadowColor(0, 0, 0, 1) end
-  -- 0.9.17 (Taylor): a dishonoured portrait keeps its moving 3D model, greyed out.
-  -- Where the game can't desaturate a model, a grey wash over it drains the colour
-  -- (the model still moves underneath). 0.9.13-0.9.16 swapped in the still 2D picture.
+
+
+
   o.noModel = nil
   if o.model then
     local canGrey = type(o.model.SetDesaturation) == "function"
@@ -443,8 +441,8 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
     else o.wash:Hide() end
   end
   local star, wide = K.StarFor(recruits)
-  -- 1.5.3 (Taylor: the mentor star was tiny): sized from the portrait, and bigger
-  -- 0.9.7 (Taylor): the new player leaf is bright green with a soft green glow
+
+
   o.badgeGlow:Hide()
   if starter then
     o.badge:SetTexture(P .. "leaf_green"); o.badge:SetSize(W * 0.48, W * 0.48); o.badge:Show()
@@ -452,8 +450,8 @@ function K.UpdatePortrait(o, standing, level, recruits, starter)
   elseif star then o.badge:SetTexture(star); if wide then o.badge:SetSize(W * 1.25, W * 0.62) else o.badge:SetSize(W * 0.6, W * 0.6) end; o.badge:Show()
   else o.badge:Hide() end
 end
--- 0.9.23 (Taylor, mock approved): someone WITHOUT Kina wears no ring and no level plate,
--- just a plain dimmed rim and the Kina "+" coin (click to share Kina with them)
+
+
 function K.SetPlain(o, on)
   if not o then return end
   local W = o.W or 80
@@ -483,10 +481,10 @@ function K.SetPlain(o, on)
     o.plain = nil
   end
 end
--- 0.9.23 (Taylor, mock approved: "a fancy sapphire shade"): the Kina Founder laurel, for
--- team installs only. Sapphire and gold leaves with ruby gems frame whatever ring the
--- player has earned (it adds to their progress, never replaces it); now and then the
--- leaves shimmer.
+
+
+
+
 local founderFX = setmetatable({}, { __mode = "k" })
 local founderTicker
 local function founderTick(_, el)
@@ -520,23 +518,25 @@ function K.SetFounder(o, on)
     o.laurel:Show(); o.laurelGlint:Show()
   elseif o.laurel then o.laurel:Hide(); o.laurelGlint:Hide() end
 end
--- 1.0.2b (Taylor, Nov 14): the bond crest on your partner's portrait. Two-tone shield:
--- the tier is its colour (Uncommon green, Rare blue, Epic purple, Legendary orange, with a
--- bronze/silver/gold/pale-gold rim; Legendary glows), and 1-5 gems are the level in the tier.
--- Art: Taylor's Scenario shield and gem, recoloured per tier (Media/Cos/bond_*).
+
+
+
+
 local GEMPOS = { [1] = { { 0, -0.02 } }, [2] = { { -0.17, -0.02 }, { 0.17, -0.02 } },
   [3] = { { -0.18, -0.13 }, { 0.18, -0.13 }, { 0, 0.12 } },
   [4] = { { -0.17, -0.15 }, { 0.17, -0.15 }, { -0.17, 0.12 }, { 0.17, 0.12 } },
   [5] = { { -0.19, -0.17 }, { 0.19, -0.17 }, { 0, -0.02 }, { -0.19, 0.13 }, { 0.19, 0.13 } } }
-function K.SetBond(o, cu)
+
+function K.SetBond(o, cu, want, try)
   if not o then return end
-  if cu == nil or o.plain then
+  if type(want) ~= "number" or want < 1 then want = nil elseif want > 4 then want = 4 end
+  if (cu == nil and not (try and want)) or o.plain then
     if o.bond then o.bond:Hide(); for _, g in ipairs(o.bondGems) do g:Hide() end end
     return
   end
   local R = C.Rep
   local W = o.W or 80
-  local S = W * 0.62                      -- the crest's square
+  local S = W * 0.62
   if not o.bond then
     o.bond = o.top:CreateTexture(nil, "OVERLAY", nil, 4)
     o.bond:SetSize(S, S)
@@ -547,9 +547,11 @@ function K.SetBond(o, cu)
       o.bondGems[i] = g
     end
   end
-  local tier, gems = R.BondTier(cu), R.BondGems(cu)
+  local tier, gems
+  if cu ~= nil then tier, gems = R.BondTier(cu), R.BondGems(cu) end
+  if want and (try or (tier and want < tier)) then tier, gems = want, 5 end
   o.bond:SetTexture(P .. "bond_shield_" .. tier); o.bond:Show()
-  local Hs = S / 1.2                      -- the shield's height inside the square
+  local Hs = S / 1.2
   local Ws = Hs * 0.8085
   local gs = Ws * (gems <= 2 and 0.30 or gems <= 4 and 0.27 or 0.25) * (64 / 44)
   for i = 1, 5 do
@@ -561,20 +563,47 @@ function K.SetBond(o, cu)
     else g:Hide() end
   end
 end
--- your partner's bond as seen by you (nil for anyone else)
+
 function K.BondFor(name)
   if not (name and C.Pair and C.Pair.IsPartner and C.Pair.IsPartner(name)) then return nil end
   return C.Rep and C.Rep.BondOf and C.Rep.BondOf(name) or 0
 end
--- who is a founder: your own team install, or a Kina user whose hello says so
+
+
+K.STARS = { 1, 5, 10, 20, 50 }
+function K.LookOf(who, pr)
+  if who == true or (who and C.IsMyChar and C.IsMyChar(who)) then return (C.db and C.db.look) or {} end
+  return (pr and pr.look) or {}
+end
+function K.Tier(real, want)
+  real = real or 0
+  if type(want) == "number" and want >= 1 and want < real then return want end
+  return real
+end
+function K.StarTier(n) local t = 0; for i, at in ipairs(K.STARS) do if (n or 0) >= at then t = i end end; return t end
+function K.Stars(recruits, want)
+  local n = type(want) == "number" and K.STARS[want]
+  if recruits and n and n <= recruits then return n end
+  return recruits
+end
+
+function K.Mine()
+  local PG = C.Progress
+  local st = PG and PG.State and PG.State() or {}
+  local rank = PG and PG.Rank and PG.Rank(st.renown or 0) or 1
+  local mine = C.db.ring and C.Skin and C.Skin.Earned and C.Skin.Earned(C.db.ring) and (C.db.ring == "rose" and "ScarletRose" or "ScarletObsession") or nil
+  local partner = C.Pair and C.Pair.PartnerName and C.Pair.PartnerName()
+  return mine or (PG and PG.RING_ART and PG.RING_ART[rank]) or "Unproven", rank, C.Mentor and C.Mentor.Count and C.Mentor.Count() or 0, partner and K.BondFor(partner) or nil
+end
+
 function K.IsFounder(name)
   if not name or (C.IsMyChar and C.IsMyChar(name)) then return C.Unlocked and C.Unlocked() and C.PUBLIC or false end
   local pr = C.Share and C.Share.ProfileOf and C.Share.ProfileOf(name)
   return pr and pr.dev or false
 end
 K.FOUNDER = "|cff78b4ffKina Founder|r"
--- a forged frame over a status bar
--- (1.4.2: hugs the bar: the art's own bounds, only 7 px wider and 4 px taller each side)
+
+
 local CROP = { xp_bar = { 14 / 64, 49 / 64 }, standing_bar = { 8 / 64, 55 / 64 } }
 function K.BarFrame(bar, which)
   local t = bar:CreateTexture(nil, "OVERLAY", nil, 3)
@@ -585,15 +614,15 @@ function K.BarFrame(bar, which)
   return t
 end
 
------------------------------------------------------------------- test pickers
--- 1.4.2 (Taylor): try every cosmetic in place. A small "Try" button next to each piece
--- opens a list; picking one shows it right away (preview only, nothing is saved).
+
+
+
 K.preview = {}
 local menu
 function K.OpenList(anchor, label, options, onPick, style)
   if menu and menu:IsShown() and menu.owner == anchor then menu:Hide(); return end
   if not menu then
-    menu = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    menu = CreateFrame("Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil); menu.kinaOwn = true
     menu:SetFrameStrata("TOOLTIP"); menu:SetClampedToScreen(true)
     if menu.SetBackdrop then
       menu:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -603,23 +632,23 @@ function K.OpenList(anchor, label, options, onPick, style)
   end
   menu.owner = anchor
   for _, r in ipairs(menu.rows) do r:Hide() end
-  local title = menu.title or menu:CreateFontString(nil, "OVERLAY", "GameFontNormal"); menu.title = title
+  local title = menu.title or C.Text(menu, "OVERLAY", "GameFontNormal"); menu.title = title
   title:SetPoint("TOPLEFT", 10, -8); title:SetText(label)
   for i, opt in ipairs(options) do
     local r = menu.rows[i]
     if not r then
       r = CreateFrame("Button", nil, menu); r:SetSize(230, 18)
-      r.t = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.t:SetPoint("LEFT", 6, 0)
+      r.t = C.Text(r, "OVERLAY", "GameFontHighlightSmall"); r.t:SetPoint("LEFT", 6, 0)
       r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints()
       menu.rows[i] = r
     end
     r:SetPoint("TOPLEFT", 6, -26 - (i - 1) * 18)
-    -- 1.5.2: "bad" lists (bad commendations) are red: red border, red tint, red highlight
+
     if style == "bad" then r.hl:SetColorTexture(1, 0.15, 0.1, 0.30) else r.hl:SetColorTexture(1, 0.85, 0.4, 0.16) end
     r.t:SetText(opt[1])
     r:SetScript("OnClick", function()
       menu:Hide()
-      -- (0.9.2: a choice that fails is logged, so it can be found)
+
       local ok, err = pcall(onPick, opt[2])
       if not ok and C.LogError then C.LogError("list " .. tostring(label), err) end
     end)
@@ -641,10 +670,10 @@ function K.Picker(parent, label, options, onPick)
   return b
 end
 
------------------------------------------------------------------- standing glow on windows
--- 1.5.0: the Kina window and the farm widget take on your standing: a soft golden edge
--- glow from Honored up (brighter at Revered, slowly pulsing at Exalted), a dull red one
--- when your standing is below 0. Nothing below Honored, so it means something.
+
+
+
+
 local EDGE = { Honored = { 0.95, 0.85, 0.55, 0.35 }, Revered = { 1, 0.92, 0.70, 0.50 }, Exalted = { 1, 0.80, 0.25, 0.65 } }
 local glows = {}
 local function edge(f, p1, p2, w, h, x1, y1, x2, y2, horiz, flip)
@@ -669,10 +698,10 @@ function K.Glow(f, size)
   if not f or glows[f] then return end
   size = size or 14
   local g = {
-    edge(f, "BOTTOMLEFT", "BOTTOMRIGHT", nil, size, -size, 0, size, 0, false, false),   -- top band, above the frame
-    edge(f, "TOPLEFT", "TOPRIGHT", nil, size, -size, 0, size, 0, false, true),          -- bottom band
-    edge(f, "TOPRIGHT", "BOTTOMRIGHT", size, nil, 0, 0, 0, 0, true, true),              -- left band
-    edge(f, "TOPLEFT", "BOTTOMLEFT", size, nil, 0, 0, 0, 0, true, false),               -- right band
+    edge(f, "BOTTOMLEFT", "BOTTOMRIGHT", nil, size, -size, 0, size, 0, false, false),
+    edge(f, "TOPLEFT", "TOPRIGHT", nil, size, -size, 0, size, 0, false, true),
+    edge(f, "TOPRIGHT", "BOTTOMRIGHT", size, nil, 0, 0, 0, 0, true, true),
+    edge(f, "TOPLEFT", "BOTTOMLEFT", size, nil, 0, 0, 0, 0, true, false),
   }
   g[1]:ClearAllPoints(); g[1]:SetPoint("BOTTOMLEFT", f, "TOPLEFT", -size, 0); g[1]:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", size, 0)
   g[2]:ClearAllPoints(); g[2]:SetPoint("TOPLEFT", f, "BOTTOMLEFT", -size, 0); g[2]:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", size, 0)
@@ -712,7 +741,7 @@ local pf = CreateFrame("Frame")
 local acc = 0
 C.GuardScript(pf, "OnUpdate", "Cosmetics:489", function(_, el)
   acc = acc + el
-  if acc > 60 then acc = 0; pcall(K.UpdateGlows) end -- standing can change
+  if acc > 60 then acc = 0; pcall(K.UpdateGlows) end
   if pulse then
     t0 = t0 + el
     local a = 0.6 + 0.4 * math.sin(t0 * 2)
@@ -720,15 +749,24 @@ C.GuardScript(pf, "OnUpdate", "Cosmetics:489", function(_, el)
   end
 end)
 
------------------------------------------------------------------- the KINA plaque's life
--- 1.5.5 (Taylor): a breathing gold halo around the nameplate, a light sweep across the
--- plate every few seconds, and gold sparks drifting up off it. Runs only while shown.
-function K.PlaqueFX(plate, w, h, count)
-  local halo = plate:CreateTexture(nil, "BACKGROUND", nil, -3)
-  -- 0.9.21 (Taylor: "a visible flat line at the top where the glow stops"): fx_halo2 is
-  -- the same glow with 25% more room round it, fading to nothing before every edge
-  halo:SetTexture(P .. "fx_halo2"); halo:SetBlendMode("ADD"); halo:SetVertexColor(1, 0.59, 0)
-  halo:SetPoint("CENTER", plate, "CENTER", 0, 0); halo:SetSize(w * 1.22 * 1.25, h * 1.75 * 1.25)
+
+
+
+function K.PlaqueFX(plate, w, h, count, rim, over)
+
+
+
+
+
+  count = 0
+  local halo = plate:CreateTexture(nil, "OVERLAY", nil, 1)
+  halo:SetTexture(P .. "kina_nameplate_neon"); halo:SetBlendMode("ADD"); halo:SetVertexColor(1, 1, 1)
+
+
+  halo:SetTexCoord(0, 1, 0, 295 / 512); halo:SetAllPoints(over or plate)
+  local gems = plate:CreateTexture(nil, "OVERLAY", nil, 2)
+  gems:SetTexture(P .. "kina_nameplate_gems"); gems:SetBlendMode("ADD")
+  gems:SetTexCoord(0, 1, 0, 295 / 512); gems:SetAllPoints(over or plate); gems:SetAlpha(0.2)
   local clip = CreateFrame("Frame", nil, plate); clip:SetPoint("CENTER", plate, "CENTER", 0, 0); clip:SetSize(w * 0.74, h * 0.62)
   if clip.SetClipsChildren then clip:SetClipsChildren(true) end
   clip:SetFrameLevel(plate:GetFrameLevel() + 2)
@@ -736,16 +774,15 @@ function K.PlaqueFX(plate, w, h, count)
   sweep:SetSize(h * 0.5, h); sweep:SetVertexColor(1, 0.95, 0.8); sweep:SetAlpha(0)
   local fx = CreateFrame("Frame", nil, plate); fx:SetAllPoints(plate); fx:SetFrameLevel(plate:GetFrameLevel() + 3)
   local sparks = {}
-  count = count or 22
   for i = 1, count do
     local s = fx:CreateTexture(nil, "OVERLAY"); s:SetTexture(P .. "fx_spark"); s:SetBlendMode("ADD"); s:SetVertexColor(1, 0.67, 0.2)
     sparks[i] = { tex = s, x = math.random() * w * 0.9 - w * 0.45, life = math.random(), speed = 0.25 + math.random() * 0.35,
       size = 4 + math.random() * 7, wob = math.random() * 6.28 }
   end
   local t, nextSweep, sweepT = 0, 2, nil
-  local flashT -- 0.9.3: a quick flare (a new tab opened)
-  -- 2.2.2 (Taylor: "the animated glow around the kina logo just needs to pulsate red" while
-  -- feedback is unread; click it to open Feedback)
+  local flashT
+
+
   local red, chk = false, 1
   local hit = CreateFrame("Button", nil, plate)
   hit:SetAllPoints(clip); hit:SetFrameLevel(plate:GetFrameLevel() + 6); hit:Hide()
@@ -761,7 +798,7 @@ function K.PlaqueFX(plate, w, h, count)
   local function setRed(on)
     red = on
     hit:SetShown(on)
-    if on then halo:SetVertexColor(1, 0.12, 0.10) else halo:SetVertexColor(1, 0.59, 0) end
+    if on then halo:SetVertexColor(1, 0.25, 0.20) else halo:SetVertexColor(1, 1, 1) end
     for _, p in ipairs(sparks) do
       if on then p.tex:SetVertexColor(1, 0.25, 0.2) else p.tex:SetVertexColor(1, 0.67, 0.2) end
     end
@@ -775,10 +812,14 @@ function K.PlaqueFX(plate, w, h, count)
       if flashT >= 0.45 then flashT = nil else boost = math.sin(flashT / 0.45 * math.pi) * 0.45 end
     end
     chk = chk + el
-    if chk >= 1 then chk = 0; local a = K.FeedbackAlert(); if a ~= red then setRed(a) end end
-    if red then halo:SetAlpha(0.35 + 0.65 * math.abs(math.sin(t * 2.4))) -- a stronger, faster pulse
-    else halo:SetAlpha(math.min(1, 0.55 + 0.30 * math.sin(t * 1.6) + boost)) end
-    -- the sweep: across the plate in 0.9 s, every 5-7 s
+
+
+
+    if chk >= 1 then chk = 0; local a = (not plate.kinaNoAlert) and K.FeedbackAlert() or false; if a ~= red then setRed(a) end end
+    if red then halo:SetAlpha(0.35 + 0.65 * math.abs(math.sin(t * 2.4)))
+    else halo:SetAlpha(math.min(1, 0.28 + 0.42 * (0.5 + 0.5 * math.sin(t * 1.6)) + boost)) end
+    gems:SetAlpha(0.10 + 0.32 * (0.5 + 0.5 * math.sin(t * 1.1 + 1.3)))
+
     if not sweepT and t >= nextSweep then sweepT = 0 end
     if sweepT then
       sweepT = sweepT + el
@@ -789,7 +830,7 @@ function K.PlaqueFX(plate, w, h, count)
         sweep:SetAlpha(math.sin(f * math.pi) * 0.55)
       end
     end
-    -- sparks rise from the plate and fade
+
     for _, p in ipairs(sparks) do
       p.life = p.life + el * p.speed
       if p.life >= 1 then p.life = 0; p.x = math.random() * w * 0.9 - w * 0.45; p.size = 4 + math.random() * 7 end
@@ -800,6 +841,6 @@ function K.PlaqueFX(plate, w, h, count)
       p.tex:SetAlpha(math.sin(p.life * math.pi) * 0.9)
     end
   end)
-  -- (returned, not stored on the frame) flash(): the halo flares and a sweep runs now
-  return { frame = fx, flash = function() flashT = 0; if not sweepT then sweepT = 0 end end }
+
+  return { frame = fx, rim = halo, gems = gems, flash = function() flashT = 0; if not sweepT then sweepT = 0 end end }
 end

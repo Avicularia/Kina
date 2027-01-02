@@ -1,23 +1,22 @@
--- Kina: item tooltip prices.
--- Hovering any item (bags, bank, chests/loot, auction house, vendors, links) adds:
---   Vendor     - what a merchant pays you (learned price when Kina has seen one)
---   Auction    - lowest buyout in Kina's last scan, and what you'd net after the cut
---   Disenchant - expected net value of the materials, plus the % breakdown
--- Read-only: no AH queries, no saved-data writes beyond what C.Item already caches.
--- /kina tooltip turns it on or off.
+-- Kina
+
+
+
+
+
+
 local _, C = ...
+local GetItemInfo, GetItemCount = C.GetItemInfo, C.GetItemCount
 local D = C.Data
 local floor = math.floor
 
-local HEAD  = { 1.00, 0.82, 0.35 }  -- 1.5.4: Kina gold
 local LABEL = { 0.80, 0.80, 0.80 }
 local GOLD  = { 1, 0.62, 0 }
 local DIM   = { 0.60, 0.60, 0.60 }
 local GOOD  = { 0.40, 1.00, 0.50 }
 local WARN  = { 1.00, 0.55, 0.35 }
 
-local curSuffix -- 2.5.35: the hovered roll ("of the Falcon"), see C.SuffixOf
-local function money(cp) return (cp and cp > 0) and C.Money(cp) or "-" end
+local curSuffix
 
 local function matName(id)
   local r = C.Item(id)
@@ -39,8 +38,8 @@ local function tier(list, il)
   for _, t in ipairs(list) do if il >= t[1] and il <= t[2] then return t end end
 end
 
--- Breakdown rows: { mat, p, lo, hi, avg }. Uses your own disenchants when there are
--- 20+ in the band (same rule as C.DEOutcomes), otherwise the Classic table.
+
+
 local function breakdown(r)
   local obs = C.db.deObs and C.db.deObs[C.DETierKey(r)]
   if C.settings.deMine and obs and obs.n and obs.n >= C.DE_OBS_MIN and obs.mats then
@@ -80,7 +79,7 @@ end
 local function addDE(tip, id, r)
   local ok, why = C.CanDE(id)
   if ok == false then
-    -- only worth saying for gear someone might expect to disenchant
+
     if why == "game refuses" or why == "shirt/tabard" then
       tip:AddDoubleLine("Disenchant", "can't be disenchanted", LABEL[1], LABEL[2], LABEL[3], WARN[1], WARN[2], WARN[3])
     end
@@ -116,7 +115,7 @@ local function addDE(tip, id, r)
       val and GOLD[1] or DIM[1], val and GOLD[2] or DIM[2], val and GOLD[3] or DIM[3])
   end
 
-  -- your own results, shown beside the table (they only replace it with the Settings switch on and 100+)
+
   local obs = C.db.deObs and C.db.deObs[C.DETierKey(r)]
   if obs and obs.n and obs.n > 0 and obs.mats and not (rows[1] and rows[1].observed) then
     local parts = {}
@@ -129,12 +128,13 @@ local function addDE(tip, id, r)
 end
 
 local function addLines(tip, id)
+  if C.HasPrices and not C.HasPrices() then return end
   local r = C.Item(id)
-  -- 1.5.4 (Taylor): one clean block, headed by the Kina coin
+
   local head = "|TInterface\\AddOns\\Kina\\Media\\KinaLogo:14:14|t |cffffcf55Kina|r"
   if not r then
-    -- 2.0.11: an item Kina has no record of can still be a quest item
-    -- (collected first, so an item with nothing to say gets no Kina block at all)
+
+
     if C.QuestItems then
       local rows = {}
       local rec = { AddDoubleLine = function(_, ...) rows[#rows + 1] = { 2, ... } end, AddLine = function(_, ...) rows[#rows + 1] = { 1, ... } end }
@@ -149,23 +149,23 @@ local function addLines(tip, id)
     return
   end
   tip:AddLine(head, 1, 1, 1)
-  -- 2.0.11 (Taylor): the quest an item is for, its zone and level, and whether you still have it
+
   if C.QuestItems then pcall(C.QuestItems.Lines, tip, id) end
 
-  -- Vendor
+
   local v, how, claimed = C.VendorPrice(id)
   if v and v > 0 then
     tip:AddDoubleLine("Vendor", C.Money(v),
       LABEL[1], LABEL[2], LABEL[3], 1, 1, 1)
   elseif how == "unconfirmed" then
-    -- 2.5.25: the item data's price, not trusted until a sale shows it
+
     tip:AddDoubleLine("Vendor", "unconfirmed (game says " .. C.Money(claimed) .. ")", LABEL[1], LABEL[2], LABEL[3], DIM[1], DIM[2], DIM[3])
   else
     tip:AddDoubleLine("Vendor", "no vendor value", LABEL[1], LABEL[2], LABEL[3], DIM[1], DIM[2], DIM[3])
   end
 
-  -- Auction
-  local exactAH -- 2.1.13: the exact listing price, for the Best line
+
+  local exactAH
   local mi, who, scanT = C.MarketItem(id)
   local sfx = curSuffix
   local sxr = sfx and mi and mi.sxn and mi.sxn[sfx]
@@ -183,41 +183,43 @@ local function addLines(tip, id)
       tip:AddLine(string.format("   Plain version (no bonus): %s, %d listed", C.Money(mi.m), mi.q or mi.n or 0), DIM[1], DIM[2], DIM[3])
     end
   elseif (mi and mi.m) or (C.Transport and C.Transport.NeutralFresh() and C.Transport.NeutralItem(id)) then
-    -- 2.1.0 (Taylor: "Auction Price (z) where z is which auction house wins the price less
-    -- the fees and taxes"): what a sale keeps at the winning house, after its cut and the
-    -- deposit you lose when ~30% of listings expire
+
+
+
     local net, price, cut, risk, house = C.AHNet(id, 1)
     local Tr = C.Transport
     local hname = Tr and Tr.HouseName(house) or "auction house"
     if net then
-      -- 2.1.13 (Taylor: "auctionator prices were the correct ones, kina should always show
-      -- the exact price"): the line shows the exact cheapest listing, what the auction house
-      -- itself shows; what a sale keeps after the cut sits under it
-      -- 2.5.20 (Taylor: "I need the actual auction price at all times"): the line is always the
-      -- cheapest listing at that house; what Kina values it at, when different, is said under it
+
+
+
+
+
       local Tr0 = C.Transport
       local shown = (house == "bb") and (Tr0 and Tr0.NeutralItem(id) or {}).m or (mi and mi.m)
-      tip:AddDoubleLine("Auction price (" .. hname .. ")", C.Money(shown or price or net), LABEL[1], LABEL[2], LABEL[3], GOOD[1], GOOD[2], GOOD[3])
-      local listed = (house == "bb") and Tr.NeutralItem(id) or mi
-      tip:AddLine(string.format("   %d listed  ·  you keep about %s after the AH's cut and deposit", (listed and (listed.q or listed.n)) or 0,
-        C.Money(net)), DIM[1], DIM[2], DIM[3])
-      exactAH = price or net
-      -- 2.5.19: when the price isn't simply the cheapest listing, say why
-      local why = C.AHWhy and C.AHWhy[id]
-      if why and house ~= "bb" then
-        local msg
-        local v = C.Money(price or net)
-        if why.kind == "bait" then msg = string.format("   Kina values it at %s: that cheapest %s %d bait listing%s, well under the rest", v, (why.n or 1) == 1 and "is" or "are", why.n or 1, (why.n or 1) == 1 and "" or "s")
-        elseif why.kind == "week" then msg = "   Kina values it at " .. v .. ": few listed, so the week's typical price"
-        elseif why.kind == "thin" then msg = "   Kina values it at " .. v .. ": only " .. (why.n or 1) .. " listed, so three quarters of the week's price" end
-        if msg then tip:AddLine(msg, 1, 0.82, 0.29, true) end
+
+
+      local trust = C.PriceTrust and C.PriceTrust(id) or "green"
+      local TC = ({ green = { 0.25, 1, 0.25 }, yellow = { 1, 0.82, 0.29 }, red = { 1, 0.31, 0.31 } })[trust] or GOOD
+      if house == "bb" then TC = GOOD end
+      tip:AddDoubleLine("Auction price (" .. hname .. ")", C.MoneyFull(shown or price or net), LABEL[1], LABEL[2], LABEL[3], TC[1], TC[2], TC[3])
+
+
+      local cap = C.AHWhy and C.AHWhy[id]
+      if cap and cap.kind == "merchant" and house ~= "bb" then
+        tip:AddLine(string.format("   Merchants sell it for %s, so nobody buys it above that: Kina counts %s", C.MoneyFull(cap.mp), C.MoneyFull(cap.mp)), 1, 0.82, 0.29, true)
       end
-      -- the other house, when both count
+      local listed = (house == "bb") and Tr.NeutralItem(id) or mi
+      local why = ({ green = "steady price", yellow = "price swings", red = "few listed or the price swings a lot" })[trust]
+      tip:AddLine(string.format("   %d listed%s  ·  you keep about %s after the AH's cut and deposit", (listed and (listed.q or listed.n)) or 0,
+        (house ~= "bb" and why) and (", " .. why) or "", C.Money(net)), DIM[1], DIM[2], DIM[3])
+      exactAH = price or net
+
       if Tr and Tr.NeutralFresh() then
         local other = (house == "bb") and Tr.HomeNet(id) or Tr.BBNet(id)
         if other then tip:AddLine(string.format("   %s: %s after its cut", Tr.HouseName(house == "bb" and "home" or "bb"), C.Money(other)), DIM[1], DIM[2], DIM[3]) end
       end
-      -- 2.5.20: the average of the cheapest 20, as its own figure at the bottom
+
       local lst = (house == "bb") and Tr.NeutralItem(id) or mi
       if lst and lst.d and lst.d ~= lst.m then
         tip:AddDoubleLine("   Average of the cheapest 20", C.Money(lst.d), DIM[1], DIM[2], DIM[3], DIM[1], DIM[2], DIM[3])
@@ -231,16 +233,16 @@ local function addLines(tip, id)
     tip:AddDoubleLine("Auction", "no scan yet", LABEL[1], LABEL[2], LABEL[3], DIM[1], DIM[2], DIM[3])
   end
 
-  -- Disenchant (gear only; the breakdown can be switched off in Settings)
+
   if C.IsGear(r) and C.settings.tipDE ~= false and (not C.DEOn or C.DEOn()) then addDE(tip, id, r) end
 
-  -- 2.5.8: your own craft batches of this item, and how long to list it
+
   if C.Batches then
     local ok, rec = pcall(C.Batches.Line, id)
     if ok and rec then tip:AddLine(rec, 1, 1, 1, true) end
   end
-  -- the recommendation (1.5.4: the same call as the disenchant edge rule when it can be
-  -- disenchanted: DE has to beat the best sale by 10-20%)
+
+
   local d = C.DECall and C.DECall(id)
   if sfx and r.bind ~= 1 and r.bind ~= 4 then
     local ahKeep = sxr and math.floor(sxr[1] * 0.95) or 0
@@ -249,20 +251,20 @@ local function addLines(tip, id)
     local name, val = "Vendor", vend
     if de > val then name, val = "Disenchant", de end
     if ahKeep > val then name, val = "Auction house", sxr[1] end
-    if val > 0 then tip:AddDoubleLine("Best: " .. name, C.Money(val), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3]) end
+    if val > 0 then tip:AddDoubleLine("Best: " .. name, C.MoneyFull(val), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3]) end
     d = nil
   elseif d then
     local name = (d.call == "disenchant" and "Disenchant") or (d.call == "auction" and "Auction house") or "Vendor"
-    tip:AddDoubleLine("Best: " .. name, C.Money((d.call == "auction" and exactAH) or d.best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
+    tip:AddDoubleLine("Best: " .. name, C.MoneyFull((d.call == "auction" and exactAH) or d.best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
   else
     local route, best, det = C.BestRoute(id, 1)
     if route and route ~= "KEEP" then
       local why = ""
       local nm = (route == "AUCTION" and "Auction house") or (route == "DISENCHANT" and "Disenchant") or "Vendor"
       if route == "VENDOR" and v and v > 0 then best = v end
-      -- 2.1.13 (Taylor, batch): your whole stack against how fast it sells. More than a
-      -- day's sales (or a market thousands deep with no sales data) and a vendor price
-      -- close to the AH's: the vendor is the better call for the lot
+
+
+
       local note
       if route == "AUCTION" and v and v > 0 then
         local have = (GetItemCount and GetItemCount(id, true)) or 0
@@ -277,22 +279,22 @@ local function addLines(tip, id)
         end
       end
       if route == "AUCTION" and exactAH then best = exactAH end
-      -- 2.1.13: a box is worth what's inside it once opened
+
       if C.BoxAverage then
         local avg = C.BoxAverage(id)
         if avg and avg > (best or 0) then nm, best, note = "Open it", math.floor(avg + 0.5), nil end
       end
-      tip:AddDoubleLine("Best: " .. nm .. why, C.Money(best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
+      tip:AddDoubleLine("Best: " .. nm .. why, C.MoneyFull(best), GOOD[1], GOOD[2], GOOD[3], GOLD[1], GOLD[2], GOLD[3])
       if note then tip:AddLine(note, DIM[1], DIM[2], DIM[3]) end
     end
   end
 
-  -- 2.1.14: auto-sell will sell this one at the vendor
+
   if C.AutoSell and C.AutoSell.On() then
     local ok, each = pcall(C.AutoSell.Verdict, id)
     if ok and each then tip:AddLine("Kina auto-sells this at the vendor  (/kina keep to stop)", DIM[1], DIM[2], DIM[3]) end
   end
-  -- 2.1.14 (Taylor): crafting it into something of yours beats selling it (Crafts.lua)
+
   if C.CraftTipOn and C.CraftTipOn() and C.CraftCall then
     local ok, cc = pcall(C.CraftCall, id)
     if ok and cc then
@@ -305,9 +307,9 @@ local function addLines(tip, id)
     end
   end
 
-  -- 2.1.13 (Taylor): a junkbox or lockbox: what's inside on average, and a fair tip for the
-  -- rogue who opens it (10% of that)
-  local bx, bkind = C.BoxInfo and C.BoxInfo(id)
+
+
+  local bx, bkind; if C.BoxInfo then bx, bkind = C.BoxInfo(id) end
   if bx then
     local tipV, avg, n, pct = C.BoxTip(id)
     if tipV then
@@ -326,12 +328,22 @@ local function addLines(tip, id)
       local ageText = age < 60 and (age .. "m") or (floor(age / 60) .. "h")
       tip:AddLine(string.format("AH price from %s, %s old", whoText, ageText), DIM[1], DIM[2], DIM[3])
     end
-    -- 2.5.0: a much different new price from one Kina waits for a second one to back it up
+
     if mi.pending then
       tip:AddLine(string.format("   New price %s from one Kina: unconfirmed until another scan agrees", C.Money(mi.pending)), DIM[1], DIM[2], DIM[3])
     end
   end
-  -- 2.5.0 (from Advanced Market Tool): an old or missing price asks the network for this item
+
+  if C.Batches and C.Batches.For and #(C.Batches.For(id)) > 0 and C.CraftPrices and C.CraftPrices.FloorFor then
+
+    C.floorCache = C.floorCache or {}
+    local fc = C.floorCache[id]
+    local ok, fl
+    if fc and (GetTime() - fc.t) < 60 then ok, fl = true, fc.v
+    else ok, fl = pcall(C.CraftPrices.FloorFor, id); C.floorCache[id] = { t = GetTime(), v = ok and fl or nil } end
+    if ok and fl then tip:AddDoubleLine("Never sell below", C.CraftPrices.MoneyUnit(fl) .. " (break-even)", LABEL[1], LABEL[2], LABEL[3], GOLD[1], GOLD[2], GOLD[3]) end
+  end
+
   local ir = C.Item and C.Item(id)
   local boundIt = ir and (ir.bind == 1 or ir.bind == 4)
   if not boundIt and C.NetPrices and C.NetPrices.Want and (not scanT or C.Now() - scanT >= (C.NetPrices.WANT_OLDER or 600)) then
@@ -339,18 +351,20 @@ local function addLines(tip, id)
   end
 end
 
------------------------------------------------------------------- hooks
--- 1.5.4 (Taylor): back on in the public build, and FIRST among the add-on lines: the
--- block goes in right after the item's own sell-price line (a line hook, which runs
--- before other add-ons' whole-tooltip hooks); items without a sell price get it at the
--- end as before. One block per hover (kept in a local table, never on the tooltip).
+
+
+
+
+
 local shown = setmetatable({}, { __mode = "k" })
--- 2.5.35 (Taylor: "it definitely needs to say the exact version of greens"): the roll of a
--- random-bonus item ("of the Falcon"), from the hovered link's own name (curSuffix, declared at the top)
+
+
 function C.SuffixOf(id, link)
   if type(link) ~= "string" then return nil end
   local nm = link:match("%[(.-)%]")
-  local base = (C.db and C.db.items and C.db.items[id] and C.db.items[id].name) or (GetItemInfo and GetItemInfo(id))
+  local base = C.db and C.db.items and C.db.items[id] and C.db.items[id].name
+  if not base and C_Item and C_Item.GetItemInfo then local ok, nm0 = pcall(C_Item.GetItemInfo, id); if ok then base = nm0 end end
+  if not base and GetItemInfo then local ok, nm0 = pcall(GetItemInfo, id); if ok then base = nm0 end end
   if nm and base and #nm > #base + 1 and nm:sub(1, #base) == base and nm:sub(#base + 1, #base + 1) == " " then
     return nm:sub(#base + 2)
   end
@@ -367,9 +381,9 @@ local function idOf(tip, data)
   curSuffix = id and C.SuffixOf(id, link) or nil
   return id
 end
--- 1.0.2 (Taylor: "I need either Vendor, AH, Disenchant in giant bold letters on the
--- tooltip so that I can easily see what to do"): what to do with one of this item, and
--- what that pays. The same call the "Best:" line and the merchant view use.
+
+
+
 function C.ItemCall(id)
   if type(id) ~= "number" then return nil end
   if C.IsBound and C.Item then
@@ -396,7 +410,7 @@ local showCall, hideCall
 local function handle(tip, data)
   if not C.ready or C.settings.tooltip == false then return end
   if not tip or (tip.IsForbidden and tip:IsForbidden()) then return end
-  if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end -- skip comparison tooltips
+  if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
   if InCombatLockdown and InCombatLockdown() then return end
   local id = idOf(tip, data)
   local key = id and (curSuffix and (id .. ":" .. curSuffix) or id)
@@ -405,22 +419,22 @@ local function handle(tip, data)
   local ok, err = pcall(addLines, tip, id)
   if not ok and C.debug then C.Print("tooltip error: " .. tostring(err)) end
   tip:Show()
-  -- 0.9.9: copied straight away, in the same frame (0.9.8 waited a frame, so the
-  -- game's tooltip showed for one frame every time the game refreshed it: the flash)
+
+
   if C.settings.tipOnly and tip.NumLines and tip.GetName and tip:GetName() then
     local okc = pcall(C.TipOnlyKina, tip, tip:GetName(), tip:NumLines(), id)
     if not okc then C._TipRelease(tip) end
   end
   if tip == GameTooltip then pcall(showCall, tip, id) end
 end
--- 1.5.4 (Taylor): "the only thing I need to see is the part you added": with Settings >
--- "Only Kina in item tooltips" on, the lines other add-ons put under Kina's block are
--- dropped (the tooltip is rebuilt from the game's own lines and Kina's)
--- 0.9.8: "Only Kina" shows its OWN tooltip over the game's: the item's own lines and
--- Kina's block, copied once. The game's tooltip stays where it is, invisible, so other
--- add-ons can keep adding to it without anything being rebuilt, hidden or resized under
--- them (each of those made the tooltip flash).
-local kt -- Kina's item tooltip
+
+
+
+
+
+
+
+local kt
 local active = setmetatable({}, { __mode = "k" })
 local function kinaTip()
   if not kt then
@@ -431,14 +445,14 @@ local function kinaTip()
 end
 local function release(tip)
   if active[tip] then
-    active[tip] = nil -- (before SetAlpha: the hold hook below must not catch this one)
+    active[tip] = nil
     if kt then kt:Hide() end
     tip:SetAlpha(1)
   end
 end
 C._TipRelease = release
--- the big call: Kina's own small frame sitting on top of the tooltip (nothing of the
--- game's tooltip is changed). It follows the tooltip and goes away with it.
+
+
 local banner
 local CALL = { VENDOR = { "VENDOR", 1.00, 0.82, 0.20 }, AUCTION = { "AUCTION HOUSE", 0.74, 0.58, 1.00 }, DISENCHANT = { "DISENCHANT", 0.49, 0.99, 0.00 } }
 hideCall = function() if banner then banner:Hide(); banner.tip = nil end end
@@ -455,10 +469,10 @@ showCall = function(tip, id)
     if banner.SetClampedToScreen then banner:SetClampedToScreen(true) end
     local bg = banner:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.03, 0.03, 0.04, 0.94)
     banner.bar = banner:CreateTexture(nil, "BORDER"); banner.bar:SetPoint("BOTTOMLEFT"); banner.bar:SetPoint("BOTTOMRIGHT"); banner.bar:SetHeight(3)
-    banner.text = banner:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); banner.text:SetPoint("LEFT", 10, 1)
+    banner.text = C.Text(banner, "OVERLAY", "GameFontNormalLarge"); banner.text:SetPoint("LEFT", 10, 1)
     local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     if banner.text.SetFont then pcall(banner.text.SetFont, banner.text, font, 22, "THICKOUTLINE") end
-    banner.val = banner:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); banner.val:SetPoint("LEFT", banner.text, "RIGHT", 10, 0)
+    banner.val = C.Text(banner, "OVERLAY", "GameFontHighlight"); banner.val:SetPoint("LEFT", banner.text, "RIGHT", 10, 0)
     C.GuardScript(banner, "OnUpdate", "tooltip call", function(self)
       local t = self.tip
       if not t or not t:IsShown() or shown[t] == nil then self:Hide(); self.tip = nil; return end
@@ -469,7 +483,12 @@ showCall = function(tip, id)
   banner.word = c[1]
   banner.text:SetText(c[1]); banner.text:SetTextColor(c[2], c[3], c[4])
   banner.bar:SetColorTexture(c[2], c[3], c[4], 0.9)
-  banner.val:SetText(best and best > 0 and C.Money(math.floor(best)) or "")
+
+  if route == "AUCTION" then
+    local _, gross = C.AHNet(id, 1)
+    if gross and gross > 0 then best = gross end
+  end
+  banner.val:SetText(best and best > 0 and C.MoneyFull(math.floor(best)) or "")
   local tw = (banner.text.GetStringWidth and banner.text:GetStringWidth() or 120) + (banner.val.GetStringWidth and banner.val:GetStringWidth() or 40)
   banner:SetWidth(math.max(120, tw + 32))
   local host = (active[tip] and kt and kt:IsShown()) and kt or tip
@@ -488,7 +507,7 @@ function C.TipOnlyKina(tip, name, keep, id)
     if rt and issecretvalue and issecretvalue(rt) then rt = nil end
     local lr, lg, lb = 1, 1, 1; if L then lr, lg, lb = L:GetTextColor() end
     local rr, rg, rb = 1, 1, 1; if R then rr, rg, rb = R:GetTextColor() end
-    -- the game draws the sell price with coins next to the text: keep it as text
+
     if lt and SELL_PRICE and lt:find(SELL_PRICE, 1, true) and C.VendorPrice then
       local v = C.VendorPrice(id); if v and v > 0 then lt = SELL_PRICE .. " " .. C.Money(v) end
     end
@@ -507,7 +526,7 @@ function C.TipOnlyKina(tip, name, keep, id)
   tip:SetAlpha(0)
 end
 
-C._TooltipAdd = function(tip, id, sfx) curSuffix = sfx; return addLines(tip, id) end -- for tests
+C._TooltipAdd = function(tip, id, sfx) curSuffix = sfx; return addLines(tip, id) end
 C._TipCallShow = function(tip, id) return showCall(tip, id) end
 local hooked = false
 local function install()
@@ -515,15 +534,15 @@ local function install()
   hooked = true
   for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
     if tip and tip.HookScript then
-      -- 0.9.9: a refresh (the game redraws bag items' tooltips several times a second)
-      -- clears and refills the tooltip in one go. Kina's tooltip and the hidden game one
-      -- stay as they are through it; only if the refill wasn't an item does it let go.
+
+
+
       tip:HookScript("OnTooltipCleared", C.Safe("tooltip clear", function(self) shown[self] = nil; if banner and banner.tip == self then hideCall() end end))
       tip:HookScript("OnHide", C.Safe("tooltip hide", function(self) shown[self] = nil; release(self); if banner and banner.tip == self then hideCall() end end))
-      -- 0.9.17 (Taylor: loot-roll tooltips showed both at once): some tooltips (a loot
-      -- roll, the AH) are refilled every frame, and their data can land a frame after the
-      -- clear. Kina only lets go when the tooltip is no longer showing an item at all, and
-      -- holds the game's tooltip invisible against anything that shows it again.
+
+
+
+
       local function stillItem(self)
         local ok, _, link = pcall(self.GetItem, self)
         return ok and link ~= nil
@@ -543,7 +562,11 @@ local function install()
   end
   local TDP = TooltipDataProcessor
   if TDP and TDP.AddLinePostCall and Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice then
-    TDP.AddLinePostCall(Enum.TooltipDataLineType.SellPrice, C.Safe("tooltip price", function(tip) local _, d = pcall(function() return tip.GetPrimaryTooltipData and tip:GetPrimaryTooltipData() end); handle(tip, d) end))
+    TDP.AddLinePostCall(Enum.TooltipDataLineType.SellPrice, C.Safe("tooltip price", function(tip, line)
+      local _, d = pcall(function() return tip.GetPrimaryTooltipData and tip:GetPrimaryTooltipData() end)
+      if C.NoteTipVendor and type(d) == "table" then pcall(C.NoteTipVendor, d.id, line and line.price) end
+      handle(tip, d)
+    end))
   end
   if TDP and TDP.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     TDP.AddTooltipPostCall(Enum.TooltipDataType.Item, C.Safe("tooltip item", handle))
@@ -553,7 +576,7 @@ local function install()
     end
   end
 end
--- registered as soon as Kina loads (not at INIT), so it runs ahead of later hooks
+
 install()
 
 function C.ToggleTooltip()

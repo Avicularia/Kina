@@ -1,23 +1,24 @@
--- Kina 2.5.54: Kina Gathering Nodes (Taylor, Dec 14: "Click herbs or ores and then it gives you a
--- full list of all herbs or ores and allows you to check or uncheck them so that they do or do not
--- show up on the minimap. Make it high budget looking, and in all skins"; then: an Auto button
--- that "only shows nodes that are green or above, up to your level", an "auto price" option for
--- the 10 most valuable you can gather, a sort by price (AH or vendor, whichever is higher), the
--- skill coloured by its skill-up chance, and a click on a name for its price chart, the top 3
--- recipes by profit and by price that use it, and where it grows).
--- Herbs and Ores are never mixed: one tab at a time.
+-- Kina
+
+
+
+
+
+
+
 local _, C = ...
+local GetItemInfo, GetItemIcon = C.GetItemInfo, C.GetItemIcon
 local GP = {}
 C.GatherPicker = GP
 
 local PROFS = { herbs = "Herbalism", ores = "Mining" }
-local W, H, ROWS = 760, 600, 14
+local W, H, ROWS = 780, 680, 14
 local f, fly
 local tab, sortBy = "herbs", "skill"
 
 local function MN() return C.MinimapNodes end
 local function txt(parent, size, layer)
-  local s = C.Text and C.Text(parent, layer or "OVERLAY", "GameFontHighlight") or parent:CreateFontString(nil, layer or "OVERLAY", "GameFontHighlight")
+  local s = C.Text(parent, layer or "OVERLAY", "GameFontHighlight")
   if size and C.Cos and C.Cos.Font then pcall(C.Cos.Font, s, size) end
   return s
 end
@@ -37,7 +38,7 @@ local function btn(parent, label, w, h, fn)
   return b
 end
 
------------------------------------------------------------------- the flyout
+
 local function recipesUsing(item)
   local cp = C.CraftPrices
   local cat = C.RecipeCatalog and C.RecipeCatalog() or {}
@@ -59,8 +60,8 @@ local function zonesFor(item)
   local t = {}
   for area, items in pairs(pts) do
     local n = 0
-    for _, k in ipairs({ item, -item }) do
-      local s = items[k]; if s then for _ in s:gmatch("%d+,%d+") do n = n + 1 end end
+    for k, s in pairs(items) do
+      if C.Gather.KeyOf(k) == item then for _ in s:gmatch("%d+,%d+") do n = n + 1 end end
     end
     if n > 0 then
       local name = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)
@@ -92,7 +93,7 @@ function GP.Flyout(item)
   for _, x in ipairs(MN().ItemsOf(prof)) do if x.item == item then it = x end end
   local sk = MN().Skill(prof)
   local col = MN().COLORS[MN().Color(sk, it and it.skill or 0)]
-  fly.icon:SetTexture(GetItemIcon and GetItemIcon(item) or nil)
+  fly.icon:SetTexture((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(item)) or (GetItemIcon and GetItemIcon(item)) or nil)
   fly.name:SetText("|cffffe1a1" .. ((GetItemInfo and GetItemInfo(item)) or (it and it.name) or "?") .. "|r")
   fly.sub:SetText(string.format("%s |cff%s%d|r", prof, hex(col), it and it.skill or 0))
   local L = {}
@@ -124,66 +125,104 @@ function GP.Flyout(item)
   fly:Show()
 end
 
------------------------------------------------------------------- the window
+
 local rows = {}
+local dirty = false
 local function build()
   f = CreateFrame("Frame", "KinaGatherPicker", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-  f:SetSize(W, H); f:SetPoint("CENTER", -120, 20); f:SetFrameStrata("DIALOG")
-  f:EnableMouse(true); f:SetMovable(true); f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  f:SetSize(W, H); f:SetFrameStrata("DIALOG")
   if C.Skin and C.Skin.Frame then pcall(C.Skin.Frame, f, 24) end
   if not (C.Skin and C.Skin.On and C.Skin.On()) and f.SetBackdrop then
     f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = { left = 8, right = 8, top = 8, bottom = 8 } })
   end
   if UISpecialFrames then table.insert(UISpecialFrames, "KinaGatherPicker") end
-  f.title = txt(f, 18); f.title:SetPoint("TOPLEFT", 26, -22); f.title:SetText("|cffffe1a1KINA GATHERING NODES|r")
-  f.x = btn(f, "X", 26, 24, function() f:Hide(); if fly then fly:Hide() end end); f.x:SetPoint("TOPRIGHT", -18, -18)
+
+
+
+  local handle = CreateFrame("Frame", nil, f)
+  handle:SetPoint("TOPLEFT", 4, -2); handle:SetPoint("TOPRIGHT", -56, -2); handle:SetHeight(48)
+  handle:SetFrameLevel(f:GetFrameLevel() + 20)
+  if C.RestorePos then pcall(C.RestorePos, f, "gatherPick", "CENTER", -120, 20) end
+  C.MakeDraggable(f, "gatherPick", handle)
+  local function edge(p1, p2, w, h)
+    local e = CreateFrame("Frame", nil, f)
+    e:SetPoint(p1, f, p1, 0, 0); e:SetPoint(p2, f, p2, 0, 0)
+    if w then e:SetWidth(w) end; if h then e:SetHeight(h) end
+    e:SetFrameLevel(f:GetFrameLevel() + 20)
+    C.DragBy(f, e)
+  end
+  edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 10); edge("TOPLEFT", "BOTTOMLEFT", 10, nil); edge("TOPRIGHT", "BOTTOMRIGHT", 10, nil)
+
+  f.title = txt(f, 18); f.title:SetPoint("TOPLEFT", 28, -24); f.title:SetText("|cffffe1a1KINA GATHERING NODES|r")
+  if f.title.SetWordWrap then f.title:SetWordWrap(false) end
+  f.x = btn(f, "X", 28, 26, function() GP.Close() end); f.x:SetPoint("TOPRIGHT", -20, -18); f.x:SetFrameLevel(f:GetFrameLevel() + 50)
+
   f.tabs = {}
   for i, k in ipairs({ "herbs", "ores" }) do
-    local b = btn(f, k == "herbs" and "Herbs" or "Ores", 100, 26, function() tab = k; if fly then fly:Hide() end; GP.Refresh() end)
-    b:SetPoint("TOPLEFT", 270 + (i - 1) * 106, -18)
+    local b = btn(f, k == "herbs" and "Herbs" or "Ores", 110, 26, function() tab = k; if fly then fly:Hide() end; GP.Refresh() end)
+    b:SetPoint("TOPLEFT", 28 + (i - 1) * 116, -58)
     if C.Skin and C.Skin.Tab then pcall(C.Skin.Tab, b) end
     f.tabs[k] = b
   end
+  f.count = txt(f, 12); f.count:SetPoint("LEFT", f.tabs.ores, "RIGHT", 16, 0); f.count:SetPoint("RIGHT", f, "RIGHT", -28, 0)
+  f.count:SetJustifyH("RIGHT"); if f.count.SetWordWrap then f.count:SetWordWrap(false) end
+
   f.modes = {}
-  local ml = { { "level", "Auto: level" }, { "price", "Auto: price" }, { "manual", "Manual" } }
-  for i, m in ipairs(ml) do
-    local b = btn(f, m[2], 104, 26, function() MN().SetMode(PROFS[tab], m[1]) end)
-    b:SetPoint("TOPLEFT", 26 + (i - 1) * 108, -56)
+  local ml = { { "level", "Auto: level", 100 }, { "price", "Auto: price", 100 }, { "manual", "Manual", 80 } }
+  local x = 28
+  for _, m in ipairs(ml) do
+    local b = btn(f, m[2], m[3], 26, function() MN().SetMode(PROFS[tab], m[1]); dirty = true end)
+    b:SetPoint("TOPLEFT", x, -92); x = x + m[3] + 4
     f.modes[m[1]] = b
   end
-  f.showAll = btn(f, "Show all", 76, 26, function() MN().SetAll(PROFS[tab], true) end); f.showAll:SetPoint("TOPLEFT", 354, -56)
-  f.hideAll = btn(f, "Hide all", 76, 26, function() MN().SetAll(PROFS[tab], false) end); f.hideAll:SetPoint("TOPLEFT", 434, -56)
-  f.sortL = txt(f, 11); f.sortL:SetPoint("TOPLEFT", 520, -63); f.sortL:SetText("|cff9d9d9dSort|r")
-  f.sortSkill = btn(f, "Skill", 54, 22, function() sortBy = "skill"; GP.Refresh() end); f.sortSkill:SetPoint("TOPLEFT", 552, -58)
-  f.sortPrice = btn(f, "Price", 54, 22, function() sortBy = "price"; GP.Refresh() end); f.sortPrice:SetPoint("TOPLEFT", 608, -58)
-  f.banner = txt(f, 12); f.banner:SetPoint("TOPLEFT", 28, -92); f.banner:SetWidth(W - 56); f.banner:SetJustifyH("LEFT")
-  f.count = txt(f, 11); f.count:SetPoint("TOPRIGHT", -54, -26)
+  x = x + 8
+  f.showAll = btn(f, "Show all", 80, 26, function() MN().SetAll(PROFS[tab], true); dirty = true end); f.showAll:SetPoint("TOPLEFT", x, -92); x = x + 84
+  f.hideAll = btn(f, "Hide all", 80, 26, function() MN().SetAll(PROFS[tab], false); dirty = true end); f.hideAll:SetPoint("TOPLEFT", x, -92); x = x + 92
+  f.sortSkill = btn(f, "Sort: skill", 86, 26, function() sortBy = "skill"; GP.Refresh() end); f.sortSkill:SetPoint("TOPLEFT", x, -92); x = x + 90
+  f.sortPrice = btn(f, "Sort: price", 86, 26, function() sortBy = "price"; GP.Refresh() end); f.sortPrice:SetPoint("TOPLEFT", x, -92)
+
+  f.banner = txt(f, 12); f.banner:SetPoint("TOPLEFT", 30, -128); f.banner:SetWidth(W - 60); f.banner:SetJustifyH("LEFT")
+  if f.banner.SetMaxLines then f.banner:SetMaxLines(2) end
   local colW = (W - 56 - 14) / 2
   for i = 1, ROWS * 2 do
     local col, r = math.floor((i - 1) / ROWS), (i - 1) % ROWS
     local row = CreateFrame("Button", nil, f)
-    row:SetSize(colW, 28); row:SetPoint("TOPLEFT", 28 + col * (colW + 14), -142 - r * 30)
+    row:SetSize(colW, 28); row:SetPoint("TOPLEFT", 28 + col * (colW + 14), -170 - r * 30)
     local line = row:CreateTexture(nil, "BACKGROUND"); line:SetHeight(1); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT")
     line:SetColorTexture(0.79, 0.59, 0.25, 0.25)
     row.hl = row:CreateTexture(nil, "BACKGROUND"); row.hl:SetAllPoints(); row.hl:SetColorTexture(1, 0.8, 0.4, 0.08); row.hl:Hide()
     row.ck = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate"); row.ck:SetSize(22, 22); row.ck:SetPoint("LEFT", 0, 0)
-    row.ck:SetScript("OnClick", function(self) if row.item then MN().Toggle(PROFS[tab], row.item, IsShiftKeyDown and IsShiftKeyDown()) end end)
+    row.ck:SetScript("OnClick", function(self) if row.item then MN().Toggle(PROFS[tab], row.item, IsShiftKeyDown and IsShiftKeyDown()); dirty = true end end)
     row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(22, 22); row.icon:SetPoint("LEFT", 26, 0)
-    row.name = txt(row, 12); row.name:SetPoint("LEFT", 54, 0); row.name:SetWidth(colW - 54 - 130); row.name:SetJustifyH("LEFT")
-    if row.name.SetWordWrap then row.name:SetWordWrap(false) end
-    row.price = txt(row, 12); row.price:SetPoint("RIGHT", -40, 4); row.price:SetJustifyH("RIGHT")
+    row.skill = txt(row, 12); row.skill:SetPoint("RIGHT", -4, 0); row.skill:SetWidth(34); row.skill:SetJustifyH("RIGHT")
+    row.price = txt(row, 11); row.price:SetPoint("RIGHT", row.skill, "LEFT", -6, 4); row.price:SetWidth(90); row.price:SetJustifyH("RIGHT")
+    if row.price.SetWordWrap then row.price:SetWordWrap(false) end
     row.age = txt(row, 9); row.age:SetPoint("TOPRIGHT", row.price, "BOTTOMRIGHT", 0, -1)
-    row.skill = txt(row, 13); row.skill:SetPoint("RIGHT", -4, 0); row.skill:SetWidth(34); row.skill:SetJustifyH("RIGHT")
+    row.name = txt(row, 12); row.name:SetPoint("LEFT", 54, 0); row.name:SetPoint("RIGHT", row.price, "LEFT", -6, -4); row.name:SetJustifyH("LEFT")
+    if row.name.SetWordWrap then row.name:SetWordWrap(false) end
     row:SetScript("OnClick", function() if row.item then GP.Flyout(row.item) end end)
     row:SetScript("OnEnter", function() row.hl:Show() end); row:SetScript("OnLeave", function() row.hl:Hide() end)
     rows[i] = row
   end
-  f.legend = txt(f, 11); f.legend:SetPoint("BOTTOMLEFT", 28, 22)
-  f.legend:SetText(string.format("|cff%salways a skill-up|r   |cff%susually|r   |cff%ssometimes|r   |cff%snone|r   |cff%stoo high|r   |cff9d9d9d· price: AH or vendor, whichever is higher · click a name for its uses|r",
+
+  f.refresh = btn(f, "Refresh minimap icons", 180, 26, function() GP.Apply() end)
+  f.refresh:SetPoint("BOTTOMRIGHT", -28, 24)
+  f.legend = txt(f, 11); f.legend:SetPoint("BOTTOMLEFT", 30, 24); f.legend:SetPoint("BOTTOMRIGHT", f.refresh, "BOTTOMLEFT", -14, 0)
+  f.legend:SetJustifyH("LEFT"); if f.legend.SetMaxLines then f.legend:SetMaxLines(3) end
+  f.legend:SetText(string.format("Skill: |cff%salways a skill-up|r  |cff%susually|r  |cff%ssometimes|r  |cff%snone|r  |cff%stoo high|r\n|cff9d9d9dPrice: AH or vendor, whichever pays more. Click a name for its uses.|r",
     hex(MN().COLORS.o), hex(MN().COLORS.y), hex(MN().COLORS.g), hex(MN().COLORS.gr), hex(MN().COLORS.r)))
+  f:SetScript("OnHide", function() if dirty then GP.Apply() end; if fly then fly:Hide() end end)
   f:Hide()
 end
+
+
+function GP.Apply()
+  dirty = false
+  if MN() and MN().RefreshNow then MN().RefreshNow() end
+  if f and f.refresh then f.refresh:SetText("Minimap refreshed"); if C.After then C.After(1.5, function() if f and f.refresh then f.refresh:SetText("Refresh minimap icons") end end) end end
+end
+function GP.MarkDirty() dirty = true end
+function GP.Close() if f then f:Hide() end; if dirty then GP.Apply() end end
 
 function GP.Refresh()
   if not (f and f:IsShown()) then return end
@@ -195,6 +234,7 @@ function GP.Refresh()
   for k, b in pairs(f.tabs) do if k == tab then b:LockHighlight() else b:UnlockHighlight() end end
   for k, b in pairs(f.modes) do if k == g.mode then b:LockHighlight() else b:UnlockHighlight() end end
   if sortBy == "skill" then f.sortSkill:LockHighlight(); f.sortPrice:UnlockHighlight() else f.sortPrice:LockHighlight(); f.sortSkill:UnlockHighlight() end
+  f.refresh:SetText(dirty and "|cff9dff7aRefresh minimap icons|r" or "Refresh minimap icons")
   local items = M.ItemsOf(prof)
   for _, it in ipairs(items) do it.p, it.where, it.old = M.Price(it.item) end
   if sortBy == "price" then table.sort(items, function(a, b) return (a.p or 0) > (b.p or 0) end) end
@@ -206,8 +246,8 @@ function GP.Refresh()
       local shown = allowed[it.item] and true or false
       if shown then on = on + 1 end
       row.ck:SetChecked(shown)
-      row.icon:SetTexture(GetItemIcon and GetItemIcon(it.item) or nil)
-      local nm = (GetItemInfo and GetItemInfo(it.item)) or it.name
+      row.icon:SetTexture((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(it.item)) or (GetItemIcon and GetItemIcon(it.item)) or nil)
+      local nm = (GetItemInfo and GetItemInfo(it.item)) or it.name:gsub(" Mineral Vein$", ""):gsub(" Vein$", ""):gsub(" Deposit$", "")
       row.name:SetText(shown and nm or ("|cff9d9d9d" .. nm .. "|r"))
       row.price:SetText(money(it.p))
       row.age:SetText(it.where == "vendor" and "|cff7fb8ffvendor|r" or (it.old and "|cffc9963fAH · last seen|r" or (it.p and "|cff9d9d9dAH|r" or "")))
@@ -217,9 +257,9 @@ function GP.Refresh()
     else row:Hide() end
   end
   local noun = tab == "herbs" and "herbs" or "ores"
-  f.count:SetText(string.format("|cffffd24a%d of %d|r on your minimap · %s |cffffd24a%s|r", on, #items, prof, sk and tostring(sk) or "not learned"))
+  f.count:SetText(string.format("|cffffd24a%d of %d|r on your minimap · %s |cffffd24a%s|r", on, #items, prof, sk and tostring(sk) or "not on this character"))
   local b
-  if not sk then b = "|cffff9f1aYou don't have " .. prof .. " on this character.|r Nothing from this list shows on your minimap."
+  if not sk then b = "|cffff9f1aThis character doesn't have " .. prof .. ",|r so nothing from this list shows on its minimap. Your picks are saved and apply on any character that has it."
   elseif M.HandedOver(prof) then b = "|cffffd24a" .. prof .. " " .. sk .. ": you've maxed it.|r Auto: level has nothing left to show, so tick the " .. noun .. " you want, or switch to Auto: price for the ten most valuable."
   elseif g.mode == "level" then b = "|cff9dff7aAuto: level.|r Showing the " .. noun .. " that can still raise your " .. prof .. " (orange, yellow, green), up to your skill. It moves with you: one joins when your skill reaches it and leaves when it turns grey. Tick any to choose by hand."
   elseif g.mode == "price" then b = "|cff9dff7aAuto: price.|r Showing the ten most valuable " .. noun .. " your " .. prof .. " can gather, re-picked as prices move and your skill grows. Works at max skill too."
@@ -235,13 +275,13 @@ function GP.Open(which)
     local M = MN()
     if not M.Skill("Herbalism") and M.Skill("Mining") then tab = "ores" end
   end
-  f:Show()
+  f:Show(); if C.RaiseKina then C.RaiseKina(f) end
   if C.NetPrices and C.NetPrices.AskProf then pcall(C.NetPrices.AskProf, true) end
   GP.Refresh()
 end
 function GP.Shown() return f and f:IsShown() or false end
 
--- at max skill in Auto: level with nothing picked, say so once
+
 local told = {}
 function GP.CheckMaxed()
   local M = MN()

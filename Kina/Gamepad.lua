@@ -1,31 +1,33 @@
--- Kina: controller support (1.0.6, Taylor: "make sure the addon is controller compatible").
--- WoW Forever's gamepad UI moves a focus glow with the D-pad, but only through the game's
--- own windows. This gives Kina's windows the same:
---   D-pad      move between buttons (lists and long pages scroll to follow)
---   A          press        B   back / close        X   show the info a mouse-over shows
---   Y          the right-click action                LB / RB   previous / next tab
---   D-pad left / right on a slider changes it.
--- It only takes the controller while a Kina window is open and you're out of combat;
--- otherwise every button goes to the game as usual. Plus key bindings (Options > Key
--- Bindings > Kina) for opening Kina, Start/Stop farm, Scan AH, Hot Farms and a waypoint
--- to the nearest hot mob, so they can go on controller buttons.
+-- Kina
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local P = {}
 C.Pad = P
 local function inCombat() return InCombatLockdown ~= nil and InCombatLockdown() or false end
 
------------------------------------------------------------------- bindings
+
 BINDING_HEADER_KINA = "Kina"
 BINDING_NAME_KINA_TOGGLE = "Open / close Kina"
 BINDING_NAME_KINA_FARM = "Start / stop farm"
 BINDING_NAME_KINA_SCAN = "Scan the auction house"
 BINDING_NAME_KINA_HOTFARMS = "Open Hot Farms"
 BINDING_NAME_KINA_HOTWAY = "Waypoint to the nearest hot mob"
+BINDING_NAME_KINA_NEXT = "Crafting: Auto / next batch"
 function P.Bind(what)
   if what == "toggle" then C.Toggle()
   elseif what == "farm" then if C.session then C.StopSession() else C.StartSession() end; if C.Refresh then C.Refresh() end
   elseif what == "scan" then if C.StartScanLoop then C.StartScanLoop() end
   elseif what == "hotfarms" then C.Toggle("Hot Farms")
+  elseif what == "next" then if C.CraftPlan and C.CraftPlan.Auto then C.CraftPlan.Auto.Press(false) end
   elseif what == "hotway" then
     local n = C.HotNudge and C.HotNudge.Nearest()
     local npc = n and n.row.npc
@@ -35,7 +37,7 @@ function P.Bind(what)
 end
 function KinaBindings_Run(what) local ok, err = pcall(P.Bind, what); if not ok and C.LogError then C.LogError("binding", err) end end
 
------------------------------------------------------------------- is a controller in use?
+
 function P.Active()
   if C.settings and C.settings.padOff then return false end
   if C_GamePad and C_GamePad.IsEnabled then
@@ -43,10 +45,10 @@ function P.Active()
     if ok and on then return true end
   end
   if GetCVarBool then local ok, on = pcall(GetCVarBool, "GamePadEnable"); if ok and on then return true end end
-  return P.forced or false -- (tests)
+  return P.forced or false
 end
 
--- /kina pad: what this game client offers (for checking controller support in game)
+
 function P.Report()
   local f = rawget(_G, "KinaPadCatcher")
   local function yn(b) return b and "|cff3fd03fyes|r" or "|cffff5050no|r" end
@@ -57,8 +59,8 @@ function P.Report()
   C.Print("  Kina window open now: " .. yn(P.Window() ~= nil))
 end
 
------------------------------------------------------------------- which window
--- Kina's windows, topmost first (dialogs over pages over the main window)
+
+
 local WINDOWS = { "KinaUpdateWindow", "KinaFeedbackPop", "KinaDialog1", "KinaDialog2", "KinaDialog3", "KinaDialog4", "KinaTourCard", "KinaWhatsNew", "KinaWelcomePick",
   "KinaCommend", "KinaSettle", "KinaPriceHold", "KinaRules", "KinaGuideFlyout", "KinaRecordPanel", "KinaProfile",
   "KinaMenu", "KinaHotOptions", "KinaDetail" }
@@ -72,7 +74,7 @@ function P.Window()
   return nil
 end
 
------------------------------------------------------------------- what can be focused
+
 local function usable(f)
   if not (f and f.IsVisible and f:IsVisible()) then return false end
   local t = f.GetObjectType and f:GetObjectType()
@@ -92,7 +94,7 @@ local function walk(f, out, depth)
     for _, c in ipairs({ f:GetChildren() }) do walk(c, out, depth + 1) end
   end
 end
--- the ScrollFrame a frame sits in, if any
+
 local function scrollParent(f)
   local p = f.GetParent and f:GetParent()
   local n = 0
@@ -103,7 +105,7 @@ local function scrollParent(f)
     p, n = q, n + 1
   end
 end
--- is it on screen inside its window (a ScrollFrame's hidden part counts: it scrolls to it)
+
 local function inView(f, win)
   local l, b, w, h = f:GetRect()
   if not l then return false end
@@ -121,8 +123,8 @@ function P.Collect(win)
   return res
 end
 
------------------------------------------------------------------- moving
--- the best frame from `cur` in direction dx, dy (screen up is +y); pure, for tests
+
+
 function P.Pick(rects, cur, dx, dy)
   local c = rects[cur]
   if not c then return nil end
@@ -132,9 +134,9 @@ function P.Pick(rects, cur, dx, dy)
     if k ~= cur then
       local rx, ry = r.x + r.w / 2, r.y + r.h / 2
       local vx, vy = rx - cx, ry - cy
-      local along = vx * dx + vy * dy        -- how far in the wanted direction
+      local along = vx * dx + vy * dy
       if along > 2 then
-        local across = math.abs(vx * dy - vy * dx) -- how far off to the side
+        local across = math.abs(vx * dy - vy * dx)
         local s = along + across * 2.5
         if not bs or s < bs then best, bs = k, s end
       end
@@ -157,12 +159,22 @@ local function showGlow(f)
     edge("TOPLEFT", "TOPRIGHT", true); edge("BOTTOMLEFT", "BOTTOMRIGHT", true); edge("TOPLEFT", "BOTTOMLEFT"); edge("TOPRIGHT", "BOTTOMRIGHT")
     local fill = glow:CreateTexture(nil, "ARTWORK"); fill:SetAllPoints(); fill:SetColorTexture(1, 0.75, 0.25, 0.10)
   end
-  if not f then glow:Hide(); return end
+
+
+
+
+
+  if not f or not P.padUsed then glow:Hide(); return end
   glow:ClearAllPoints(); glow:SetPoint("TOPLEFT", f, "TOPLEFT", -3, 3); glow:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 3, -3)
+  local okS, st = pcall(f.GetFrameStrata, f)
+  local okL, lv = pcall(f.GetFrameLevel, f)
+  glow:SetFrameStrata(okS and st or "HIGH")
+  if okL and lv then glow:SetFrameLevel(math.min(9900, lv + 5)) end
   glow:Show()
 end
+P.GlowFrame = function() return glow end
 local function leave(f) if f then local s = f.GetScript and f:GetScript("OnLeave"); if s then pcall(s, f) end end end
--- bring a frame inside a scrolling page into view
+
 local function reveal(f)
   local sf = scrollParent(f)
   if not (sf and sf.GetVerticalScroll) then return end
@@ -189,7 +201,7 @@ local function rectsOf(fs)
   return r
 end
 local function indexOf(fs, f) for i, x in ipairs(fs) do if x == f then return i end end end
--- the Kina list's scrollbar, when moving past the last row
+
 local function scrollList(dir)
   local u = C.ui
   local sb = u and u.scroll
@@ -209,7 +221,7 @@ function P.Move(dx, dy)
   if #list == 0 then P.Focus(nil); return end
   local i = indexOf(list, focus)
   if not i then P.Focus(list[1]); return end
-  -- sliders: left / right change the value
+
   if focus:GetObjectType() == "Slider" and dx ~= 0 then
     local lo, hi = focus:GetMinMaxValues()
     local step = (focus.GetValueStep and focus:GetValueStep()) or 0
@@ -219,7 +231,7 @@ function P.Move(dx, dy)
   end
   local j = P.Pick(rectsOf(list), i, dx, dy)
   if j then P.Focus(list[j]); return end
-  -- nothing further that way: scroll the list and try again
+
   if dy ~= 0 and scrollList(dy < 0 and 1 or -1) then
     list = P.Collect(win)
     local k = P.Pick(rectsOf(list), indexOf(list, focus) or 1, dx, dy)
@@ -230,7 +242,7 @@ local function press(btn)
   if not (focus and focus:IsVisible()) then return end
   if focus:GetObjectType() == "Slider" then return end
   if focus.Click then focus:Click(btn) end
-  -- the press can rebuild the window: keep a valid focus
+
   if C.After then C.After(0.05, function() if focus and not focus:IsVisible() then P.Focus(nil) end end) end
 end
 function P.Info()
@@ -256,12 +268,13 @@ function P.Tab(step)
   C.Toggle(order[i])
 end
 
------------------------------------------------------------------- input
--- a frame that takes the controller only while a Kina window is open (out of combat)
+
+
 local catcher = CreateFrame("Frame", "KinaPadCatcher", UIParent)
 catcher:Hide()
 local HANDLED = { PADDUP = 1, PADDDOWN = 1, PADDLEFT = 1, PADDRIGHT = 1, PAD1 = 1, PAD2 = 1, PAD3 = 1, PAD4 = 1, PADLSHOULDER = 1, PADRSHOULDER = 1 }
 function P.Button(b)
+  if not P.padUsed then P.padUsed = true; if focus then showGlow(focus) end end
   if b == "PADDUP" then P.Move(0, 1)
   elseif b == "PADDDOWN" then P.Move(0, -1)
   elseif b == "PADDLEFT" then P.Move(-1, 0)
@@ -278,7 +291,7 @@ end
 if catcher.EnableGamePadButton then
   catcher:SetScript("OnGamePadButtonDown", function(self, b)
     local mine = HANDLED[b] and not inCombat()
-    -- (buttons Kina doesn't use go on to the game)
+
     if self.SetPropagateKeyboardInput and not inCombat() then pcall(self.SetPropagateKeyboardInput, self, not mine) end
     if mine then pcall(P.Button, b) end
   end)
@@ -299,15 +312,21 @@ end
 P.Sync = sync
 local t = CreateFrame("Frame")
 local acc = 0
-t:SetScript("OnUpdate", function(_, el)
+C.GuardScript(t, "OnUpdate", "Gamepad:302", function(_, el)
   acc = acc + el
   if acc < 0.25 then return end
   acc = 0
   if inCombat() then if catcher:IsShown() then catcher:Hide(); P.Focus(nil) end; return end
   pcall(sync)
 end)
+
+do
+  local m = CreateFrame("Frame")
+  pcall(m.RegisterEvent, m, "GLOBAL_MOUSE_DOWN")
+  m:SetScript("OnEvent", function() if P.padUsed then P.padUsed = false; if glow then glow:Hide() end end end)
+end
 C.On("PLAYER_REGEN_DISABLED", function()
-  -- combat: hand the controller straight back to the game
+
   if catcher.EnableGamePadButton then pcall(catcher.EnableGamePadButton, catcher, false) end
   catcher:Hide(); P.Focus(nil)
 end)

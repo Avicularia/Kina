@@ -1,8 +1,9 @@
--- Kina: what a vendor REALLY pays.
--- Forever's server pays less than the client's item data for some items, and
--- patches cut crafted-item vendor prices. Each time you sell to a merchant, the
--- buyback list shows the real price; Kina learns it for every character.
+-- Kina
+
+
+
 local _, C = ...
+local GetItemInfo = C.GetItemInfo
 
 local function learn()
   if not GetNumBuybackItems then return end
@@ -15,8 +16,8 @@ local function learn()
       local each = math.floor(price / qty + 0.5)
       local r = C.Item(id)
       local client = r and r.vend
-      -- learn what the merchant really paid, lower prices too (a server cut and a
-      -- damaged item look the same; the lower one is the safe one to plan with)
+
+
       local damaged = C.IsGear(r) and client and each < client or nil
       C.db.vendor[id] = { p = each, t = now, c = client, maybeDamaged = damaged }
     end
@@ -25,25 +26,39 @@ end
 C.On("MERCHANT_SHOW", learn)
 C.On("MERCHANT_UPDATE", learn)
 
--- Vendor price for one unit and how we know it: "seen", "client" or nil.
--- conservative=true applies the safety margin to unlearned prices.
--- 1.0.2 (Taylor: "things that can't be vendored have a vendor price somehow"): the item
--- data carries a price even for items no merchant buys. The game marks those in your
--- bags ("no value"); Kina remembers the mark and gives them no vendor price.
+
+
+
+
+
 function C.NoteNoValue(id, noValue)
   if type(id) ~= "number" or not C.db then return end
   if type(C.db.noVend) ~= "table" then C.db.noVend = {} end
   if noValue then C.db.noVend[id] = 1 elseif C.db.noVend[id] then C.db.noVend[id] = nil end
 end
 function C.NoVendor(id) return C.db and type(C.db.noVend) == "table" and C.db.noVend[id] ~= nil or false end
+
+
+
+
+function C.NoteTipVendor(id, price)
+  if type(id) ~= "number" or type(price) ~= "number" or price <= 0 or not C.db then return end
+  local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  local stack = GetInfo and select(8, GetInfo(id))
+  if stack ~= 1 then return end
+  if type(C.db.tipVend) ~= "table" then C.db.tipVend = {} end
+  C.db.tipVend[id] = price
+end
 function C.VendorPrice(id, conservative)
   if C.NoVendor(id) then return nil end
   local seen = C.db.vendor[id]
   if seen then return seen.p, "seen" end
-  -- 2.5.25 (Taylor: "pull vendor prices for crafted items from any source possible"): Forever's
-  -- price for every item a profession makes, from the web item database (it carries the server's
-  -- hotfixed prices: Iron Grenade 1s 25c where the game's own item data still says 5s). A price
-  -- seen paid (yours or another Kina's) still wins over it.
+  local tv = type(C.db.tipVend) == "table" and C.db.tipVend[id]
+  if tv and tv > 0 then return tv, "tooltip" end
+
+
+
+
   local fv = C.ForeverVendor and C.ForeverVendor[id]
   if fv then
     if fv <= 0 then return nil end
@@ -53,33 +68,33 @@ function C.VendorPrice(id, conservative)
   local r = C.Item(id)
   local v = r and r.vend
   if not v or v <= 0 then return nil end
-  -- 2.5.25 (Taylor: 100 Iron Grenades vendored on Kina's say-so: "The vendor price didn't seem
-  -- accurate anyways". The item data said 5s, the vendor paid 1s 25c; "These are the kinds of trust
-  -- issues that will make everyone including me never look at this feature again"): a vendor price
-  -- no merchant has been seen paying doesn't count when it's above the auction house's cheapest.
-  -- Nobody lists an item below what a vendor pays, so that's the sign the item data is wrong.
-  -- It counts again the moment a sale shows the real price (yours, or another Kina's).
-  -- (gear is left out: its vendor prices match what merchants pay, short only of durability damage,
-  -- and green gear going to a vendor for more than the AH asks is normal; the wrong prices Kina has
-  -- seen are all on stacking goods: Iron Grenades paid at a quarter of the item data, throwing knives)
+
+
+
+
+
+
+
+
+
   local mi = not (C.IsGear and C.IsGear(r)) and C.MarketItem and C.MarketItem(id)
   if mi and (mi.q or 0) > 0 and mi.m and mi.m > 0 and v > mi.m then return nil, "unconfirmed", v end
   if conservative then return math.floor(v * (1 - C.settings.vendorMargin)), "client" end
   return v, "client"
 end
 
--- 1.0.2 (Taylor: "when the vendor menu is opened, remove the color of all items except
--- the ones that have vendor as the highest price"): while a merchant is open, every bag
--- item that is NOT best sold to a vendor gets a grey veil; the ones to sell stay bright
--- with a small gold corner. The veils are Kina's own frames laid over the bag buttons:
--- nothing of the game's bag frames is changed. Works with the game's own bags.
--- Settings > "Grey out what not to vendor"; off in combat.
+
+
+
+
+
+
 do
-  -- 1.0.2b (Taylor: with other bag add-ons the veils "turn into floating boxes doing
-  -- nothing in the middle of the screen"): each veil is now a child of the bag button it
-  -- covers, so it moves, scales and hides with that button wherever a bag add-on puts
-  -- it, and only buttons that are actually on screen get one.
-  local veilOf = setmetatable({}, { __mode = "k" }) -- [button] = veil
+
+
+
+
+  local veilOf = setmetatable({}, { __mode = "k" })
   local live = {}
   local open = false
   local function veil(b)
@@ -144,7 +159,7 @@ do
   end
   C.VendorDimRefresh = later
   function C.VendorDimCount() local n, sell = 0, 0; for i = 1, #live do n = n + 1; if live[i].mark:IsShown() then sell = sell + 1 end end; return n, sell end
-  -- bags opened after the merchant: look again now and then while it's open
+
   local tk, acc = CreateFrame("Frame"), 0
   C.GuardScript(tk, "OnUpdate", "vendor veil", function(_, el)
     if not open then return end

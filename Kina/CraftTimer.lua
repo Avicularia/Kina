@@ -1,12 +1,13 @@
 local _, C = ...
--- Kina: the Create All timer (2.5.23).
--- Taylor: "when crafting using "create all", pop up a really cool, profession themed timer ... on how
--- long the particular craft they just did is going to take through the entire batch", and "Make sure
--- the art is art from the game files".
--- A batch is: the game's Create All (or a count above 1), or the same recipe started again right after
--- one finished. The total is the count asked for when Kina sees it, otherwise what you've made plus
--- what your bags can still make. Art: Kina's iron frame, the profession's own icon, the cast bar's
--- spark as the lit fuse, and the item being made at the end of the fuse (all from the game's files).
+local GetItemInfo, GetItemCount, GetItemIcon = C.GetItemInfo, C.GetItemCount, C.GetItemIcon
+
+
+
+
+
+
+
+
 local CT = {}
 C.CraftTimer = CT
 local CP = C.CraftPrices
@@ -28,7 +29,7 @@ local DEFAULT = { icon = "Interface\\Icons\\INV_Misc_Gear_01", r = 0.8, g = 0.65
 local function now() return GetTime and GetTime() or 0 end
 function CT.On() return not (C.settings and C.settings.craftTimer == false) end
 
--- what your bags can still make of a recipe
+
 function CT.CanMake(r)
   if not (r and r.reagents and GetItemCount) then return nil end
   local n
@@ -40,7 +41,7 @@ function CT.CanMake(r)
   return n
 end
 
-local batch -- { r, spell, total, done, secs, started, castAt, net, stopped }
+local batch
 local f
 local function fmt(t)
   t = math.max(0, math.floor(t + 0.5))
@@ -69,20 +70,20 @@ local function build()
     f:SetBackdropColor(0.07, 0.06, 0.05, 0.95); f:SetBackdropBorderColor(0.6, 0.48, 0.3, 1)
   end
   f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetSize(22, 22); f.icon:SetPoint("TOPLEFT", 14, -12)
-  f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); f.title:SetPoint("LEFT", f.icon, "RIGHT", 8, 0); f.title:SetPoint("RIGHT", f, "RIGHT", -34, 0)
+  f.title = C.Text(f, "OVERLAY", "GameFontNormal"); f.title:SetPoint("LEFT", f.icon, "RIGHT", 8, 0); f.title:SetPoint("RIGHT", f, "RIGHT", -34, 0)
   f.title:SetJustifyH("LEFT"); f.title:SetWordWrap(false)
   f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton"); f.close:SetPoint("TOPRIGHT", 2, 2); f.close:SetScale(0.8)
   f.close:SetScript("OnClick", function() CT.Hide(true) end)
-  f.big = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge"); f.big:SetPoint("TOPLEFT", 16, -42)
+  f.big = C.Text(f, "OVERLAY", "GameFontHighlightLarge"); f.big:SetPoint("TOPLEFT", 16, -42)
   if C.Cos and C.Cos.Font then pcall(C.Cos.Font, f.big, 26, "") end
   f.big:SetTextColor(1, 0.91, 0.69)
-  f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); f.sub:SetPoint("LEFT", f.big, "RIGHT", 10, -2); f.sub:SetTextColor(0.7, 0.6, 0.42)
-  -- the fuse: a bar that burns from right to left toward the item, with the cast bar's spark
+  f.sub = C.Text(f, "OVERLAY", "GameFontNormalSmall"); f.sub:SetPoint("LEFT", f.big, "RIGHT", 10, -2); f.sub:SetTextColor(0.7, 0.6, 0.42)
+
   f.bar = CreateFrame("StatusBar", nil, f)
   f.bar:SetPoint("TOPLEFT", 16, -78); f.bar:SetPoint("TOPRIGHT", -48, -78); f.bar:SetHeight(10)
   f.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
   f.bar:SetMinMaxValues(0, 1); f.bar:SetValue(1)
-  -- (the unburnt fuse is the part between the spark and the item: it fills from the right)
+
   if f.bar.SetReverseFill then f.bar:SetReverseFill(true) end
   f.bar.bg = f.bar:CreateTexture(nil, "BACKGROUND"); f.bar.bg:SetAllPoints(); f.bar.bg:SetColorTexture(0.12, 0.1, 0.08, 0.9)
   f.spark = f.bar:CreateTexture(nil, "OVERLAY"); f.spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
@@ -90,12 +91,12 @@ local function build()
   f.goal = f:CreateTexture(nil, "ARTWORK"); f.goal:SetSize(26, 26); f.goal:SetPoint("LEFT", f.bar, "RIGHT", 8, 0)
   f.rows = {}
   for i = 1, 3 do
-    local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l:SetPoint("TOPLEFT", 16, -96 - (i - 1) * 15); l:SetJustifyH("LEFT")
-    local r = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r:SetPoint("TOPRIGHT", -16, -96 - (i - 1) * 15); r:SetJustifyH("RIGHT")
+    local l = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); l:SetPoint("TOPLEFT", 16, -96 - (i - 1) * 15); l:SetJustifyH("LEFT")
+    local r = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); r:SetPoint("TOPRIGHT", -16, -96 - (i - 1) * 15); r:SetJustifyH("RIGHT")
     f.rows[i] = { l = l, r = r }
   end
   local acc = 0
-  f:SetScript("OnUpdate", function(_, el)
+  C.GuardScript(f, "OnUpdate", "CraftTimer:99", function(_, el)
     acc = acc + (el or 0)
     if acc < 0.1 then return end
     acc = 0
@@ -124,7 +125,7 @@ function CT.Draw()
   local total, done = batch.total, batch.done
   local cur = (batch.castAt and not batch.stopped) and math.min(1, (now() - batch.castAt) / math.max(0.1, batch.secs)) or 0
   local frac = math.min(1, (done + cur) / math.max(1, total))
-  f.bar:SetValue(1 - frac) -- (the fuse burns down toward the item)
+  f.bar:SetValue(1 - frac)
   local w = f.bar:GetWidth() or 0
   f.spark:ClearAllPoints(); f.spark:SetPoint("CENTER", f.bar, "LEFT", w * frac, 0)
   f.spark:SetShown(not batch.stopped and done < total)
@@ -152,19 +153,22 @@ function CT.Draw()
   f.bar:SetStatusBarColor(th.r, th.g, th.b, 1)
 end
 
-function CT.Start(r, total)
-  if not (r and CT.On()) then return end
+
+
+function CT.AutoHasIt() local A = C.CraftPlan and C.CraftPlan.Auto; return A and A.on and true or false end
+function CT.Start(r, total, quiet)
+  if not (r and (quiet or CT.On())) then return end
   local secs = CP and CP.CraftSecs and CP.CraftSecs(r) or 3
   build()
   local th = THEME[r.prof or ""] or DEFAULT
   batch = { r = r, spell = r.spell, total = math.max(1, total or 1), done = 0, secs = secs, started = now() }
   local x = CP and CP.Recipe and CP.Recipe(r)
   if x and x.verdict and x.verdict.kind == "sell" then
-    batch.net = x.verdict.net * ((CP.Yield and CP.Yield(r)) or math.max(1, r.n or 1)) -- (per craft: a craft can make several)
+    batch.net = x.verdict.net * ((CP.Yield and CP.Yield(r)) or math.max(1, r.n or 1))
     batch.perHour = (secs > 0) and (batch.net / secs * 3600) or nil
   end
   f.icon:SetTexture(th.icon)
-  -- (the item's icon: whichever way this client offers it)
+
   local out
   if r.out then
     if C_Item and C_Item.GetItemIconByID then local ok, ic = pcall(C_Item.GetItemIconByID, r.out); if ok then out = ic end end
@@ -175,17 +179,25 @@ function CT.Start(r, total)
   f.title:SetText("|TInterface\\AddOns\\Kina\\Media\\KinaLogo:14:14:0:0|t " .. GOLD .. "Create All|r  " .. (r.name or "this recipe"))
   place()
   f:SetAlpha(1)
-  f:Show()
+
+  if quiet or CT.AutoHasIt() then f:Hide() else f:Show() end
   CT.Draw()
 end
+
+function CT.Share()
+  if not batch then return nil end
+  local cur = (batch.castAt and not batch.stopped) and math.min(1, (now() - batch.castAt) / math.max(0.1, batch.secs)) or 0
+  return math.min(1, (batch.done + cur) / math.max(1, batch.total)), cur * batch.secs
+end
+function CT.Quiet() if f then f:Hide() end end
 function CT.Hide(now_)
   batch = nil
   if f then f:Hide() end
 end
 function CT.Batch() return batch end
 
--- the game's own Create All / craft-a-count calls, when this client has them
-local asked -- { spell or index, count, at }
+
+local asked
 local function noteAsk(count) if (tonumber(count) or 0) > 1 then asked = { count = tonumber(count), at = now() } end end
 if hooksecurefunc then
   if DoTradeSkill then pcall(hooksecurefunc, "DoTradeSkill", function(_, count) noteAsk(count) end) end
@@ -204,13 +216,13 @@ C.On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
   local count
   if asked and t - asked.at < 3 then count = asked.count end
   asked = nil
-  -- (no count from the game: the same recipe again right after one finished is a batch too)
+
   local again = lastSpell == spellID and lastDone and (t - lastDone) < 2.5
   if count then
     CT.Start(r, count)
     if batch then batch.castAt = t end
   elseif again then
-    -- (one already made; the bags still hold enough for the one starting now and the rest)
+
     local can = CT.CanMake(r) or 1
     CT.Start(r, 1 + math.max(1, can))
     if batch then batch.castAt = t; batch.done = 1; batch.lastOk = lastDone end
@@ -221,7 +233,7 @@ C.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
   if batch and spellID == batch.spell then
     batch.done = batch.done + 1
     batch.castAt = nil
-    -- (measured: the real time from one craft to the next, gaps included, beats the cast time alone)
+
     local t = now()
     if batch.lastOk then
       local iv = t - batch.lastOk
@@ -242,7 +254,7 @@ C.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 end)
 local function stopped(_, unit, _, spellID)
   if unit ~= "player" or not batch or spellID ~= batch.spell or batch.stopped then return end
-  -- (a stop between two crafts of a running batch is normal; one that doesn't pick up again ends it)
+
   local seen = batch.done
   if C.After then
     C.After(2.5, function()

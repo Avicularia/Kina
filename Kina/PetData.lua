@@ -1,16 +1,16 @@
--- Kina 2.5.40: companion pets (Taylor, Dec 13: "a tab under farms that is for pet farms").
--- Item ids and names are from the game itself (Taylor's own Kina data); sources from the
--- LFCarry Forever pet guide (Nov 14, 2026). Classic vendor prices where Forever's aren't
--- published (marked classic = true). A pet whose Forever source nobody has published yet is
--- src = "unknown": it's listed, and learning it still counts.
---  item  = the pet's item (what you learn it from); pet = the companion's name
---  src   = vendor / drop / craft / unknown; mult = track XP multiplier (100 XP x mult)
---  npc   = the companion's creature id (its model); faction = A / H (vendor pets)
---  price = copper at the vendor; chance = drop chance %; mob, lvl = who drops it
+-- Kina
+
+
+
+
+
+
+
+
 local _, C = ...
 C.Data = C.Data or {}
 C.Data.pets = {
-  -- vendors (x1; harder to reach: x2)
+
   { item = 8485, pet = "Bombay Cat", src = "vendor", mult = 1, npc = 7385, faction = "A", price = 4000, classic = true,
     who = "Donni Anthania", zone = "Elwynn Forest", where = "the cottage east of Goldshire", way = { 1429, 44.2, 53.4 } },
   { item = 8486, pet = "Cornish Rex Cat", src = "vendor", mult = 1, npc = 7384, faction = "A", price = 4000, classic = true,
@@ -49,14 +49,14 @@ C.Data.pets = {
     who = "Flik", zone = "Darkmoon Faire", where = "runs around the Faire grounds" },
   { item = 11027, pet = "Wood Frog", src = "vendor", mult = 2, npc = 7550, price = 10000, classic = true,
     who = "Flik", zone = "Darkmoon Faire", where = "runs around the Faire grounds; small stock" },
-  -- crafts (Engineering)
+
   { item = 4401, pet = "Mechanical Squirrel", src = "craft", mult = 2, npc = 2671, skill = 75,
     who = "Engineering 75", zone = "Schematic: Mechanical Squirrel", where = "the schematic is a world drop" },
   { item = 11826, pet = "Lil' Smoky", src = "craft", mult = 3, npc = 9657, skill = 205,
     who = "Engineering 205", zone = "Schematic: Lil' Smoky", where = "" },
   { item = 11825, pet = "Pet Bombling", src = "craft", mult = 3, npc = 9656, skill = 205,
     who = "Engineering 205", zone = "Schematic: Pet Bombling", where = "" },
-  -- drops (rate from the guide)
+
   { item = 8490, pet = "Siamese Cat", src = "drop", mult = 4, npc = 7380, chance = 4.80,
     mob = "Cookie", lvl = "20, elite", zone = "The Deadmines", where = "Cookie, on the ship" },
   { item = 8492, pet = "Green Wing Macaw", src = "drop", mult = 5, npc = 7387, chance = 1.37,
@@ -67,7 +67,7 @@ C.Data.pets = {
     mob = "Ashen Acolyte", lvl = "56-57", zone = "Mount Hyjal", where = "" },
   { item = 8498, pet = "Tiny Emerald Whelpling", src = "drop", mult = 10, npc = 7545, chance = 0.13,
     mob = "Dreaming Whelp", lvl = "35-36", zone = "Swamp of Sorrows", where = "" },
-  -- in the game, but nobody has published where they come from on Forever yet
+
   { item = 8491, pet = "Black Tabby Cat", src = "unknown", mult = 8, npc = 7383, hint = "a rare drop in Hillsbrad in the original game" },
   { item = 8494, pet = "Hyacinth Macaw", src = "unknown", mult = 12, npc = 7391, hint = "a very rare drop from Stranglethorn pirates in the original game" },
   { item = 10822, pet = "Dark Whelpling", src = "unknown", mult = 8, npc = 7543, hint = "a rare drop from black whelps in the original game" },

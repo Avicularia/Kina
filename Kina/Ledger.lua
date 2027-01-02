@@ -1,10 +1,11 @@
--- Kina: trade ledger.
--- * AH sales, purchases and expiries are read from auction mail invoices.
--- * Mail sent to your OWN characters is a transfer, not income: the sender is
---   credited with the value it produced (so the Rogue keeps credit for greens it
---   mails to an enchanter alt), and the account total never counts it twice.
--- Uses only mail and money events Kina Scout has proven safe on Forever.
+-- Kina
+
+
+
+
+
 local _, C = ...
+local GetItemInfo = C.GetItemInfo
 local MAIL_DAYS = 30
 
 local function L()
@@ -12,7 +13,7 @@ local function L()
   return C.db.ledger
 end
 
--- name -> itemID from everything we know (scan cache, bags)
+
 local nameIndex, nameIndexSize
 local function idByName(name)
   if not name then return nil end
@@ -33,18 +34,18 @@ local function ownCharacter(name)
   end
 end
 
------------------------------------------------------------------- inbox
--- 2.5.18 (Taylor's /kina mailcheck: "-1 mails"): the game's function is GetInboxNumItems.
--- Kina called GetNumInboxItems, which doesn't exist, so it never read a single auction mail.
+
+
+
 local function inboxCount()
   local f = rawget(_G, "GetInboxNumItems") or rawget(_G, "GetNumInboxItems")
   return f and (f()) or nil
 end
 C.InboxCount = inboxCount
--- 2.5.26 (Taylor: "am I even making money?"; Ledger > Crafts said 4 of 88 Sapper Charges sold).
--- Forever's sale invoice puts the stack count where the bid should be, and its count slot is 0,
--- so every sale was recorded as 0 sold. The real gross is what arrived minus the deposit refund
--- plus the house cut; the count is that gross over the price you listed it at.
+
+
+
+
 local function listedEach(id, before)
   local list = C.Trades and C.Trades() or {}
   for i = #list, 1, -1 do
@@ -52,7 +53,7 @@ local function listedEach(id, before)
     if e.kind == "post" and e.id == id and (e.each or 0) > 0 and (not before or e.t <= before) then return e.each end
   end
 end
--- an item that doesn't stack (gear, a trinket): one per auction, so one per sale mail
+
 function C.SingleItem(id)
   if not id then return false end
   local ms = GetItemInfo and select(8, GetItemInfo(id))
@@ -73,52 +74,223 @@ local function saleCount(id, gross, count, bid, subject)
   return 1
 end
 C.SaleCount = saleCount
+
+
+
+
+
+
+
+local MAIL_SLACK = 30
+local function mailMark(mk)
+  local g, slot, n, ck = tostring(mk):match("^(.*|.*)|(%-?%d+)#(%d+)|(.*)$")
+  return g, tonumber(slot), tonumber(n), ck
+end
+C.MailMark = mailMark
+
+local function lastLook()
+  local led = L()
+  led.look = type(led.look) == "table" and led.look or {}
+  local k = led.look[C.charKey or "?"]
+  if type(k) ~= "table" or type(k.m) ~= "table" then return nil end
+  return k
+end
+
+local function matchMails(now)
+  local led = L()
+  local before = lastLook()
+  local groups, order, m = {}, {}, {}
+  for i = 1, inboxCount() do
+    local _, _, sender, subject, _, _, daysLeft = GetInboxHeaderInfo(i)
+    if subject and daysLeft then
+      local g = tostring(sender) .. "|" .. subject
+      if not groups[g] then groups[g] = { mails = {}, count = {} }; order[#order + 1] = g; m[g] = {} end
+      local e = { at = math.floor(now - (MAIL_DAYS - daysLeft) * 86400), d = string.format("%.7f", daysLeft), i = i, full = daysLeft >= MAIL_DAYS - 1e-5 }
+      table.insert(groups[g].mails, e)
+    end
+  end
+  led.look = type(led.look) == "table" and led.look or {}
+  led.look[C.charKey or "?"] = { t = now, m = m }
+  if #order == 0 then return {}, groups end
+
+  led.at = type(led.at) == "table" and led.at or {}
+  local function count(g, slot, n)
+    local G = groups[g]
+    if G and slot then G.count[slot] = math.max(G.count[slot] or 0, n or 1) end
+  end
+  for key in pairs(led.seen) do
+    local g, slot = key:match("^(.*)|(%-?%d+)$")
+    if g and groups[g] then count(g, tonumber(slot), led.seenN[key] or 1) end
+  end
+  local list = C.Trades and C.Trades() or {}
+  for i = #list, math.max(1, #list - 3000), -1 do
+    local mk = list[i].mk
+    if mk then
+      local g, slot, n, ck = mailMark(mk)
+      if g and groups[g] and ck == tostring(C.charKey) then
+        count(g, slot, n)
+        if tonumber(list[i].ma) then groups[g].exact = groups[g].exact or {}; groups[g].exact[slot .. "#" .. n] = tonumber(list[i].ma) end
+      end
+    end
+  end
+  local new = {}
+  for _, g in ipairs(order) do
+    local G = groups[g]
+    local was = before and before.m[g] or {}
+    local used = {}
+    local function same(x, w) x.at = tonumber(w.at) or x.at; x.rec = w.rec; x.taken = w.taken; x.known = true end
+    for _, x in ipairs(G.mails) do
+      for k, w in ipairs(was) do if not used[k] and w.d == x.d then used[k] = true; same(x, w); break end end
+    end
+    for _, x in ipairs(G.mails) do
+      if not x.known then
+        for k, w in ipairs(was) do
+          if not used[k] and math.abs((tonumber(w.at) or 0) - x.at) <= MAIL_SLACK then used[k] = true; same(x, w); break end
+        end
+      end
+    end
+
+
+    for _, x in ipairs(G.mails) do
+      if not x.known then
+        for k, w in ipairs(was) do
+          if not used[k] and (tonumber(w.d) or 0) >= MAIL_DAYS - 1e-5 and x.at >= (tonumber(w.at) or 0) - MAIL_SLACK then used[k] = true; same(x, w); break end
+        end
+      end
+    end
+
+
+    local rec
+    for _, x in ipairs(G.mails) do
+      if not x.known and not x.full then
+        if not rec then
+          rec = {}
+          for slot, n in pairs(G.count) do
+            local at = led.at[g .. "|" .. slot]
+            for k = 1, n do
+              local a = (type(at) == "table" and tonumber(at[k])) or (G.exact and G.exact[slot .. "#" .. k])
+              rec[#rec + 1] = { lo = (a or slot * 300) - MAIL_SLACK, hi = (a or (slot * 300 + 300)) + MAIL_SLACK }
+            end
+          end
+          table.sort(rec, function(p, q) return p.hi < q.hi end)
+
+          for _, y in ipairs(G.mails) do
+            if y.known and y.rec then
+              for _, r in ipairs(rec) do if not r.used and r.lo <= y.at and y.at <= r.hi then r.used = true; break end end
+            end
+          end
+        end
+        for _, r in ipairs(rec) do if not r.used and r.lo <= x.at and x.at <= r.hi then r.used = true; x.rec = true; break end end
+      end
+      if not x.rec then new[x.i] = x end
+      m[g][#m[g] + 1] = x
+    end
+    for _, x in ipairs(G.mails) do x.known, x.full = nil, nil end
+  end
+  return new, groups
+end
+
+
+local function mailTaken(i)
+  local k = lastLook()
+  for _, list in pairs(k and k.m or {}) do for _, x in ipairs(list) do if x.i == i then x.taken = true end end end
+end
+C.On("MAIL_SHOW", function()
+  if not C.db then return end
+  local k = lastLook()
+  for g, list in pairs(k and k.m or {}) do
+    for j = #list, 1, -1 do if list[j].taken then table.remove(list, j) end end
+    if #list == 0 then k.m[g] = nil end
+  end
+end)
 local function scanInbox(force)
   if not (inboxCount() and GetInboxHeaderInfo) then return end
   local led, now = L(), C.Now()
   led.seenN = led.seenN or {}
-  local present = {} -- identical mails in this inbox: each one is its own sale
+
+
+
+
+
+
+  if not led.keyNoMoney then
+    local soldS = (AUCTION_SOLD_MAIL_SUBJECT or "Auction successful: %s"):gsub("%%s", "")
+    local seen2, n2 = {}, {}
+    for k, t in pairs(led.seen) do
+      local sender, subj, money, arr = tostring(k):match("^(.-)|(.*)|(%-?%d+)|(%-?%d+)$")
+      if not sender then
+
+        seen2[k] = math.max(seen2[k] or 0, t); n2[k] = math.max(n2[k] or 0, led.seenN[k] or 1)
+      else
+        local lost = tonumber(money) == 0 and subj:find(soldS, 1, true)
+        if not lost then
+          local k2 = sender .. "|" .. subj .. "|" .. arr
+          seen2[k2] = math.max(seen2[k2] or 0, t)
+          n2[k2] = (n2[k2] or 0) + ((led.seenN[k] or 1))
+        end
+      end
+    end
+    led.seen, led.seenN, led.keyNoMoney = seen2, n2, true
+  end
+  local newMail, groups = matchMails(now)
   local sold = (AUCTION_SOLD_MAIL_SUBJECT or "Auction successful: %s"):gsub("%%s", "")
   local won = (AUCTION_WON_MAIL_SUBJECT or "Auction won: %s"):gsub("%%s", "")
   for i = 1, inboxCount() do
     local _, _, sender, subject, money, _, daysLeft = GetInboxHeaderInfo(i)
     if subject and daysLeft then
-      -- arrival estimate is stable across visits, so each mail is recorded once
-      local arrived = math.floor((now - (MAIL_DAYS - daysLeft) * 86400) / 300)
-      local key = tostring(sender) .. "|" .. subject .. "|" .. tostring(money) .. "|" .. arrived
-      present[key] = (present[key] or 0) + 1
-      local have = led.seenN[key] or (led.seen[key] and 1 or 0)
-      if have < present[key] then
+      if newMail[i] then
+        local g = tostring(sender) .. "|" .. subject
+        local arrived = math.floor(newMail[i].at / 300)
+        local key = g .. "|" .. arrived
+        local nth = (groups[g].count[arrived] or 0) + 1
         local invType, itemName, buyer, bid, buyout, deposit, cut, _, _, count = nil
         if GetInboxInvoiceInfo then invType, itemName, buyer, bid, buyout, deposit, cut, _, _, count = GetInboxInvoiceInfo(i) end
-        -- an auction mail whose invoice hasn't loaded yet: leave it for the next update
+
         local isAH = subject:find(sold, 1, true) or subject:find(won, 1, true)
         local wait = isAH and not invType
         local e
         local soldMail = subject:find(sold, 1, true)
         if wait and soldMail and force and force[i] and (money or 0) > 0 then
-          -- 2.5.26: the mail is being taken right now (Open All) before its invoice loaded: record it
-          -- from the header, or the sale is lost (Taylor's 21g of Sapper Charges at 4:48 was)
+
+
           local name = subject:sub(#sold + 1):gsub("%s*%(%d+%)%s*$", ""):match("^%s*(.-)%s*$")
           local id = idByName(name)
           local each = id and listedEach(id)
           local q = each and math.max(1, math.floor(money / (each * 0.95) + 0.5)) or saleCount(id, nil, nil, nil, subject)
           e = { kind = "sale", item = name, id = id, qty = q, gross = each and each * q, net = money, fromHeader = true }
           wait = false
-        elseif invType == "seller" and (money or 0) <= 0 then
-          -- the money was already taken: this sale was recorded when it still had it
-          e = nil
         elseif invType == "seller" then
+
           local id = idByName(itemName)
           local gross = (money or 0) - (deposit or 0) + (cut or 0)
-          if gross <= 0 then gross = (buyout and buyout > 0) and buyout or bid end
+          if (money or 0) <= 0 or gross <= 0 then
+            gross = (buyout and buyout > 0) and buyout or bid
+
+
+            if (cut or 0) > 0 and (gross or 0) <= cut then
+              local rate = (C.settings and C.settings.ahCut) or 0.05
+              local byCut = math.floor(cut / rate + 0.5)
+              local q = saleCount(id, nil, count, nil, subject)
+              local each = id and listedEach(id)
+              gross = (each and math.abs(each * q - byCut) <= math.max(1 / rate, byCut * 0.02)) and math.floor(each * q + 0.5) or byCut
+            end
+          end
+          if (money or 0) <= 0 then money = math.max(0, (gross or 0) - (cut or 0) + (deposit or 0)) end
           count = saleCount(id, gross, count, bid, subject)
           e = { kind = "sale", item = itemName, id = id, qty = count,
             gross = gross, cut = cut, deposit = deposit, net = money, who = buyer }
         elseif invType == "buyer" then
           count = count or tonumber(subject:match("%((%d+)%)")) or 1
-          e = { kind = "buy", item = itemName, id = idByName(itemName), qty = count, cost = (buyout and buyout > 0) and buyout or bid }
-        elseif subject:find(((AUCTION_EXPIRED_MAIL_SUBJECT or "Auction expired: %s"):gsub("%%s", "")), 1, true) then
+
+
+          e = { kind = "buy", item = itemName, id = idByName(itemName), qty = count, cost = (bid and bid > 0) and bid or buyout, alt = buyout }
+        elseif subject:find(((AUCTION_OUTBID_MAIL_SUBJECT or "Outbid on %s"):gsub("%%s", "")), 1, true) then
+
+          local name = subject:match("^.-[Oo]n%s+(.+)$") or subject:match(":%s*(.+)$")
+          e = { kind = "outbid", item = name, id = idByName(name), money = money }
+        elseif subject:find(((AUCTION_EXPIRED_MAIL_SUBJECT or "Auction expired: %s"):gsub("%%s", "")), 1, true)
+          or subject:find(((AUCTION_REMOVED_MAIL_SUBJECT or "Auction cancelled: %s"):gsub("%%s", "")), 1, true) then
+
           local name = subject:match(":%s*(.+)$")
           e = { kind = "expired", item = name, id = idByName(name) }
         elseif ownCharacter(sender) and ownCharacter(sender) ~= C.charKey then
@@ -126,29 +298,175 @@ local function scanInbox(force)
         end
         if e and not wait then
           e.t = now; e.char = C.charKey
+
+          e.mk = key .. "#" .. nth
+          e.ma = newMail[i].at
           if C.LedgerFromMail then pcall(C.LedgerFromMail, e) end
           if e.kind == "sale" and C.OnFarmItemSold then pcall(C.OnFarmItemSold, e) end
           table.insert(led.entries, e)
           while #led.entries > 3000 do table.remove(led.entries, 1) end
         end
-        if not wait then led.seen[key] = now; led.seenN[key] = have + 1 end
+        if not wait then
+          led.seen[key] = now; led.seenN[key] = nth; groups[g].count[arrived] = nth
+          led.at[key] = type(led.at[key]) == "table" and led.at[key] or {}
+          led.at[key][nth] = newMail[i].at
+          newMail[i].rec = true
+        end
       end
     end
   end
-  -- forget dedupe keys older than the mail lifetime
-  for k, t in pairs(led.seen) do if now - t > (MAIL_DAYS + 1) * 86400 then led.seen[k] = nil; led.seenN[k] = nil end end
+
+  for k, t in pairs(led.seen) do if now - t > (MAIL_DAYS + 1) * 86400 then led.seen[k] = nil; led.seenN[k] = nil; if led.at then led.at[k] = nil end end end
 end
--- 2.5.10 (Taylor's saved data: 635 listings, not one sale or expiry ever recorded): a failure here
--- was silent. Say it once, and /kina mailcheck shows what the mailbox looks like to Kina.
--- 2.5.26: taking a mail (one click or Open All) reads it first, while it's still in the inbox
+
+
+
 local function onTake(i)
   if type(i) ~= "number" then return end
   local ok, err = pcall(scanInbox, { [i] = true })
   if not ok and not C._mailErr then C._mailErr = err end
+  pcall(mailTaken, i)
 end
 for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem", "TakeInboxItem" }) do
   if hooksecurefunc and type(rawget(_G, fn)) == "function" then pcall(hooksecurefunc, fn, onTake) end
 end
+
+local codSeen = {}
+local function codTake(i)
+  if not (GetInboxHeaderInfo and i) then return end
+  local h = { GetInboxHeaderInfo(i) }
+  local cod = tonumber(h[6]) or 0
+  if cod <= 0 then return end
+  local key = tostring(h[3]) .. "|" .. tostring(h[4]) .. "|" .. tostring(h[7])
+  if codSeen[key] then return end
+
+
+  local items = {}
+  for j = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
+    local id, n
+    if GetInboxItem then local _, iid, _, cnt = GetInboxItem(i, j); id, n = tonumber(iid), tonumber(cnt) end
+    if not id and GetInboxItemLink then id = C.ItemIDFromLink(GetInboxItemLink(i, j)) end
+    if id then items[#items + 1] = { id = id, n = math.max(1, n or 1) } end
+  end
+  if #items == 0 then return end
+  codSeen[key] = true
+  local B = C.Batches
+  local w, sum, all = {}, 0, true
+  for k, it in ipairs(items) do w[k] = B and B.PriceNow and B.PriceNow(it.id); if not w[k] then all = false end end
+  for k, it in ipairs(items) do w[k] = all and (w[k] * it.n) or it.n; sum = sum + w[k] end
+  for k, it in ipairs(items) do
+    local share = math.floor(cod * w[k] / math.max(1, sum) + 0.5)
+    C.AddTrade({ kind = "ahbuy", id = it.id, qty = it.n, total = -share, each = share / it.n, via = "cod", who = h[3] })
+  end
+end
+for _, fn in ipairs({ "AutoLootMailItem", "TakeInboxItem" }) do
+  if hooksecurefunc and type(rawget(_G, fn)) == "function" then pcall(hooksecurefunc, fn, function(i) pcall(codTake, i) end) end
+end
+C.LedgerCODTake = codTake
+
+
+
+local function noteMailbox()
+  if not (GetInboxNumItems and GetInboxHeaderInfo and C.db and C.charKey) then return end
+  local shown, total = GetInboxNumItems()
+  shown = tonumber(shown) or 0
+  local money, exp, soon = 0, 0, nil
+  for i = 1, shown do
+    local _, _, _, _, m, _, daysLeft = GetInboxHeaderInfo(i)
+    m = tonumber(m) or 0
+    if m > 0 then
+      money = money + m
+      if daysLeft and daysLeft < 3 then exp = exp + 1; soon = math.min(soon or 99, daysLeft) end
+    end
+  end
+  total = tonumber(total) or shown
+  if not C.db.mailSince then C.db.mailSince = C.Now() end
+  C.db.mailbox = type(C.db.mailbox) == "table" and C.db.mailbox or {}
+  C.db.mailbox[C.charKey] = { t = C.Now(), money = money, n = total, more = total > shown and (total - shown) or nil,
+    exp = exp > 0 and exp or nil, soon = soon }
+  if C.Widget and C.Widget.RefreshMail then pcall(C.Widget.RefreshMail) end
+end
+C.On("MAIL_INBOX_UPDATE", function() pcall(noteMailbox) end)
+
+
+
+
+function C.MailGold()
+  local now, cut = C.Now(), (C.settings and C.settings.ahCut) or 0.05
+  local box = C.db and type(C.db.mailbox) == "table" and C.db.mailbox or {}
+  local held = C.db and type(C.db.ahHeld) == "table" and C.db.ahHeld or {}
+  local chars, byKey, onway = {}, {}, {}
+
+
+
+
+  local since = C.db and tonumber(C.db.mailSince)
+  if not since then
+    for _, b in pairs(box) do if type(b) == "table" and tonumber(b.t) and (not since or b.t < since) then since = b.t end end
+    since = since or now
+    if C.db then C.db.mailSince = since end
+  end
+  local function charOf(ck)
+    local c = byKey[ck]
+    if not c then
+      local rec = C.db and C.db.chars and C.db.chars[ck]
+      c = { ck = ck, name = tostring(ck):match("^([^%-]+)") or tostring(ck), class = rec and rec.class,
+        money = 0, est = 0, n = 0 }
+      byKey[ck] = c; chars[#chars + 1] = c
+    end
+    return c
+  end
+  for ck, b in pairs(box) do
+    if type(b) == "table" and b.t then
+      local c = charOf(ck)
+      c.money, c.n, c.read, c.exp, c.soon, c.more = tonumber(b.money) or 0, tonumber(b.n) or 0, b.t, b.exp, b.soon, b.more
+    end
+  end
+  for ck, snap in pairs(held) do
+    if type(snap) == "table" and snap.t and now - snap.t < 30 * 86400 then
+      local read = type(box[ck]) == "table" and tonumber(box[ck].t) or since
+      local B = C.Batches
+      for _, s in ipairs(B and B.SalesOf and B.SalesOf(snap) or {}) do
+        local id, n, at = s.id, tonumber(s.n) or 0, tonumber(s.at) or 0
+        if n > 0 and at > read then
+          local bo = tonumber(s.bo) or 0
+          local each = B.SoldEach and B.SoldEach(id, bo > 0 and { bo, s.bon or bo * n } or nil, n) or nil
+
+          local net = math.floor(n * (each or 0) * (1 - cut) + n * (B.DepositBack and B.DepositBack(id, ck) or 0))
+          if at <= now then
+
+            local c = charOf(ck); c.est = c.est + net
+          else
+            local same
+            for _, o in ipairs(onway) do if o.ck == ck and o.id == id and math.abs(o.at - at) < 300 then same = o; break end end
+            if same then same.n, same.money, same.at = same.n + n, same.money + net, math.min(same.at, at)
+            else onway[#onway + 1] = { ck = ck, id = id, n = n, money = net, at = at } end
+          end
+        end
+      end
+    end
+  end
+
+  for ck, snap in pairs(held) do
+    if type(snap) == "table" and snap.t and now - snap.t < 30 * 86400 and type(snap.live) == "table" then
+      local read = type(box[ck]) == "table" and tonumber(box[ck].t) or since
+      local B = C.Batches
+      for _, a in ipairs(snap.live) do
+        local bid, ends = type(a) == "table" and tonumber(a.bid) or 0, type(a) == "table" and tonumber(a.ends) or nil
+        if bid > 0 and ends and ends > read then
+          local q = tonumber(a.q) or 1
+          local net = math.floor(bid * (1 - cut) + q * (B and B.DepositBack and B.DepositBack(a.id, ck) or 0))
+          if ends <= now then local c = charOf(ck); c.est = c.est + net
+          else onway[#onway + 1] = { ck = ck, id = a.id, n = q, money = net, at = ends } end
+        end
+      end
+    end
+  end
+  table.sort(onway, function(a, b) return a.at < b.at end)
+  table.sort(chars, function(a, b) return (a.money + a.est) > (b.money + b.est) end)
+  return { chars = chars, byKey = byKey, onway = onway }
+end
+
 C.On("MAIL_INBOX_UPDATE", function()
   local ok, err = pcall(scanInbox)
   if not ok and not C._mailErr then C._mailErr = err; C.Print("Kina couldn't read your auction mail: " .. tostring(err) .. " (please send this to the Kina dev)") end
@@ -167,9 +485,9 @@ function C.MailCheck()
   C.Print("  read: " .. (ok and "ok" or ("error " .. tostring(err))) .. "; mails recorded so far: " .. seen .. ", entries: " .. #(led.entries or {}))
 end
 
------------------------------------------------------------------- outgoing transfers
--- While the mail window is open, remember what is attached and to whom; when the
--- postage is charged (a money drop), the mail was sent.
+
+
+
 local mailOpen, pending = false, nil
 local watcher = CreateFrame("Frame")
 watcher:Hide()
@@ -189,7 +507,7 @@ C.GuardScript(watcher, "OnUpdate", "Ledger:95", function(_, el)
   local money = GetSendMailMoney and GetSendMailMoney() or 0
   if n > 0 or money > 0 then pending = { to = to, items = items, n = n, money = money, money0 = GetMoney() }
   elseif pending and GetMoney() >= pending.money0 then
-    -- attachments cleared without postage: not sent (cancelled)
+
     pending = nil
   end
 end)
@@ -201,91 +519,63 @@ C.On("PLAYER_MONEY", function()
   if spent <= 0 then return end
   local p = pending; pending = nil
   local toChar = ownCharacter(p.to)
-  if not toChar or toChar == C.charKey then return end
+  if not toChar then
+
+    for id, n in pairs(p.items) do C.AddTrade({ kind = "mailout", id = id, qty = n, total = 0, who = p.to }) end
+    return
+  end
+  if toChar == C.charKey then return end
   local value = 0
   for id, n in pairs(p.items) do value = value + (select(2, C.BestRoute(id, n)) or 0) * n end
   table.insert(L().transfers, { t = C.Now(), from = C.charKey, to = toChar, items = p.items, value = value, money = p.money })
   C.Print(string.format("transfer to %s recorded: %s of items (credited to %s).", toChar, C.Money(value), C.charKey))
 end)
 
------------------------------------------------------------------- reports
--- Per item: units sold, net received, units bought, cost, realized profit.
--- Items you never bought (farmed) carry no cost; bought items use average cost.
-function C.LedgerItems(days)
-  local cutoff = days and (C.Now() - days * 86400) or 0
-  local by = {}
-  for _, e in ipairs(L().entries) do
-    if e.t >= cutoff and (e.kind == "sale" or e.kind == "buy" or e.kind == "expired") then
-      local key = e.id or e.item or "?"
-      local r = by[key]
-      if not r then r = { id = e.id, item = e.item, sold = 0, net = 0, bought = 0, cost = 0, expired = 0, last = 0 }; by[key] = r end
-      if e.kind == "sale" then r.sold = r.sold + (e.qty or 1); r.net = r.net + (e.net or 0)
-      elseif e.kind == "buy" then r.bought = r.bought + (e.qty or 1); r.cost = r.cost + (e.cost or 0)
-      else r.expired = r.expired + 1 end
-      r.last = math.max(r.last, e.t)
+
+
+C.LEDGER_MAX = 25000
+
+
+function C.TrimTrades(list)
+  local max = C.LEDGER_MAX or 25000
+  if #list <= max then return end
+  local target = math.floor(max * 0.95)
+  local keep = {}
+  for _, e in ipairs(list) do
+    if e.kind == "craft" and e.id then
+      keep[e.id] = true
+      for mat in pairs(type(e.used) == "table" and e.used or {}) do keep[mat] = true end
     end
   end
-  local out = {}
-  for _, r in pairs(by) do
-    local avg = r.bought > 0 and (r.cost / r.bought) or 0
-    r.profit = r.net - avg * math.min(r.sold, r.bought > 0 and r.sold or 0)
-    r.sellThrough = (r.sold + r.expired > 0) and r.sold / (r.sold + r.expired) or nil
-    out[#out + 1] = r
+  local out, drop = {}, #list - target
+  for _, e in ipairs(list) do
+    if drop > 0 and (e.kind == "vendorsale" or e.kind == "vendorbuy") and not keep[e.id] then drop = drop - 1
+    else out[#out + 1] = e end
   end
-  table.sort(out, function(a, b) return a.last > b.last end)
-  return out
+  local cut = math.max(0, #out - target)
+  for i = 1, #list do list[i] = nil end
+  for i = cut + 1, #out do list[#list + 1] = out[i] end
 end
 
--- Per character: AH net, AH spend, value sent to / received from your alts.
-function C.LedgerByCharacter(days)
-  local cutoff = days and (C.Now() - days * 86400) or 0
-  local by = {}
-  local function row(k) by[k] = by[k] or { char = k, net = 0, spent = 0, sent = 0, received = 0 }; return by[k] end
-  for _, e in ipairs(L().entries) do
-    if e.t >= cutoff then
-      if e.kind == "sale" then row(e.char).net = row(e.char).net + (e.net or 0)
-      elseif e.kind == "buy" then row(e.char).spent = row(e.char).spent + (e.cost or 0) end
-    end
-  end
-  for _, tr in ipairs(L().transfers) do
-    if tr.t >= cutoff then
-      row(tr.from).sent = row(tr.from).sent + tr.value
-      row(tr.to).received = row(tr.to).received + tr.value
-    end
-  end
-  local out = {}
-  for _, r in pairs(by) do
-    -- production = what this character earned plus what it handed to alts
-    r.produced = r.net - r.spent + r.sent - r.received
-    out[#out + 1] = r
-  end
-  table.sort(out, function(a, b) return a.produced > b.produced end)
-  return out
-end
 
------------------------------------------------------------------- trade log
--- 2.5.32: room for both PCs' trades (Kina Sync brings the other PC's)
-C.LEDGER_MAX = 8000
--- Every trade as it happens, kept 5000 trades (8000 since 2.5.32):
---   AH buys and posts   hooked when you (or ForeverForge's sniper) click Buy / Post;
---                       the price is the gold that actually left your bags
---   AH sales, expiries  from the auction mail (and buys again, if the click was missed)
---   vendor sales/buys   bag + gold changes while a merchant is open
---   disenchants         which item went in and what came out
+
+
+
+
 local function T()
   local led = L(); led.trades = led.trades or {}; return led.trades
 end
 local function addTrade(e)
   e.t = e.t or C.Now(); e.char = e.char or C.charKey
   local list = T(); list[#list + 1] = e
-  while #list > (C.LEDGER_MAX or 8000) do table.remove(list, 1) end
+  if #list > (C.LEDGER_MAX or 25000) then C.TrimTrades(list) end
   if C.OnLedger then pcall(C.OnLedger) end
   return e
 end
 
--- Crafting: "You create: [Rough Dynamite]x2." The recipe's reagents were used up, so
--- their cost moves onto what you made (a flip of the mats ends here, the crafted item
--- carries their cost until it sells).
+
+
+
 local function pat(fmt)
   if type(fmt) ~= "string" then return nil end
   local p = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
@@ -299,29 +589,46 @@ local function recipeFor(id)
     for spell, r in pairs(C.RecipeCatalog and C.RecipeCatalog() or {}) do
       if r.out and r.reagents then
         local cur = outIndex[r.out]
-        -- prefer a recipe you know
+
         if not cur or (C.IsKnown and C.IsKnown(spell) and not (C.IsKnown(cur.spell))) then outIndex[r.out] = r end
       end
     end
   end
   return outIndex[id]
 end
+C.RecipeForItem = recipeFor
+
+
+local profOpen, profClosedAt = false, -1e9
+for _, ev in ipairs({ "TRADE_SKILL_SHOW", "CRAFT_SHOW" }) do C.On(ev, function() profOpen = true end) end
+for _, ev in ipairs({ "TRADE_SKILL_CLOSE", "CRAFT_CLOSE" }) do C.On(ev, function() profOpen = false; profClosedAt = GetTime and GetTime() or 0 end) end
+local function profRecent() return profOpen or ((GetTime and GetTime() or 0) - profClosedAt) < 30 end
+
+local lastCast
+C.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
+  if unit == "player" and spell then lastCast = { spell = spell, t = GetTime and GetTime() or 0 } end
+end)
 C.On("CHAT_MSG_LOOT", function(_, text)
   if type(text) ~= "string" then return end
   CREATE = CREATE or { { pat(LOOT_ITEM_CREATED_SELF_MULTIPLE or "You create: %sx%d."), true }, { pat(LOOT_ITEM_CREATED_SELF or "You create: %s.") } }
   for _, p in ipairs(CREATE) do
-    local link, n = p[1] and text:match(p[1])
+    local link, n; if p[1] then link, n = text:match(p[1]) end
     if link then
       local id = C.ItemIDFromLink(link)
       n = p[2] and tonumber(n) or nil
-      -- 2.5.25 (Taylor: 118 Iron Grenade crafts were logged as 118 grenades; they made 298): Forever's
-      -- line didn't match the game's "x%d" pattern, so the count fell back to 1. Read it off the
-      -- line itself: "...|h|rx3." or "... x3."
+
+
+
       if not n then n = tonumber(text:match("|r%s*[xX×]%s*(%d+)") or text:match("%]%s*[xX×]%s*(%d+)") or text:match("[xX×](%d+)%.?%s*$")) end
       n = n or 1
-      local r = id and recipeFor(id)
+      local r
+      if id and lastCast and ((GetTime and GetTime() or 0) - lastCast.t) < 5 then
+        local rc = C.RecipeCatalog and C.RecipeCatalog()[lastCast.spell]
+        if rc and rc.out == id and rc.reagents then r = rc end
+      end
+      r = r or (id and recipeFor(id))
       if r then
-        -- one "You create" line is one craft: learn what a craft of it really makes
+
         if r.nMax or (r.n or 1) % 1 ~= 0 then
           C.db.yield = C.db.yield or {}
           local y = C.db.yield[id] or { n = 0, avg = 0 }
@@ -331,7 +638,18 @@ C.On("CHAT_MSG_LOOT", function(_, text)
         end
         local used = {}
         for mat, q in pairs(r.reagents) do used[mat] = q end
-        addTrade({ kind = "craft", id = id, qty = n, used = used, y = 1 })
+
+        local pr
+        local pn = C.Batches and C.Batches.PriceNow
+        if pn then pr = {}; for mat in pairs(used) do pr[mat] = pn(mat) end end
+        addTrade({ kind = "craft", id = id, qty = n, used = used, pr = pr, y = 1 })
+      elseif id and profRecent() then
+
+        C.unknownCraftSaid = C.unknownCraftSaid or {}
+        if not C.unknownCraftSaid[id] then
+          C.unknownCraftSaid[id] = true
+          C.Print("didn't log that craft (" .. tostring(link) .. "): open your profession window once so Kina learns the recipe and its materials.")
+        end
       end
       return
     end
@@ -339,10 +657,10 @@ C.On("CHAT_MSG_LOOT", function(_, text)
 end)
 C.AddTrade = addTrade
 function C.Trades() return T() end
--- 2.5.25: crafts logged before the count fix, of recipes that make a range (Iron Grenade 2-4), were
--- logged as making one each. Once, they're set to the recipe's average, marked as estimated (y = 0).
+
+
 function C.FixCraftCounts()
-  -- 2.5.26: fixed-yield recipes too (Thorium Shells make 200; they were recorded as 1)
+
   if not C.db or C.db.craftCountFix2526 then return 0 end
   local cat = C.RecipeCatalog and C.RecipeCatalog()
   if not cat or not next(cat) then return 0 end
@@ -356,8 +674,8 @@ function C.FixCraftCounts()
   C.db.craftCountFix2525 = true; C.db.craftCountFix2526 = true
   return fixed
 end
--- 2.5.26: sales recorded before the fix say 0 sold (the count sat in "gross"), and each taken mail
--- left a second copy worth 0. Repair them once.
+
+
 function C.FixSaleCounts()
   if not C.db or C.db.saleCountFix2526 then return 0 end
   local list, fixed, keep = T() or {}, 0, {}
@@ -385,8 +703,8 @@ function C.FixSaleCounts()
   if C.Batches and C.Batches.Forget then C.Batches.Forget() end
   return fixed
 end
--- 2.5.34: posts of items that don't stack were kept at the price over the number posted, and a
--- sale of one was read as several. Repaired once.
+
+
 function C.FixSingleSales()
   if not C.db or C.db.singleSaleFix2534 then return 0 end
   local fixed = 0
@@ -400,7 +718,164 @@ function C.FixSingleSales()
   if C.Batches and C.Batches.Forget then C.Batches.Forget() end
   return fixed
 end
-C.On("PLAYER_LOGIN", function() if C.After then C.After(15, function() pcall(C.FixCraftCounts); pcall(C.FixSaleCounts); pcall(C.FixSingleSales) end) end end)
+
+
+function C.FixTwinSales()
+  if not C.db or C.db.twinSaleFix260 then return 0 end
+  local list = T() or {}
+  local drop, fixed = {}, 0
+  local mine = {}
+  for i, e in ipairs(list) do
+    if e.kind == "ahsale" and not e.pc and not e.mk then mine[#mine + 1] = i end
+  end
+  for i, e in ipairs(list) do
+    if e.kind == "ahsale" and e.pc and not e.mk then
+      for _, j in ipairs(mine) do
+        local m = list[j]
+        if not drop[j] and m.id == e.id and m.qty == e.qty and m.gross == e.gross and m.cut == e.cut and m.deposit == e.deposit
+            and (m.total or 0) == (e.total or 0) and math.abs((m.t or 0) - (e.t or 0)) <= 12 * 3600 then
+          drop[i] = true; fixed = fixed + 1; break
+        end
+      end
+    end
+  end
+  if fixed > 0 then
+    local keep = {}
+    for i, e in ipairs(list) do if not drop[i] then keep[#keep + 1] = e end end
+    for i = #list, 1, -1 do list[i] = nil end
+    for i, e in ipairs(keep) do list[i] = e end
+  end
+  C.db.twinSaleFix260 = true
+  if C.Batches and C.Batches.Forget then C.Batches.Forget() end
+  return fixed
+end
+
+function C.DayPrice(id, t)
+  local h = id and C.market and C.market.history and C.market.history[id]
+  local d = math.floor((t or (C.Now and C.Now()) or 0) / 86400)
+  for b = 0, 7 do
+    local pt = h and h[d - b]
+    local v = type(pt) == "table" and tonumber(pt[1])
+    if v and v > 0 and v < 1e10 then return v end
+  end
+  local mi = C.MarketItem and C.MarketItem(id)
+  return mi and mi.m and mi.m > 0 and mi.m or nil
+end
+
+
+
+
+
+
+function C.FixZeroBuys()
+  if not C.db or C.db.zeroBuyFix2815 then return 0 end
+  local list = T() or {}
+  local drop, fixed = {}, 0
+  for i, e in ipairs(list) do
+    if e.kind == "ahbuy" and (tonumber(e.qty) or 1) <= 0 then
+      local cost = -(tonumber(e.total) or 0)
+      if e.late then
+        local placed = false
+        for j = i - 1, math.max(1, i - 400), -1 do
+          local x = list[j]
+          if x.kind == "ahbuy" and x.id == e.id and not x.late and (tonumber(x.qty) or 0) > 0 and (e.t or 0) - (x.t or 0) <= 86400 then
+            local room = -(x.total or 0) - (x.partSum or 0)
+            if cost <= room + 1 then x.partSum = (x.partSum or 0) + cost; placed = true; break end
+          end
+        end
+        if not placed then
+          local p = C.DayPrice(e.id, e.t)
+          if p and p > 0 and cost >= p * 0.5 then
+            e.qty = math.max(1, math.floor(cost / p + 0.5)); e.each = cost / e.qty; e.qtyEst = true
+          else placed = true end
+        end
+        if placed then drop[i] = true end
+      else
+        if C.SingleItem(e.id) then e.qty = 1
+        else
+          local p = C.DayPrice(e.id, e.t)
+          e.qty = (p and p > 0) and math.max(1, math.floor(cost / p + 0.5)) or 1
+          e.qtyEst = true
+        end
+        e.each = cost / e.qty
+      end
+      fixed = fixed + 1
+    end
+  end
+  if next(drop) then
+    local keep = {}
+    for i, e in ipairs(list) do if not drop[i] then keep[#keep + 1] = e end end
+    for i = #list, 1, -1 do list[i] = nil end
+    for i, e in ipairs(keep) do list[i] = e end
+  end
+  C.db.zeroBuyFix2815 = true
+  if C.Batches and C.Batches.Forget then C.Batches.Forget() end
+  return fixed
+end
+
+
+
+
+
+function C.FixDoubleMail()
+  if not C.db then return 0 end
+  local list = T() or {}
+  local first, drop, fixed = {}, {}, 0
+  local function listedAt(i, e, pe)
+    local n = 0
+    for j = i, 1, -1 do
+      local x = list[j]
+      if (e.t or 0) - (x.t or 0) > 3 * 86400 then break end
+      if x.kind == "post" and x.id == e.id and x.char == e.char and math.abs((tonumber(x.each) or 0) - pe) <= math.max(0.5, pe * 0.00001) then n = n + math.max(1, x.qty or 1) end
+    end
+    return n
+  end
+  for i, e in ipairs(list) do
+    if e.kind == "ahsale" and e.mk and not e.ma then
+      local g, slot, _, ck = mailMark(e.mk)
+      if g then
+        local k = g .. "|" .. ck
+        first[k] = first[k] or {}
+        for _, f in ipairs(first[k]) do
+          local x = list[f.i]
+          local gap = (e.t or 0) - (x.t or 0)
+          if not f.twin and slot == f.slot + 1 and gap > 0 and gap <= 300
+              and x.qty == e.qty and x.cut == e.cut and x.deposit == e.deposit and (tonumber(x.gross) or 0) > (tonumber(x.cut) or 0)
+              and ((e.total or 0) <= 0 or x.gross == e.gross) then
+            local q = math.max(1, e.qty or 1)
+            local pe, sold = x.gross / q, q
+            for j = i - 1, 1, -1 do
+              local y = list[j]
+              if (e.t or 0) - (y.t or 0) > 3 * 86400 then break end
+              if y.kind == "ahsale" and y.id == e.id and y.char == e.char and not drop[j]
+                  and math.abs((tonumber(y.gross) or 0) / math.max(1, y.qty or 1) - pe) <= math.max(0.5, pe * 0.00001) then sold = sold + math.max(1, y.qty or 1) end
+            end
+            local up = listedAt(i, e, pe)
+            local copyOf = up > 0 and sold > up
+            if copyOf then f.twin = true; drop[i] = true; fixed = fixed + 1; break end
+          end
+        end
+        if not drop[i] then table.insert(first[k], { i = i, slot = slot }) end
+      end
+    end
+  end
+  if fixed > 0 then
+    local gone, keep = {}, {}
+    for i, e in ipairs(list) do if drop[i] then gone[tostring(e.mk)] = true else keep[#keep + 1] = e end end
+    for i = #list, 1, -1 do list[i] = nil end
+    for i, e in ipairs(keep) do list[i] = e end
+    local ents = C.db.ledger and C.db.ledger.entries
+    if type(ents) == "table" then
+      for i = #ents, 1, -1 do
+        local e = ents[i]
+        if e.kind == "sale" and e.mk and gone[tostring(e.mk) .. "|" .. tostring(e.char or C.charKey)] then table.remove(ents, i) end
+      end
+    end
+    if C.Batches and C.Batches.Forget then C.Batches.Forget() end
+  end
+  return fixed
+end
+C.On("PLAYER_LOGIN", function() if C.After then C.After(15, function() pcall(C.FixCraftCounts); pcall(C.FixSaleCounts); pcall(C.FixSingleSales); pcall(C.FixTwinSales); pcall(C.FixZeroBuys); pcall(C.FixDoubleMail) end) end end)
 
 local function snap()
   local s = {}
@@ -413,7 +888,7 @@ local function itemFromLocation(loc)
   return ok and id or nil
 end
 
--- AH: what was clicked, matched to the gold that left (oldest first)
+
 local ahOpen, pending, lastKey, lastKeyAt = false, {}, nil, nil
 local function hook(name, fn)
   if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse[name]) == "function" then
@@ -424,9 +899,9 @@ local function now() return GetTime and GetTime() or 0 end
 local function remember(itemKey) if type(itemKey) == "table" and itemKey.itemID then lastKey, lastKeyAt = itemKey.itemID, now() end end
 hook("SendSearchQuery", remember)
 hook("SendSellSearchQuery", remember)
--- Which item a single-listing buy is: ask the auction house about that listing;
--- only if it won't say, use the item you searched for in the last minute. The
--- purchase mail corrects it either way (C.LedgerFromMail).
+
+
+
 hook("PlaceBid", function(auctionID, amount)
   local id, guess
   local AH = C_AuctionHouse
@@ -443,9 +918,9 @@ hook("ConfirmCommoditiesPurchase", function(itemID, qty)
   pending[#pending + 1] = { kind = "ahbuy", id = itemID, qty = qty or 1, at = now() }
 end)
 hook("PostItem", function(loc, duration, qty, bid, buyout)
-  -- 2.5.34 (Taylor's Goblin Jumper Cables XL: listed 4 at 15g 74s, Kina kept 3g 93s each, then
-  -- read one 14g 87s sale as 4 sold): an item that doesn't stack posts one auction each at the price
-  -- you set, so the price is each one's
+
+
+
   local id = itemFromLocation(loc)
   local each = (buyout and buyout > 0) and buyout or bid
   if each and not C.SingleItem(id) then each = each / math.max(1, qty or 1) end
@@ -458,7 +933,7 @@ local ahMoney
 C.On("AUCTION_HOUSE_SHOW", function() ahOpen = true; ahMoney = GetMoney(); pending = {} end)
 C.On("AUCTION_HOUSE_CLOSED", function() ahOpen = false; pending = {} end)
 
--- vendor: bag + gold changes while a merchant window is open
+
 local merchant, vBags, vMoney, vQueued = false, nil, nil, false
 local vWait = 0
 local function vendorCheck()
@@ -466,8 +941,8 @@ local function vendorCheck()
   if not merchant or not vBags then return end
   local nowBags, money = snap(), GetMoney()
   local delta = money - vMoney
-  -- the game can update your bags a moment before your gold (or the other way
-  -- round): wait for both before deciding, or the sale is never recorded
+
+
   do
     local lostAny, gainedAny = false, false
     for id, n in pairs(vBags) do if n > (nowBags[id] or 0) then lostAny = true; break end end
@@ -503,7 +978,7 @@ C.On("MERCHANT_SHOW", function() merchant = true; vBags = snap(); vMoney = GetMo
 C.On("MERCHANT_CLOSED", function() merchant = false; vBags = nil end)
 C.On("BAG_UPDATE_DELAYED", vendorQueue)
 
--- gold changes: AH clicks are confirmed here
+
 C.On("PLAYER_MONEY", function()
   vendorQueue()
   if not ahOpen then return end
@@ -512,7 +987,7 @@ C.On("PLAYER_MONEY", function()
   ahMoney = money
   if delta >= 0 then return end
   local t = now()
-  while pending[1] and t - pending[1].at > 30 do table.remove(pending, 1) end -- never went through
+  while pending[1] and t - pending[1].at > 30 do table.remove(pending, 1) end
   if not pending[1] then return end
   local pick = 1
   for i, p in ipairs(pending) do if p.amount and p.amount == -delta then pick = i; break end end
@@ -520,45 +995,131 @@ C.On("PLAYER_MONEY", function()
   if p.kind == "post" then
     addTrade({ kind = "post", id = p.id, qty = p.qty, each = p.each, deposit = -delta, total = delta,
       hours = ({ 2, 8, 24 })[p.duration or 1] })
-    if C.SessionPosted then C.SessionPosted(p.id, p.qty or 1) end -- listed during a farm: still yours
+
+    local okf, fl = pcall(function() return C.CraftPrices.FloorFor(p.id) end)
+
+    C.floorWarned = C.floorWarned or {}
+    local wt = GetTime and GetTime() or 0
+    if okf and fl and p.each and p.each > 0 and p.each < fl and (wt - (C.floorWarned[p.id] or -1e9)) > 60 then
+      C.floorWarned[p.id] = wt
+      local MU = C.CraftPrices.MoneyUnit
+      C.Print("|cffff6a5alisted " .. tostring((C.Item(p.id) or {}).name or "that") .. " at " .. MU(p.each) .. " each, below break-even (" .. MU(fl) .. "). Each one that sells loses money: cancel and wait out the cheaper seller.|r")
+    end
+    if C.SessionPosted then C.SessionPosted(p.id, p.qty or 1) end
   else
     addTrade({ kind = "ahbuy", id = p.id, guess = p.guess, qty = p.qty, total = delta, each = -delta / math.max(1, p.qty) })
   end
 end)
 
--- mail: AH sales and expiries; a buy only if the click wasn't already recorded
+
 function C.LedgerFromMail(e)
+  if e.kind == "outbid" then
+    local mk = e.mk and (tostring(e.mk) .. "|" .. tostring(e.char or C.charKey))
+    local list = T()
+    if mk then for i = #list, math.max(1, #list - 3000), -1 do if list[i].mk == mk then return end end end
+    addTrade({ kind = "outbid", id = e.id, item = e.item, qty = 1, total = e.money or 0, each = e.money or 0, mk = mk, ma = e.ma })
+    return
+  end
   if e.kind == "sale" then
+
+    local mk = e.mk and (tostring(e.mk) .. "|" .. tostring(e.char or C.charKey))
+    if mk then
+      local list = T()
+      for i = #list, math.max(1, #list - 3000), -1 do if list[i].mk == mk then return end end
+    end
     addTrade({ kind = "ahsale", id = e.id, item = e.item, qty = e.qty, total = e.net or 0, each = (e.net or 0) / math.max(1, e.qty or 1),
-      gross = e.gross, cut = e.cut, deposit = e.deposit, who = e.who })
+      gross = e.gross, cut = e.cut, deposit = e.deposit, who = e.who, mk = mk, ma = e.ma })
     if C.SessionPosted then C.SessionPosted(e.id, -(e.qty or 1)) end
   elseif e.kind == "expired" then
-    addTrade({ kind = "expired", id = e.id, item = e.item, qty = 1, total = 0 })
+    local mk = e.mk and (tostring(e.mk) .. "|" .. tostring(e.char or C.charKey))
+    if mk then
+      local list = T()
+      for i = #list, math.max(1, #list - 3000), -1 do if list[i].mk == mk then return end end
+    end
+    addTrade({ kind = "expired", id = e.id, item = e.item, qty = 1, total = 0, mk = mk, ma = e.ma })
+
+
+    pcall(function()
+      local CP = C.CraftPrices
+      local fl = e.id and CP and CP.FloorFor and CP.FloorFor(e.id)
+      local mi = fl and C.MarketItem and C.MarketItem(e.id)
+
+
+      local own = C.market and C.market.items and C.market.items[e.id]
+      local mineN = own and (own.mine or 0) or 0
+      local cheapest = mi and ((mineN > 0 and own.om) or mi.m)
+      local alone = mineN > 0 and not own.om and C.market.omOK
+      C.relistSaid = C.relistSaid or {}
+      local t = GetTime and GetTime() or 0
+      if cheapest and (t - (C.relistSaid[e.id] or -1e9)) > 600 then
+        C.relistSaid[e.id] = t
+        local nm = tostring(e.item or (C.Item(e.id) or {}).name or "it")
+        if CP.Age and CP.STALE and CP.Age(e.id) > CP.STALE then
+          C.Print("|cffffb030" .. nm .. " came back. Its price is from an old scan: scan the auction house before relisting (break-even " .. CP.MoneyUnit(fl) .. ").|r")
+        elseif alone and cheapest > fl then
+          C.Print("|cff7cfc00" .. nm .. " came back: relist at the same price, " .. CP.MoneyUnit(cheapest) .. " (you're the only seller).|r")
+        elseif cheapest > fl then C.Print("|cff7cfc00" .. nm .. " came back: relist at " .. CP.MoneyUnit(cheapest - math.min(1, cheapest * 0.01)) .. " (still above your break-even, " .. CP.MoneyUnit(fl) .. ").|r")
+        else C.Print("|cffffb030" .. nm .. " came back: hold. The cheapest is " .. CP.MoneyUnit(cheapest) .. ", below your break-even (" .. CP.MoneyUnit(fl) .. "): relisting now sells at a loss.|r") end
+      end
+    end)
     if C.SessionPosted then C.SessionPosted(e.id, -1e9) end
   elseif e.kind == "buy" then
     local list = T()
-    -- the mail names the real item: match the click by price (same item first,
-    -- then a click Kina put on the wrong item, which it now corrects)
+
+
+
+
+    local q = tonumber(e.qty)
+    if q and q <= 0 then q = nil end
+    local cost = tonumber(e.cost) or 0
+
+
     for pass = 1, 2 do
       for i = #list, math.max(1, #list - 400), -1 do
         local x = list[i]
-        if x.kind == "ahbuy" and not x.mailed and math.abs((x.total or 0) + (e.cost or 0)) <= 1
+        if x.kind == "ahbuy" and not x.mailed and (math.abs((x.total or 0) + (e.cost or 0)) <= 1 or (e.alt and math.abs((x.total or 0) + e.alt) <= 1))
           and ((pass == 1 and (x.id == nil or x.id == e.id)) or (pass == 2 and e.id and x.id ~= e.id)) then
           x.mailed = true
           if x.id ~= e.id then x.id, x.item, x.fixed = e.id, e.item, true end
-          -- the invoice's count is the real one (the click may have guessed 1)
-          if e.qty and e.qty ~= x.qty then x.qty = e.qty end
+
+          if q and q ~= x.qty then x.qty = q end
           x.each = -(x.total or 0) / math.max(1, x.qty or 1)
+          if C.Batches and C.Batches.Forget then C.Batches.Forget() end
           return
         end
       end
     end
-    addTrade({ kind = "ahbuy", id = e.id, item = e.item, qty = e.qty or 1, total = -(e.cost or 0), each = (e.cost or 0) / math.max(1, e.qty or 1), mailed = true, late = true })
+
+
+    if e.id then
+      local nowT = C.Now and C.Now() or 0
+      for i = #list, math.max(1, #list - 400), -1 do
+        local x = list[i]
+        if x.kind == "ahbuy" and x.id == e.id and not x.late and not x.mailed and (tonumber(x.qty) or 0) > 0 and nowT - (x.t or 0) <= 86400 then
+          local room = -(x.total or 0) - (x.partSum or 0)
+          if cost <= room + 1 then
+            x.partSum = (x.partSum or 0) + cost
+            if x.partSum >= -(x.total or 0) - 1 then x.mailed = true end
+            return
+          end
+        end
+      end
+    end
+
+
+
+    local est
+    if not q then
+      local p = C.DayPrice(e.id, C.Now and C.Now())
+      if not (p and p > 0 and cost >= p * 0.5) then return end
+      q, est = math.max(1, math.floor(cost / p + 0.5)), true
+    end
+    addTrade({ kind = "ahbuy", id = e.id, item = e.item, qty = q, total = -cost, each = cost / q, mailed = true, late = true, qtyEst = est })
   end
 end
 
--- One-time repair (0.11.0): AH buys Kina put on the wrong item (it guessed from
--- your last search) and the purchase mail then logged again under the right one.
+
+
 C.On("INIT", function()
   if C.db.ledgerFix0110 then return end
   C.db.ledgerFix0110 = true
@@ -580,9 +1141,9 @@ C.On("INIT", function()
   if fixed > 0 then C.Print(string.format("ledger: corrected %d auction buy%s that were logged under the wrong item.", fixed, fixed == 1 and "" or "s")) end
 end)
 
--- "Fix held items" (Ledger tab): flips the ledger says you still hold but that are
--- no longer in your bags, bank or AH listings were almost always sold to a vendor
--- while Kina missed it. Lists them and asks before marking them sold at vendor price.
+
+
+
 local function outstandingPosts(id)
   local cut, posted, gone = C.Now() - 2 * 86400, 0, 0
   for _, e in ipairs(T()) do
@@ -624,7 +1185,7 @@ function C.LedgerFixHeld()
     .. "\n\n(Items still in your mailbox would be counted too: collect your mail first.)", nil, list)
 end
 
--- disenchants: called by the loot reader for loot whose source is an item
+
 local deOpen, deSnap = {}, nil
 local spells = CreateFrame("Frame")
 if spells.RegisterUnitEvent then pcall(spells.RegisterUnitEvent, spells, "UNIT_SPELLCAST_SENT", "player") end
@@ -637,7 +1198,7 @@ function C.NoteDELoot(guid, kind, id, qty)
   if not e then
     local src
     if C_Item and C_Item.GetItemIDByGUID then local ok, v = pcall(C_Item.GetItemIDByGUID, guid); if ok then src = v end end
-    if not src and deSnap then -- the gear that left your bags since the cast
+    if not src and deSnap then
       local nowBags = snap()
       for bid, n in pairs(deSnap) do
         local r = C.Item(bid)
@@ -648,7 +1209,7 @@ function C.NoteDELoot(guid, kind, id, qty)
     if not (r and C.IsGear(r) and (r.q or 0) >= 2) then return false end
     e = addTrade({ kind = "disenchant", id = src, qty = 1, total = 0, out = {} })
     deOpen[guid] = e; deSnap = nil
-    -- learn Forever's real disenchant results (20+ per kind replace the guide's table)
+
     local key = C.DETierKey(r)
     C.db.deObs = C.db.deObs or {}
     local o = C.db.deObs[key] or { n = 0, mats = {} }
@@ -663,8 +1224,8 @@ function C.NoteDELoot(guid, kind, id, qty)
 end
 C.On("LOOT_CLOSED", function() for _, e in pairs(deOpen) do e.closed = true end end)
 
------------------------------------------------------------------- trade reports
--- Value of disenchant materials at today's prices (after the cut), or nil
+
+
 local function matsValue(out)
   local v, known = 0, true
   for mat, n in pairs(out or {}) do
@@ -675,14 +1236,14 @@ local function matsValue(out)
 end
 C.MatsValue = matsValue
 
--- Flips: per item you BOUGHT to make money (on the AH, or from a vendor and then
--- listed on the AH), everything that happened to it since. Vendor sales of loot,
--- repairs and the rest stay in the log (farming uses them) but aren't flips.
-local GAP = 10 * 60 -- a pause longer than this ends a trading stretch
+
+
+
+local GAP = 10 * 60
 function C.LedgerFlips(days)
   local cutoff = days and (C.Now() - days * 86400) or 0
   local list = T()
-  -- items bought from a vendor count only if you then listed or sold them on the AH
+
   local resold = {}
   for _, e in ipairs(list) do if e.id and (e.kind == "post" or e.kind == "ahsale") then resold[e.id] = true end end
   local by = {}
@@ -693,7 +1254,7 @@ function C.LedgerFlips(days)
       r.first = math.min(r.first, e.t); r.last = math.max(r.last, e.t); r.events[#r.events + 1] = e
     end
   end
-  -- crafts, oldest first: used mats are done (at their cost), the product takes that cost
+
   for _, e in ipairs(list) do
     if e.t >= cutoff and e.kind == "craft" and e.used then
       local cost = 0
@@ -735,13 +1296,13 @@ function C.LedgerFlips(days)
     r.matsNow, r.matsKnown = matsValue(r.mats)
     r.done = math.min(r.bought, r.de + r.vendorN + r.ahN + (r.crafted or 0))
     r.left = math.max(0, r.bought - r.done)
-    -- never "holding" more than you actually own (bags, bank, AH listings)
+
     if have then r.left = math.min(r.left, have[r.id] or 0) end
-    -- mats used in a craft: their cost went onto the crafted item (counted there)
+
     r.got = r.matsNow + r.vendor + r.ah + (r.craftCost or 0)
-    -- deposits you paid come off (a sale's mail already returns its deposit)
+
     r.result = r.got - r.avg * r.done - r.deposits
-    -- cash actually back from sales, apart from disenchant materials not sold yet
+
     r.realized = r.vendor + r.ah - r.avg * math.min(r.bought, r.vendorN + r.ahN) - r.deposits
     r.matsEstimate = r.matsNow
     r.roi = (r.done > 0 and r.avg > 0) and r.result / (r.avg * r.done) or nil
@@ -751,9 +1312,9 @@ function C.LedgerFlips(days)
   return out
 end
 
--- Time spent trading: every flip-related action, grouped into stretches (a gap of
--- 10+ minutes starts a new one); each stretch counts from its first action to its
--- last, plus 2 minutes. Returns hours.
+
+
+
 function C.TradeHours(flips)
   local times = {}
   for _, r in ipairs(flips) do for _, e in ipairs(r.events) do times[#times + 1] = e.t end end
@@ -766,4 +1327,30 @@ function C.TradeHours(flips)
   end
   if start then secs = secs + (prev - start) + 120 end
   return secs / 3600
+end
+
+
+
+
+local function worth(id)
+  local B = C.Batches
+  return (B and B.PriceNow and B.PriceNow(id)) or 1
+end
+function C.LedgerTradeWindow(t)
+  if type(t) ~= "table" then return end
+  local give, get = t.give or {}, t.get or {}
+  local function log(items, money, kind, sign)
+
+    local B, all = C.Batches, true
+    for _, it in ipairs(items) do if not (B and B.PriceNow and B.PriceNow(it.id)) then all = false end end
+    local function wt(it) return all and worth(it.id) * it.n or it.n end
+    local sum = 0
+    for _, it in ipairs(items) do sum = sum + wt(it) end
+    for _, it in ipairs(items) do
+      local share = math.floor(money * wt(it) / math.max(1, sum) + 0.5)
+      addTrade({ kind = kind, id = it.id, qty = it.n, total = sign * share, each = share / it.n, via = "trade", who = t.who })
+    end
+  end
+  if #give > 0 and #get == 0 and (t.theirs or 0) > 0 and (t.mine or 0) == 0 then log(give, t.theirs, "ahsale", 1)
+  elseif #get > 0 and #give == 0 and (t.mine or 0) > 0 and (t.theirs or 0) == 0 then log(get, t.mine, "ahbuy", -1) end
 end

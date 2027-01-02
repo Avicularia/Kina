@@ -1,67 +1,18 @@
--- Kina: farm ranker.
--- Ranks every mob you or the ForeverGuide community have looted by estimated gold
--- per hour, splitting NPC-paid money (coin, pickpocket) from item value.
--- ForeverGuide is read only; Kina never writes to it.
+-- Kina
+
+
 local _, C = ...
 
-local function fgData()
-  local db = rawget(_G, "ForeverGuideDB")
-  if type(db) ~= "table" or type(db.comm) ~= "table" then return nil end
-  return db
-end
 
--- Pool ForeverGuide community reports per npc: kills and notable item counts.
-local fgCache, fgStamp, fgBuilt
-local function fgPool()
-  do return {} end -- 0.11.0: ForeverGuide's community data is no longer used (drop data comes from the Wowhead Forever snapshot)
-  local db = fgData()
-  if not db then return {} end
-  -- ForeverGuide keeps adding community kills to the same table: rebuild every 5 min
-  if fgCache and fgStamp == db.comm and C.Now() - (fgBuilt or 0) < 300 then return fgCache end
-  fgBuilt = C.Now()
-  local pool = {}
-  -- your own characters' reports are already in your own loot records: skip them
-  local mine = {}
-  for key in pairs(C.db.chars or {}) do mine[(key:match("^([^%-]+)") or key):lower()] = true end
-  for npc, reporters in pairs(db.comm) do
-    if type(reporters) == "table" then
-      local p = { kills = 0, items = {} }
-      for who, rec in pairs(reporters) do
-        if type(rec) == "table" and type(rec.k) == "number" and not (type(who) == "string" and mine[(who:match("^([^%-]+)") or who):lower()]) then
-          p.kills = p.kills + rec.k
-          if type(rec.i) == "table" then
-            for id, n in pairs(rec.i) do p.items[id] = (p.items[id] or 0) + n end
-          end
-        end
-      end
-      if p.kills > 0 then pool[npc] = p end
-    end
-  end
-  for npc, r in pairs(db.npcloot or {}) do if pool[npc] and type(r) == "table" then pool[npc].nm = r.nm end end
-  -- drop sightings carry the mob name, map and coordinates
-  for _, byNpc in pairs(db.drops or {}) do
-    if type(byNpc) == "table" then
-      for key, d in pairs(byNpc) do
-        local npc = type(key) == "string" and tonumber(key:match("^c(%d+)$"))
-        local p = npc and pool[npc]
-        if p and type(d) == "table" then
-          p.nm = p.nm or d.nm
-          if d.m and not p.map then p.map, p.x, p.y = d.m, d.x, d.y end
-        end
-      end
-    end
-  end
-  fgCache, fgStamp = pool, db.comm
-  return pool
-end
-C.ForeverGuidePool = fgPool
+local function fgPool() return {} end
+C.CommunityPool = fgPool
 
--- The community pool Kina ranks with: for each mob, the biggest sample among your
--- ForeverGuide data and the data your Kina group shared (never added together: they
--- may contain the same reports).
+
+
+
 local merged, mergedKey
 local function poolFor()
-  do return {} end -- 0.11.0: no community pools (see the drop snapshot)
+  do return {} end
   local own = fgPool()
   local others = C.Share and C.Share.CommPools and C.Share.CommPools() or {}
   local key = tostring(own) .. "|" .. #others
@@ -82,10 +33,10 @@ local function poolFor()
 end
 C.FarmPool = poolFor
 
------------------------------------------------------------------- npc names
--- The client can describe any NPC by ID through a unit hyperlink tooltip: line 1
--- is the name, line 2 holds "Level NN <type>". Results are cached in saved data.
--- Read-only tooltip data; no protected calls, no hooks.
+
+
+
+
 local scanTip
 local function tipLines(id)
   local link = "unit:Creature-0-0-0-0-" .. id .. "-0000000000"
@@ -106,13 +57,13 @@ local function tipLines(id)
   return l1 and l1:GetText(), l2 and l2:GetText(), l3 and l3:GetText()
 end
 
-local lookups = 0 -- new tooltip lookups this refresh (capped so a refresh stays fast)
+local lookups = 0
 function C.ResetNPCLookups() lookups = 0 end
 function C.NPCInfo(id)
   C.db.npcs = C.db.npcs or {}
   local known = C.db.npcs[id]
   if known then return known end
-  -- best source: the NPC database ForeverVendors loads (level range, rank, spawns)
+
   local q = C.NPCFacts and C.NPCFacts(id)
   if q then
     known = { nm = q.nm, lvl = q.minLvl, maxLvl = q.maxLvl, elite = (q.rank == 1 or q.rank == 2 or q.rank == 3),
@@ -123,8 +74,8 @@ function C.NPCInfo(id)
   end
   known = C.Data.npcs and C.Data.npcs[id]
   if known then return known end
-  -- ask at most 5 times per session for a name the client never returns, so dead
-  -- IDs cannot use up the per-refresh budget and starve the rest
+
+
   C.npcTries = C.npcTries or {}
   if lookups >= 150 or (C.npcTries[id] or 0) >= 5 then return nil end
   lookups = lookups + 1
@@ -137,7 +88,7 @@ function C.NPCInfo(id)
       local lvl = line:match("(%d+)")
       info.lvl = tonumber(lvl)
       info.type = line:gsub("%b()", ""):match("(%a+)%s*$")
-      -- "(Elite)", "(Rare Elite)", "(Boss)" or "Level ??" all mean not open-world farmable
+
       if line:find(ELITE or "Elite") or line:find("Boss") or line:find("%?%?") then info.elite = true end
       if line:find("Rare") then info.rare = true end
       break
@@ -147,30 +98,28 @@ function C.NPCInfo(id)
   return info
 end
 
--- What one looted item is worth for farm math. A thin AH market (under 3 listings)
--- is someone's asking price, not a market: use the safer of what a vendor pays, the
--- disenchant value, or the typical price from your scan history (3+ days).
-local function historyMedian(id)
-  local h = C.market.history and C.market.history[id]
-  if not h then return nil end
-  local vals = {}
-  for _, d in pairs(h) do if type(d) == "table" and (d[2] or d[1]) then vals[#vals + 1] = d[2] or d[1] end end
-  if #vals < 3 then return nil end
-  table.sort(vals)
-  return vals[math.floor((#vals + 1) / 2)]
-end
--- Bind on Pickup (and quest) items: recorded as obtained, never counted as money in
--- a farm or a split (vendoring one later shows up as real gold anyway).
+
+
+
+
+
+
+
 function C.IsBound(id)
   local r = C.Item and C.Item(id)
   return r and (r.bind == 1 or r.bind == 4) and true or false
 end
 function C.FarmValue(id, suffix)
-  if C.IsBound(id) then return 0, "BOUND" end
+
+  if C.HasPrices and not C.HasPrices() then return 0, "NOSCAN" end
+  if C.IsBound(id) then
+    local _, bv = C.BestRoute(id, 1)
+    return bv or 0, "BOUND"
+  end
   local route, v, det = C.BestRoute(id, 1)
   v = v or 0
-  -- a known roll ("of the Eagle", read from the loot line): that roll's own AH price
-  -- when 2+ of that roll are listed; never below disenchanting or the vendor
+
+
   if suffix then
     local mi = C.MarketItem(id)
     local r = mi and mi.sxn and mi.sxn[suffix]
@@ -180,30 +129,20 @@ function C.FarmValue(id, suffix)
       return best, best == ah and "affix" or "DISENCHANT"
     end
   end
-  -- green/blue gear that rolls random affixes ("of the Monkey"): you can't know which
-  -- roll will drop, and each roll is its own thin market. Count the AH only when 3+
-  -- listings exist across all rolls, and then only at the CHEAPEST roll's price;
-  -- otherwise disenchanting or the vendor decides.
+
+
+
+
   local mi = C.MarketItem(id)
   local ir = C.Item(id)
   if mi and mi.sl and #mi.sl > 0 and ir and C.IsGear(ir) and (ir.q or 0) >= 2 then
     local rows = mi.n or 0
     for _, e in ipairs(mi.sl) do rows = rows + (e[3] or 1) end
-    -- 1-2 listings: an asking price, not a sale; count it at 75%
-    local ah = mi.any and ((rows >= 3 and mi.any * (1 - C.settings.ahCut)) or (rows >= 1 and mi.any * (1 - C.settings.ahCut) * 0.75)) or 0
+
+    local ah = (mi.any and rows >= 1) and mi.any * (1 - C.settings.ahCut) or 0
     local vend, de = det and det.vendor or 0, det and det.de and det.de.ev or 0
     local best = math.max(ah, vend, de)
     return best, (best == ah and ah > 0) and "affix" or ((best == de and de > 0) and "DISENCHANT" or "VENDOR")
-  end
-  if det and det.ah and v == det.ah then
-    local mi = C.MarketItem(id)
-    if mi and (mi.n or 0) < 3 then
-      -- (gear is always thinly listed: its 1-2 listings already count at 75% in the AH price)
-      local ir2 = C.Item(id)
-      if ir2 and C.IsGear(ir2) then return v, route end
-      local safe = math.max(det.vendor or 0, det.de and det.de.ev or 0, (historyMedian(id) or 0) * (1 - C.settings.ahCut))
-      return safe, "thin"
-    end
   end
   return v, route
 end
@@ -222,8 +161,8 @@ local function valuePerKill(items, kills)
   return total / kills, bestID
 end
 
--- Gathering on a farm (herbs, ore... from nodes), measured by the farm widget: value
--- and nodes per kill, from timed farms where this mob was at least half the kills.
+
+
 local function measuredGather(npc)
   local val, kills, nodes, n = 0, 0, 0, 0
   for _, s in ipairs(C.db.sessions or {}) do
@@ -238,9 +177,9 @@ local function measuredGather(npc)
   if kills >= 20 then return val / kills, nodes / kills * 60, n end
 end
 
--- What one drop is worth when a farm brings in `perHour` of them: the AH only buys
--- about Velocity(id) an hour (measured from scan to scan, or a cautious estimate);
--- the rest goes to the vendor or disenchanting. Returns value, route, share sold on AH.
+
+
+
 local function cappedValue(id, perHour)
   local v, route = C.FarmValue(id)
   v = v or 0
@@ -254,7 +193,7 @@ local function cappedValue(id, perHour)
 end
 C.CappedValue = cappedValue
 
--- Measured kills per hour for an npc: sessions where it was most of the kills.
+
 local function measuredKPH(npc)
   local kills, secs = 0, 0
   for _, s in ipairs(C.db.sessions) do
@@ -267,7 +206,7 @@ local function measuredKPH(npc)
   return nil, false
 end
 
--- Your loot record merged with what other Kina users shared (Share.lua).
+
 local function lootRecord(npc)
   if C.LootRecord then return C.LootRecord(npc) end
   return C.db.loot[npc]
@@ -277,18 +216,18 @@ local function lootNPCs()
   return C.db.loot
 end
 
------------------------------------------------------------------- world drops
--- World drops: every green-or-better item, recipe and scroll, unless it clearly
--- belongs to one mob (5+ sightings, 80%+ of them from that mob). Plain items count as
--- world drops when seen from 5+ different mobs. A world drop's value per kill comes
--- from ALL kills of normal mobs within 2 levels, so one lucky drop can't skew a mob.
+
+
+
+
+
 local WORLD_SOURCES, BAND = 5, 2
 local function rareKind(id)
   local r = C.Item(id)
   if not r then return false end
   return (r.q or 0) >= 2 or r.cls == 9 or (r.name and r.name:find("^Scroll")) and true or false
 end
-local world -- { pool, t, isWorld = {id=true}, npcs = { {lvl, kills, items} }, band = {} }
+local world
 local function npcLevelElite(npc, own)
   local lvl, elite = own and own.lvl, own and own.elite
   local n = C.db.npcs and C.db.npcs[npc]
@@ -317,7 +256,7 @@ local function worldData(pool)
     if rareKind(id) then isWorld[id] = not ownsIt
     elseif s.n >= WORLD_SOURCES then isWorld[id] = true end
   end
-  -- every normal mob with a known level: kills and world-drop counts (yours + community)
+
   local npcs, seen = {}, {}
   local function add(npc)
     if seen[npc] then return end
@@ -337,7 +276,7 @@ local function worldData(pool)
   world = { pool = pool, t = C.Now(), isWorld = isWorld, npcs = npcs, band = {} }
   return world
 end
--- World-drop value per kill around a level: value, kills in the sample, item rates
+
 local function bandValue(w, lvl)
   if not lvl then return 0, 0, {} end
   local b = w.band[lvl]
@@ -356,17 +295,14 @@ local function bandValue(w, lvl)
   w.band[lvl] = { v = v, kills = kills, rates = rates }
   return v, kills, rates
 end
-C.FarmWorld = function() return world end
-C.IsWorldDrop = function(id) return world and world.isWorld[id] or false end
 C.WorldBand = function(lvl) local w = world or worldData(fgPool()); return bandValue(w, lvl) end
 
 
------------------------------------------------------------------- drop snapshot
--- Drop rates come from a snapshot of Wowhead Forever (DropData.lua), taken once per
--- major Kina release: tens of thousands of loots per mob, the same file for everyone
--- in your group, so everyone ranks farms alike. Each mob keeps its own drops (meat,
--- beaks, cloth, greys, its own blues); its green/blue/epic world drops use how often
--- IT drops them, with WHICH item from its level's pool across all mobs.
+
+
+
+
+
 local snap
 local function snapshot()
   if snap then return snap end
@@ -397,7 +333,7 @@ local function snapshot()
       p[q] = t
     end
   end
-  -- ask the client about every item once, so prices can be worked out
+
   if C.LoadItems then
     local list = {}
     for id in pairs(snap.ids) do if not (C.db.items and C.db.items[id]) then list[#list + 1] = id end end
@@ -408,7 +344,7 @@ end
 C.DropSnapshot = snapshot
 local TYPE = { [1] = "Beast", [2] = "Dragonkin", [3] = "Demon", [4] = "Elemental", [5] = "Giant", [6] = "Undead", [7] = "Humanoid", [8] = "Critter", [9] = "Mechanical" }
 
--- average value of one world drop of quality q at a level (cached per scan)
+
 local poolVal, poolValScan = {}, nil
 local function poolValue(lvl, q)
   if poolValScan ~= C.market.scanTime then poolVal, poolValScan = {}, C.market.scanTime end
@@ -420,7 +356,7 @@ local function poolValue(lvl, q)
   poolVal[key] = v
   return v
 end
--- a snapshot mob's world drops: value per kill, and (only when asked) each item's rate
+
 local function snapWorld(m, wantRates, thr)
   local val, rates, common = 0, wantRates and {} or nil, 0
   for q, cnt in pairs(m.q) do
@@ -447,7 +383,7 @@ function C.SnapWorld(npc)
 end
 C.WorldBand = function() return 0, 0, {} end
 
--- Zones (Wowhead Forever): faction territory and whether it is an instance
+
 local zones
 function C.ZoneInfo(area)
   if not zones then
@@ -458,7 +394,7 @@ function C.ZoneInfo(area)
   end
   return area and zones[area]
 end
--- your own records: killed inside a dungeon (flag from 0.16.0, or a dungeon map in its locations)
+
 local function ownInDungeon(own)
   if not own then return nil end
   if own.inst then return true end
@@ -468,19 +404,19 @@ local function ownInDungeon(own)
   end
   return nil
 end
--- 0 Alliance, 1 Horde: the territory number of your faction
+
 local function myTerritory()
   local f = UnitFactionGroup and UnitFactionGroup("player")
   return (f == "Alliance" and 0) or (f == "Horde" and 1) or nil
 end
 
--- Returns a ranked list.
--- opts.lo / opts.hi: level band (mobs of unknown level are left out of a band).
--- opts.kind: "world" (normal mobs, ranked by gold/hour) or "dungeon" (elites and
--- bosses, ranked by value per kill: lockouts cap how often you can kill them).
+
+
+
+
 function C.RankFarms(opts)
   opts = opts or {}
-  -- who is farming: class, solo/duo, who skins, who disenchants (Duo.lua)
+
   local pf = opts.profile or (C.FarmProfile and C.FarmProfile()) or {}
   C.ResetNPCLookups()
   local pool = poolFor()
@@ -492,18 +428,18 @@ function C.RankFarms(opts)
     seen[npc] = true
     local own = lootRecord(npc)
     local sm = S.mobs[npc]
-    if sm and sm.loots < 100 then sm = nil end -- too few loots on Wowhead to trust
+    if sm and sm.loots < 100 then sm = nil end
     local fg = nil
     local ownKills = own and math.max(own.kills or 0, own.looted or 0) or 0
     local fgKills = sm and sm.loots or 0
     if not sm and ownKills < 20 then return end
-    -- one or two spawn points: a named rare or a quest mob, not something you can farm
+
     local facts = C.NPCFacts and C.NPCFacts(npc)
     local unique = facts and facts.spawns and #facts.spawns > 0 and #facts.spawns <= 2 or false
     if unique and not opts.all and not C.settings.showUnique then return end
     local info
     if sm then
-      -- name, level and type from the snapshot so every Kina agrees; zone from the NPC database
+
       info = { nm = sm.nm, lvl = sm.lvl, elite = sm.elite, type = TYPE[sm.type] }
       if sm.loc and sm.loc > 0 and C_Map and C_Map.GetAreaInfo then
         local ok, zn = pcall(C_Map.GetAreaInfo, sm.loc); if ok and zn and zn ~= "" then info.zone = zn end
@@ -520,10 +456,10 @@ function C.RankFarms(opts)
     local rare = not sm and ((own and own.rare) or (info and info.rare)) or nil
     if opts.lo and not opts.all and (not lvl or lvl < opts.lo or lvl > opts.hi) then return end
     if opts.all and opts.match and not opts.match((info and info.nm) or (own and own.nm) or "", npc) then return end
-    -- elites count as open-world farms when you (or your duo) can kill them steadily
+
     local soloElite = elite == true and not rare and pf.eliteMax and lvl and lvl <= pf.eliteMax
-    -- where it lives: dungeons are dungeons even when their mobs aren't elite, and
-    -- the other faction's zones (and its dungeons) are hidden unless asked for
+
+
     local z = sm and C.ZoneInfo(sm.loc)
     local inDungeon = z and z.inst and z.inst > 0
     if ownInDungeon(own) then inDungeon = true end
@@ -539,22 +475,22 @@ function C.RankFarms(opts)
         if opts.kind == "dungeon" and elite ~= true then return end
       end
     end
-    -- coin: own (plus party-shared) when 10+ kills, otherwise the level prior
-    -- Weighted math: every number starts from a base estimate and moves toward what you
-    -- (and your group) actually measured, in proportion to how many kills back it.
-    -- PRIOR_KILLS = how many kills the base estimate is "worth".
+
+
+
+
     local PRIOR_KILLS = tonumber(C.settings.priorKills) or 50
     local coin, coinBasis = 0, "none"
     local prior = lvl and C.Data.CoinPrior(lvl, (own and own.type) or (info and info.type)) or nil
     if own and ownKills > 0 and prior then
-      coin = (prior * 10 + own.coin) / (10 + ownKills) -- coin settles fast: 10 kills of weight
+      coin = (prior * 10 + own.coin) / (10 + ownKills)
       coinBasis = ownKills >= 10 and (((own.sharedKills or 0) > 0) and "yours+party" or "yours") or "prior+yours"
     elseif own and ownKills > 0 then coin = own.coin / ownKills; coinBasis = "yours"
     elseif prior then coin = prior; coinBasis = "prior" end
-    -- items: this mob's own drops from the pooled data (your kills + the community's,
-    -- your own community reports excluded); world drops from every mob within 2 levels
-    -- items: the snapshot's drops for this mob (identical for everyone), or, for mobs
-    -- the snapshot doesn't cover, your own (and your group's) loot
+
+
+
+
     local thr = (tonumber(C.settings.rareRate) or 2.5) / 100
     local items, worldVal, worldKills, worldCommon = {}, 0, 0, 0
     local itemBasis
@@ -563,7 +499,7 @@ function C.RankFarms(opts)
       worldVal, _, worldCommon = snapWorld(sm, false, thr)
       worldKills = sm.loots
       itemBasis = "base"
-      -- blend in your own kills: the base counts as PRIOR_KILLS kills
+
       if own and ownKills > 0 and own.items then
         local w0 = PRIOR_KILLS
         local blended = {}
@@ -572,14 +508,14 @@ function C.RankFarms(opts)
         for id, v in pairs(blended) do blended[id] = v / (w0 + ownKills) end
         items = blended
         local share = ownKills / (w0 + ownKills)
-        worldVal, worldCommon = worldVal * (1 - share), worldCommon * (1 - share) -- your kills already include world drops
+        worldVal, worldCommon = worldVal * (1 - share), worldCommon * (1 - share)
         itemBasis = string.format("%d%% yours", math.floor(share * 100 + 0.5))
       end
     elseif own then
       for id, n in pairs(own.items) do items[id] = n / ownKills end
       itemBasis = "yours"
     end
-    -- each drop at what the market can actually take at this farm's pace
+
     local kph0 = measuredKPH(npc) or (pf.kph and pf.kph(elite)) or C.settings.killsPerHour or 60
     local mobVal, best, bestV, caps = 0, nil, 0, nil
     local common = worldCommon
@@ -589,11 +525,11 @@ function C.RankFarms(opts)
       mobVal = mobVal + v
       if v > bestV then bestV, best = v, id end
       if f < 1 then caps = caps or {}; caps[id] = f end
-      -- the same without rare drops (anything under the Rare % box on the Farms tab)
+
       if rate >= thr then common = common + v end
     end
     local itemVal = mobVal + worldVal
-    -- grey/vendor-trash share of the item value
+
     local junkItems = {}
     for id, rate in pairs(items) do local ir = C.Item(id); if ir and ir.q == 0 then junkItems[id] = rate end end
     local junkVal = valuePerKill(junkItems, 1)
@@ -601,7 +537,7 @@ function C.RankFarms(opts)
     local ctype = (sm and info.type) or (own and own.type) or (info and info.type)
     local skinBasis = skinVal > 0 and "yours" or nil
     if skinVal == 0 and pf.skinner and ctype == "Beast" and not (C.NoSkin and C.NoSkin(npc)) and lvl and C.SkinEstimate then
-      -- nobody has skinned it yet: Classic leather for its level at today's prices
+
       skinVal = C.SkinEstimate(lvl, pf.skinner); skinBasis = skinVal > 0 and "estimate" or nil
     elseif skinVal > 0 and not pf.skinner then skinVal = 0 end
     local ppVal = 0
@@ -612,15 +548,15 @@ function C.RankFarms(opts)
     gatherVal = gatherVal or 0
     local perKillTotal = coin + itemVal + skinVal + ppVal + gatherVal
     local commonTotal = coin + common + skinVal + ppVal + gatherVal
-    -- your share: the loot of every kill is split across the group
+
     local group = C.GroupSize and C.GroupSize() or 1
     local perKill = perKillTotal / group
-    -- gold per hour: the estimate (per kill x kills per hour), moved toward your timed
-    -- farms (farm widget) by how many hours you timed; one timed hour weighs as much as
-    -- the estimate
+
+
+
     local rate = C.MeasuredRate and C.MeasuredRate(npc) or nil
-    -- town trips: unstackable drops fill your bags; each trip costs pf.tripMin minutes.
-    -- Green/blue gear an enchanter disenchants on the spot turns into stacking mats.
+
+
     local slots = 0
     for id, rate in pairs(items) do
       local ir = C.Item(id)
@@ -640,7 +576,7 @@ function C.RankFarms(opts)
       items = itemVal, itemsJunk = junkVal, itemsGood = itemVal - junkVal, skins = skinVal, pickpocket = ppVal, perKill = perKill,
       perKillTotal = perKillTotal, group = group, perKillCommon = commonTotal / group, commonTotal = commonTotal, rareThreshold = thr, mobVal = mobVal, worldVal = worldVal, worldKills = worldKills, mobRates = items,
       kph = kph, kphMeasured = measured, rate = rate, itemBasis = itemBasis,
-      -- the estimate leaves out rare drops (they make the average, not a normal hour)
+
       perHourEst = (commonTotal / group) * kph * (1 - tripLoss),
       perHour = (function()
         local est = (commonTotal / group) * kph * (1 - tripLoss)

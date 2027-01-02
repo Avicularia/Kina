@@ -1,5 +1,5 @@
--- Kina: the round button on the edge of the minimap.
--- Left-click: Kina window. Right-click: farm widget. Drag it around the minimap.
+-- Kina
+
 local _, C = ...
 local ICON = "Interface\\AddOns\\Kina\\Media\\KinaLogo"
 local b

@@ -1,4 +1,4 @@
--- Kina: bag advisor (sell now / hold / vendor / disenchant) and stockpile list.
+-- Kina
 local _, C = ...
 local CT = C_Container
 
@@ -24,7 +24,7 @@ function C.DaysSinceLaunch()
   return (C.Now() - C.settings.launchTime) / 86400
 end
 
--- Launch prior for a trade good: expected daily change, or nil.
+
 local function launchPrior(r)
   local d = C.DaysSinceLaunch()
   if d < 0 or d > 21 or not r or r.cls ~= 7 then return nil end
@@ -32,7 +32,7 @@ local function launchPrior(r)
   for _, t in ipairs(C.Data.launchDecay) do if lvl <= t.maxLevel then return t.perDay end end
 end
 
--- One recommendation per item stack in your bags.
+
 function C.Advise(e)
   local id, n = e.id, e.count
   local r = C.Item(id)
@@ -87,7 +87,7 @@ function C.AdviseBags()
   return rows, totals
 end
 
------------------------------------------------------------------- stockpile
+
 function C.SeedStock()
   for id, s in pairs(C.Data.stockSeeds) do
     if not C.db.stock[id] and not (C.db.stockRemoved and C.db.stockRemoved[id]) then
@@ -96,7 +96,7 @@ function C.SeedStock()
   end
 end
 C.On("INIT", C.SeedStock)
--- 2.0: everyone's watch list starts empty, once (items added after this stay)
+
 C.On("INIT", function()
   if C.db.stockCleared20 then return end
   C.db.stockCleared20 = true
@@ -112,13 +112,13 @@ function C.StockRows()
       for _, step in ipairs(mi.l) do if step[1] <= s.buyUnder then under = under + step[2] end end
     end
     rows[#rows + 1] = { id = id, s = s, low = mi and mi.m, qty = mi and mi.q, under = under,
-      week = C.WeekMedian(id), trend = (C.Trend(id, 5)), have = C.BagCount(id) }
+      week = C.WeekAvg(id), trend = (C.Trend(id, 5)), have = C.BagCount(id) }
   end
   table.sort(rows, function(a, b) return a.under > b.under end)
   return rows
 end
 
--- Track list = the stockpile table; targets are optional.
+
 function C.IsTracked(id) return C.db.stock[id] ~= nil end
 function C.ToggleTrack(id)
   if C.db.stock[id] then
@@ -142,7 +142,7 @@ C.OnMarket(function()
   C.db.stockAlerted = C.db.stockAlerted or {}
   local day = math.floor(C.Now() / 86400)
   for _, row in ipairs(C.StockRows()) do
-    -- 2.0: at most one alert per item per day
+
     if row.under > 0 and C.db.stockAlerted[row.id] ~= day then
       C.db.stockAlerted[row.id] = day
       local r = C.Item(row.id)

@@ -1,20 +1,20 @@
--- Kina: fair group payouts.
--- 1. Split value: what a drop counts for when the group splits the loot. Items that
---    sell every day count at their price (never above the week's typical price, so a
---    spike isn't paid out). Green-or-lower items that hardly sell count at the money
---    the holder is sure to get: the vendor (or disenchanting, with an enchanter).
--- 2. Paid on sale: when the holder later sells one of those on the AH for more,
---    Kina says who is owed the difference, and the Pay button pays it.
--- 3. Pay button: opens a trade with the person you owe and puts in the exact money.
---    You both still press Trade yourselves.
+-- Kina
+
+
+
+
+
+
+
+
 local ADDON, C = ...
 
 local function cut() return C.settings.ahCut or 0.05 end
 local function first(n) return C.FirstName and C.FirstName(n) or (n and n:match("^([^%s%-]+)")) end
 
------------------------------------------------------------------- split value
--- Hardly sells: green or lower, and fewer than ~2 sold a day (gear with no sales
--- data counts as hardly selling; trade goods need a real market: 10+ listed in 3+ auctions).
+
+
+
 function C.IsThinCheap(id)
   local ir = C.Item and C.Item(id)
   local q = ir and ir.q
@@ -26,9 +26,9 @@ function C.IsThinCheap(id)
   return not (mi and (mi.q or 0) >= 10 and (mi.n or 0) >= 3)
 end
 
--- 1.3.1 (Taylor, Nov 6): an item worth money only on the AH (vendor pays under a quarter
--- of its AH price) is split at its vendor price; when the looter actually sells it, the
--- partners get their share of the real sale price as a top-up (paid on sale).
+
+
+
 function C.IsAHOnly(id)
   if C.IsBound and C.IsBound(id) then return false end
   local _, route, det = C.BestRoute(id, 1)
@@ -37,16 +37,16 @@ function C.IsAHOnly(id)
   return ah > 0 and vend < ah * 0.25
 end
 function C.IsFloored(id) return C.IsThinCheap(id) or C.IsAHOnly(id) end
--- copper one unit counts for in a group split
+
 function C.SplitValue(id, suffix)
   local v, route = C.FarmValue(id, suffix)
   v = v or 0
-  if route == "BOUND" then return 0, route end -- Bind on Pickup: nobody can sell it to you
-  -- 1.2.5 (Taylor): enchanting material prices are crashing faster than scans keep up,
-  -- so a looted green priced at its disenchant value charged the looter for dust worth
-  -- half that by the time it sold. Until the "actual outcome" rule ships, the split never
-  -- counts a disenchant guess: gear counts at its vendor or AH value, and what the
-  -- enchanter does with it is theirs.
+  if route == "BOUND" then return 0, route end
+
+
+
+
+
   if route == "DISENCHANT" then
     local _, _, det = C.BestRoute(id, 1)
     local vend = C.VendorPrice(id) or 0
@@ -60,29 +60,25 @@ function C.SplitValue(id, suffix)
     v = (v > 0) and math.min(v, floor) or floor
     return math.floor(v), "floor"
   end
-  local wk = C.WeekMedian and C.WeekMedian(id)
-  if wk and route ~= "VENDOR" and route ~= "DISENCHANT" then
-    local cap = wk * (1 - cut())
-    local vend = C.VendorPrice(id) or 0
-    if cap < v then v = math.max(cap, vend) end
-  end
   return math.floor(v), route
 end
 
------------------------------------------------------------------- paid on sale
--- At a shared farm's end: your own drops that were split at their floor price.
+
+
 local function owedDB()
   C.db.payout = C.db.payout or { floors = {}, owed = {} }
+  if not C.db.payout.cleared2824 then C.db.payout = { floors = {}, owed = {}, cleared2824 = true } end
   local p = C.db.payout
   p.floors = p.floors or {}; p.owed = p.owed or {}
-  -- forget floors older than 3 weeks (the item was vendored, used or kept)
+
   for i = #p.floors, 1, -1 do if C.Now() - (p.floors[i].t or 0) > 21 * 86400 then table.remove(p.floors, i) end end
   return p
 end
 C.PayoutDB = owedDB
 
--- s: the stopped shared farm (s.sync = its log, s.split = the split)
+
 function C.RecordFloors(s)
+  do return end
   if not (s and s.sync and s.sync.chain and s.split and s.split.incomes) then return end
   local me = first(UnitName("player"))
   local members, partners = 0, {}
@@ -112,8 +108,9 @@ function C.RecordFloors(s)
   end
 end
 
--- an AH sale mail (Ledger.lua): a floored drop sold for more? the partners get their share
+
 function C.OnFarmItemSold(e)
+  do return end
   if not (e and e.kind == "sale" and e.id and (e.qty or 0) > 0) then return end
   local p = owedDB()
   local each = ((e.gross or 0) - (e.cut or 0)) / e.qty
@@ -130,7 +127,7 @@ function C.OnFarmItemSold(e)
         if share > 0 then
           for _, who in ipairs(f.partners) do
             p.owed[who] = (p.owed[who] or 0) + share
-            C.Print(string.format("|cffffc54a%s|r from the %s farm sold for %s. The split counted it at %s, so you owe %s %s more (Pay button on the widget).",
+            C.Print(string.format("|cffffc54a%s|r from the %s farm sold for %s. It was counted at %s; %s is owed %s more.",
               e.item or ("item " .. e.id), tostring(f.label or "group"), C.Money(math.floor(each)), C.Money(f.v), who, C.Money(share)))
           end
         end
@@ -141,17 +138,18 @@ function C.OnFarmItemSold(e)
   if C.RefreshWidget then C.RefreshWidget() end
 end
 
------------------------------------------------------------------- pay button
--- What you owe next (oldest first): farm splits from the last 14 days, then sale top-ups.
--- 1.2.6: the whole amount owed to one person (every open farm with them), so the widget's
--- line and button agree and one payment settles them all (payments spread over the debts)
+
+
+
+
 local function firstOf(n) return n and (n:match("^([^%-]+)") or n) end
 function C.PayDue()
-  do return nil end -- 1.1.0: no debts
+  do return nil end
+  do return nil end
   local due
   for _, d in ipairs(C.Debts()) do
     if d.dir == "owe" and d.amt >= 1 then
-      if not due then due = { to = d.who, amt = 0, kind = d.topup and "owed" or "split", s = d.s, n = 0 } end
+      if not due then due = { to = d.who, amt = 0, kind = "owed", s = d.s, n = 0 } end
       if firstOf(d.who) == firstOf(due.to) then due.amt = due.amt + d.amt; due.n = due.n + 1 end
     end
   end
@@ -173,7 +171,7 @@ local function unitFor(name)
   end
   if UnitExists("target") and UnitIsPlayer and UnitIsPlayer("target") and first(UnitName("target")) == want then return "target" end
 end
--- close enough to trade?
+
 function C.PayInRange(due)
   local u = due and unitFor(due.to)
   if not u then return false end
@@ -196,7 +194,7 @@ function C.PayStart(due)
 end
 
 C.On("TRADE_SHOW", function()
-  -- 0.9.8: the person you owe asked you to settle and opened this trade: pay them
+
   local them0 = UnitName and UnitName("NPC")
   local ask = them0 and C.settleAsks and C.settleAsks[first(them0)]
   if ask and GetTime() - ask.t < 120 and not (pendingPay and GetTime() - pendingPay.t < 60) then
@@ -207,18 +205,18 @@ C.On("TRADE_SHOW", function()
   local p = pendingPay
   if not p or GetTime() - p.t > 60 then pendingPay = nil; return end
   local them = UnitName and UnitName("NPC")
-  if them and first(them) ~= first(p.to) then return end -- a trade with someone else
+  if them and first(them) ~= first(p.to) then return end
   local amt = math.min(p.amt, GetMoney and GetMoney() or p.amt)
   p.want = amt
-  -- the trade window isn't ready the instant it opens: put the money in a moment
-  -- later and keep trying until the game shows it (up to ~3 seconds)
+
+
   local tries = 0
   local function put()
     if pendingPay ~= p then return end
     tries = tries + 1
-    -- 1.2.4: on Forever only Blizzard's own UI may put money in a trade (Kina trying it
-    -- pops "blocked from an action"), so Kina never touches the gold box: it says the
-    -- exact amount to type and offers Accept once it's right
+
+
+
     if SetTradeMoney and not C.tradeMoneyProtected then pcall(SetTradeMoney, amt) end
     local now = GetPlayerTradeMoney and GetPlayerTradeMoney() or nil
     if now == amt then
@@ -234,7 +232,7 @@ C.On("TRADE_SHOW", function()
   end
   C.After(0.2, put)
 end)
--- the payer typed the money in by hand (or it arrived late): offer Accept only when it's right
+
 C.On("TRADE_MONEY_CHANGED", function()
   local p = pendingPay
   if not (p and p.want and not p.set) then return end
@@ -245,11 +243,11 @@ C.On("TRADE_MONEY_CHANGED", function()
   end
 end)
 
------------------------------------------------------------------- request settle
--- The person who is owed presses "Request" on the widget; the payer's Kina asks
--- "Pay?"; one click opens the trade with the money in; each side then accepts once.
--- The game needs a click from each player to finish a trade: Kina's Accept button is
--- that click (if the client refuses it, press the trade window's own Trade button).
+
+
+
+
+
 local function popupAccept(text)
   if not C.Dialogs then return end
   C.Dialogs.KINA_TRADE_ACCEPT = C.Dialogs.KINA_TRADE_ACCEPT or {
@@ -262,9 +260,9 @@ local function popupAccept(text)
 end
 C.AskAcceptTrade = popupAccept
 
--- money you are owed (oldest first), not yet received
+
 function C.ReceiveDue()
-  do return nil end -- 1.1.0: no debts
+  do return nil end
   if C.session then return nil end
   local due
   for _, d in ipairs(C.Debts()) do
@@ -276,13 +274,13 @@ function C.ReceiveDue()
   if due then due.amt = math.floor(due.amt) end
   return due
 end
-local expecting -- { from, amt, s, t }
+local expecting
 function C.RequestSettle(due)
   if not (due and C.Share and C.Share.SendSettle) then return end
   expecting = { from = due.from, amt = due.amt, s = due.s, t = GetTime() }
   C.Share.SendSettle("req", due.from, due.amt, due.s and due.s.label or "farm")
-  -- 0.9.8 (Taylor): Ask to pay opens the trade too when they're close enough; their Kina
-  -- puts the amount in for them (it knows the debt) and they just accept
+
+
   local u = unitFor(due.from)
   local near = u and (not CheckInteractDistance or CheckInteractDistance(u, 2))
   if near and InitiateTrade then
@@ -292,11 +290,11 @@ function C.RequestSettle(due)
     C.Print(string.format("asked %s to settle %s. Stand next to them to trade: they also get a Pay popup.", C.Books.Name(due.from), C.Money(due.amt)))
   end
 end
--- the payer's side: a request arrived
+
 C.settleAsks = {}
 function C.OnSettleRequest(from, amt, label)
   local due = C.PayDue()
-  -- (0.9.8: the debt to THIS person, not just the first one due)
+
   for _, d in ipairs(C.Debts()) do
     if d.dir == "owe" and first(d.who) == first(from) and d.amt >= 1 then due = { to = d.who, amt = math.floor(d.amt), s = d.s }; break end
   end
@@ -308,11 +306,11 @@ function C.OnSettleRequest(from, amt, label)
   if not C.Dialogs then return end
   C.Dialogs.KINA_SETTLE_REQ = C.Dialogs.KINA_SETTLE_REQ or {
     text = "%s asks you to settle %s.", button1 = "Pay", button2 = "Not now", timeout = 120, hideOnEscape = true,
-    -- 0.9.13 (exploit test): pay the person who asked (it paid your first debt, whoever that was to)
+
     OnAccept = function(_, data) C.PayStart(data or C.PayDue()) end }
   C.ShowPopup("KINA_SETTLE_REQ", tostring(from), C.Money(due.amt) .. " for the " .. tostring(label or "group") .. " farm", due)
 end
--- the receiver's side: the payer put money in the trade
+
 C.On("TRADE_MONEY_CHANGED", function()
   local e = expecting
   if not e or GetTime() - e.t > 300 then return end
@@ -322,16 +320,29 @@ C.On("TRADE_MONEY_CHANGED", function()
   if m >= e.amt then popupAccept(string.format("%s put in %s (you're owed %s).", e.from, C.Money(m), C.Money(e.amt))) end
 end)
 
------------------------------------------------------------------- what actually moved
--- Kina never trusts what it asked for: it records what the trade window really held
--- when the trade completed (both sides see the same window), and applies exactly that
--- to the debts in both directions. A short payment leaves the rest owed; a cancelled
--- trade changes nothing; a trade nobody asked for still settles what it covers.
-local tr -- the open (or just closed) trade: { who, mine, theirs, closed }
+
+
+
+
+
+local tr
 local function readTrade()
   if not tr or tr.closed then return end
   if GetPlayerTradeMoney then tr.mine = GetPlayerTradeMoney() or tr.mine end
   if GetTargetTradeMoney then tr.theirs = GetTargetTradeMoney() or tr.theirs end
+
+  local function slots(linkF, infoF)
+    local out = {}
+    if not (linkF and infoF) then return out end
+    for i = 1, 6 do
+      local link = linkF(i)
+      local id = link and C.ItemIDFromLink and C.ItemIDFromLink(link)
+      if id then local _, _, n = infoF(i); out[#out + 1] = { id = id, n = math.max(1, tonumber(n) or 1) } end
+    end
+    return out
+  end
+  tr.give = slots(GetTradePlayerItemLink, GetTradePlayerItemInfo)
+  tr.get = slots(GetTradeTargetItemLink, GetTradeTargetItemInfo)
 end
 local function stats()
   local t = C.db.tradeStats
@@ -346,6 +357,7 @@ local function completed(t, how)
   local st = stats()
   if how == "message" then st.complete = (st.complete or 0) + 1 else st.missed = (st.missed or 0) + 1; st.lastMissed = C.Now() end
   if t.who and ((t.mine or 0) > 0 or (t.theirs or 0) > 0) then C.SettleMoved(t.who, t.mine or 0, t.theirs or 0, "trade") end
+  if C.LedgerTradeWindow then pcall(C.LedgerTradeWindow, t) end
 end
 C.On("TRADE_SHOW", function()
   tr = { who = UnitName and UnitName("NPC"), mine = 0, theirs = 0, money0 = GetMoney and GetMoney() }
@@ -355,22 +367,22 @@ C.On("TRADE_MONEY_CHANGED", readTrade)
 C.On("TRADE_ACCEPT_UPDATE", function(_, me, them)
   readTrade()
   if tr and not tr.closed then
-    -- 0.9.1 (security): remember WHEN each side accepted and drop it when they take it
-    -- back; an offer only counts if it stood long enough for the other side to take it
+
+
     local now = GetTime and GetTime() or 0
     if me == 1 or me == true then tr.iAcc = true; tr.iAccAt = tr.iAccAt or now else tr.iAcc, tr.iAccAt = nil, nil end
     if them == 1 or them == true then tr.theyAcc = true; tr.theyAccAt = tr.theyAccAt or now else tr.theyAcc, tr.theyAccAt = nil, nil end
   end
 end)
--- 1.3.0: a payment offered and turned down. The debtor put the whole amount in the trade
--- and accepted, the creditor didn't, and the trade was cancelled: both Kinas note it.
--- If that debt then runs out of time, it doesn't count against the debtor; the creditor's
--- Kina takes the hit instead (-50 rep, -100 for a second time within 30 days).
-C.OFFER_STAND = 15 -- seconds an accepted full payment must stand before a cancel counts as refused
+
+
+
+
+C.OFFER_STAND = 15
 local function noteRefusal(t)
   if not (t and t.who) then return end
-  -- 0.9.1 (security): accepting and cancelling at once was a free "offer" that pushed the
-  -- penalty onto the creditor; now the accepted offer must have stood 15 seconds
+
+
   local now = GetTime and GetTime() or 0
   if t.iAcc and not (t.iAccAt and now - t.iAccAt >= C.OFFER_STAND) then t.iAcc = nil end
   if t.theyAcc and not (t.theyAccAt and now - t.theyAccAt >= C.OFFER_STAND) then t.theyAcc = nil end
@@ -391,8 +403,8 @@ end
 C.On("TRADE_CLOSED", function()
   if not tr or tr.closed then return end
   tr.closed = GetTime()
-  -- safety net: if the game never says "Trade complete." (a different message on this
-  -- client), the gold that actually moved still tells: exactly their money minus ours
+
+
   local t = tr
   C.After(2, function()
     if t.done or t.cancelled or not (GetMoney and t.money0) then return end
@@ -403,7 +415,7 @@ end)
 C.On("UI_INFO_MESSAGE", function(_, a, b)
   local msg = (type(b) == "string" and b) or (type(a) == "string" and a) or nil
   if not msg or not tr then return end
-  -- what this client says around trades (for /kina selftest)
+
   local st = stats()
   table.insert(st.msgs, 1, msg); while #st.msgs > 5 do table.remove(st.msgs) end
   if msg == (ERR_TRADE_COMPLETE or "Trade complete.") then
@@ -414,37 +426,37 @@ C.On("UI_INFO_MESSAGE", function(_, a, b)
     pcall(noteRefusal, tr)
     tr = nil
     st.cancelled = (st.cancelled or 0) + 1
-    if pendingPay then pendingPay.set = nil end -- try again with the button
+    if pendingPay then pendingPay.set = nil end
   end
 end)
 
------------------------------------------------------------------- settle by mail
--- At the mailbox: everyone you owe and everyone who owes you (farms in the last 14
--- days, plus AH-sale top-ups). Tick rows and press Send: Kina mails the money you owe,
--- or mails a polite request for money owed to you. Money that arrives in a "Kina
--- settle" mail marks that debt as paid.
+
+
+
+
+
 local SUBJ = "Kina settle"
--- how much of a split transfer is still open (paid/received hold amounts; true = all)
+
 local function left(map, key, amt)
   local v = map and map[key]
   if v == true then return 0 end
   return math.max(0, amt - (tonumber(v) or 0))
 end
 function C.Debts()
-  do return {} end -- 1.1.0 (Taylor): no debts. Splits stay as information only.
+  do return {} end
   local me = first(UnitName("player"))
   local out = {}
   for _, s in ipairs(C.db.sessions or {}) do
-    -- (0.9.2: a lapsed debt can still be paid late for 60 days, from Collections)
+
     if s.stop and C.Now() - s.stop > 60 * 86400 then break end
     local old = s.stop and C.Now() - s.stop > 14 * 86400
     local sp = s.split
-    if sp and sp.transfers and not (s.hold and not s.hold.done) then -- (0.9.0: not while waiting for AH prices)
+    if sp and sp.transfers and not (s.hold and not s.hold.done) then
       sp.paid = sp.paid or {}; sp.received = sp.received or {}
       for _, t in ipairs(sp.transfers) do
         local who = (first(t.from) == me or t.from == "you") and t.to or t.from
         if old and not (sp.lapsed and sp.lapsed[who]) then
-          -- older than 14 days and not lapsed: nothing to pay
+
         elseif (first(t.from) == me or t.from == "you") and t.amt > 0 then
           local rest = left(sp.paid, t.to, t.amt)
           if rest >= 1 then out[#out + 1] = { dir = "owe", who = t.to, amt = rest, farm = s.label or "farm", t = s.stop or s.start, s = s, key = t.to, tr = t } end
@@ -455,7 +467,7 @@ function C.Debts()
       end
     end
   end
-  -- oldest first: a payment settles the oldest debt first, on both sides alike
+
   local farms = {}
   for i = #out, 1, -1 do farms[#farms + 1] = out[i] end
   out = farms
@@ -473,38 +485,38 @@ local function markPaid(d, amt)
     local map = d.dir == "owe" and d.s.split.paid or d.s.split.received
     local done = map[d.key] == true and math.huge or (tonumber(map[d.key]) or 0)
     done = done + amt
-    -- (this debt's own transfer: with 3+ players, someone else may owe the same person)
+
     local full = d.tr and d.tr.amt
     map[d.key] = (full and done >= full - 0.5) and true or done
   end
 end
------------------------------------------------------------------- forgive (1.0.10)
--- The person owed can forgive what's left of a debt at any time. Their Kina tells the
--- debtor's Kina (re-sent until it answers), and the debt closes on both sides.
--- 1.0.5: a name that is me on any of my characters
+
+
+
+
 local function isMine(n) n = first(n); return n ~= nil and n ~= "" and (n == first(UnitName and UnitName("player") or "") or (C.IsMyChar and C.IsMyChar(n)) or false) end
 local function farmRef(s) return (s and s.sync and s.sync.sid) or ("t" .. tostring(s and s.start or 0)) end
 local function fdb() C.db.forgive = C.db.forgive or { pending = {} }; C.db.forgive.pending = C.db.forgive.pending or {}; return C.db.forgive end
 local function sendForgive(p)
   if C.Share and C.Share.SendForgive then pcall(C.Share.SendForgive, p.who, p.amt, p.ref, p.kind) end
 end
--- 1.0.5 (Taylor: "we click Dispute and nothing happens"): a dispute names the character the
--- debt is on ("ref~Deputize"), so the other side finds the farm whichever alt you're on now
+
+
 local function splitRef(ref)
   local base, ch = tostring(ref or ""):match("^([^~]*)~(.*)$")
   return base or tostring(ref or ""), ch
 end
 C._SplitRef = splitRef
--- requests waiting for MY answer (a dispute someone sent me): kept until I answer, shown
--- again at login, so a closed popup or a logout never loses one
+
+
 local function asks() fdb().asks = fdb().asks or {}; return fdb().asks end
 local function askKey(from, ref) return tostring(first(from)) .. "|" .. tostring(ref) end
 local function answered(from, ref)
   local a = asks(); a[askKey(from, ref)] = nil
 end
 C._Asks = asks
--- every note gets a receipt from the other Kina ("rcv"): a request (dispute, plea) then
--- waits for the person's answer; anything else is done once it arrived
+
+
 local NEEDS_ANSWER = { dsp = true, plea = true, ext = true }
 function C.SendReceipt(to, kind, ref)
   if C.Share and C.Share.SendForgive then pcall(C.Share.SendForgive, first(to), 0, tostring(kind or "fgv") .. ":" .. tostring(ref or ""), "rcv") end
@@ -543,12 +555,12 @@ function C.Forgive(d)
   if C.Refresh then C.Refresh() end
   return true
 end
--- the debtor's side: someone forgave what we owed them on one farm
--- 1.0.2b (Taylor: "Scarlet forgave my debt but it's still there"): the farm can be waiting
--- for AH prices on my side (Debts() hides those) - the forgiveness found nothing, was
--- still confirmed, and the forgiver's Kina stopped sending it: lost. Now the farm is
--- looked up directly, held or not, and it's only confirmed once it's applied (until then
--- the forgiver's Kina keeps re-sending it).
+
+
+
+
+
+
 function C.OnForgiven(from, amt, ref)
   from = first(from)
   local rawRef = ref
@@ -572,11 +584,11 @@ function C.OnForgiven(from, amt, ref)
       for _, t in ipairs(s.split.transfers) do
         if (t.from == "you" or first(t.from) == me or isMine(t.from)) and first(t.to) == from then apply(s, t) end
       end
-      if not hit and s.split.paid and s.split.paid[from] == true then hit = true end -- already done (a re-send)
+      if not hit and s.split.paid and s.split.paid[from] == true then hit = true end
       for k in pairs(s.split.paid or {}) do if first(k) == from and s.split.paid[k] == true then hit = true end end
     end
   end
-  -- an older single-player farm, matched by amount
+
   if not hit and type(ref) == "string" and ref:sub(1, 1) == "t" then
     for _, d in ipairs(C.Debts()) do
       if not hit and d.dir == "owe" and not d.topup and first(d.who) == from and math.abs(d.amt - (amt or 0)) < 1 then
@@ -595,11 +607,11 @@ function C.OnForgiven(from, amt, ref)
   if C.Refresh then pcall(C.Refresh) end
   return hit
 end
--- 1.0.2b (Taylor: "I need a way to remove or dispute that debt, and so does everyone"):
--- the one who owes asks the one owed to clear a debt ("it was forgiven / already paid").
--- The one owed decides: Clear it (a forgiveness, so the lapse penalty is given back too)
--- or It's still owed. If their Kina already shows it forgiven or paid, it just sends the
--- forgiveness again, no question. The request waits and re-sends until it's answered.
+
+
+
+
+
 function C.DisputeDebt(d, why)
   if not (d and d.dir == "owe" and d.s and d.s.split) then return false end
   local mine = first((d.s and d.s.char) or (UnitName and UnitName("player")) or "")
@@ -632,7 +644,7 @@ C.Dialogs["KINA_DISPUTE_ASK"] = {
   text = "%s", button1 = "Dispute", button2 = "Cancel", timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
   OnAccept = function(_, d) if d then C.DisputeDebt(d) end end,
 }
--- the one owed: someone disputes what they owe me
+
 function C.OnDispute(from, amt, ref)
   from = first(from)
   C.SendReceipt(from, "dsp", ref)
@@ -647,7 +659,7 @@ function C.OnDispute(from, amt, ref)
           local sp = s.split
           local done = (sp.received and sp.received[t.from] == true) or (sp.forgiven and sp.forgiven[t.from])
           if done then
-            -- already closed here: tell their Kina again
+
             answered(from, ref)
             if C.Share and C.Share.SendForgive then pcall(C.Share.SendForgive, from, math.floor(t.amt or 0), ref) end
             return "resent"
@@ -659,7 +671,7 @@ function C.OnDispute(from, amt, ref)
       end
     end
   end
-  -- 1.0.3b (Taylor: she owes me on her side, but my Kina has no record of it): ask
+
   C.ShowPopup("KINA_DISPUTE_UNKNOWN", string.format("|cffffc54aDebt dispute|r\n\n%s's Kina says they owe you %s from a farm your Kina has no record of (it may have been played on another PC or character).\n\nConfirm to clear it on their side. Decline if it's still owed.",
     C.Books and C.Books.Name(from) or from, C.Money(math.floor(amt or 0))), nil, { from = from, ref = ref, amt = math.floor(amt or 0) })
   return "asked-unknown"
@@ -709,7 +721,7 @@ C.Dialogs["KINA_DISPUTE_DEBT"] = {
     C.Print(string.format("declined %s's dispute: the debt stays.", tostring(data.from)))
   end,
 }
--- the one who owes: the answer "it's still owed"
+
 function C.OnDisputeDenied(from, ref)
   C.SendReceipt(from, "dsn", ref)
   C.OnForgiveAck(from, ref, "dsp")
@@ -721,23 +733,23 @@ function C.OnForgiveAck(from, ref, kind)
   fdb().pending = keep
 end
 
------------------------------------------------------------------- due dates, more time (1.1.1)
--- A debt is due 7 days after its farm; the debtor can ask once for more time, and the
--- person owed can give 3 more days (or forgive). Nothing happens automatically when a
--- debt is overdue yet: it just says so (standing comes later).
--- 1.2.6 (Taylor, Nov 5): parties with randoms settle fast. A debt is due 2 hours after
--- its farm ends; one extension adds 2 hours (4 hours at most). The clock never pauses.
--- (EXTEND_DAYS keeps its old name for older callers; it now counts HOURS.)
+
+
+
+
+
+
+
 C.DEBT_HOURS, C.EXTEND_HOURS, C.MAX_HOURS = 2, 2, 4
 C.DEBT_DAYS, C.EXTEND_DAYS = C.DEBT_HOURS, C.EXTEND_HOURS
--- 1.5.4 (Taylor): the debt clock counts PLAY time, not real time: it only runs while
--- the debtor or the creditor is logged in (2 hours of that, up to 4 with extensions).
--- Each Kina counts its own online time (sp.clock) and they swap counts when they meet
--- (sp.pclock); while both are online only the creditor's Kina counts, so the time isn't
--- counted twice. After a payment is offered and turned down there are 5 minutes in
--- which it can still be paid without anyone losing standing.
+
+
+
+
+
+
 C.GRACE = 300
-C.LATE_PAY = 0.8 -- 0.9.2 (Taylor): paying a debt after it ran out earns 80% of the XP and standing
+C.LATE_PAY = 0.8
 function C.DebtLimit(d)
   local sp = d.s.split or {}
   local ext = sp.ext and tonumber(sp.ext[d.key]) or 0
@@ -763,9 +775,9 @@ function C.DueText(d)
   local h, m = math.floor(left / 3600), math.floor((left % 3600) / 60)
   return "due in " .. (h > 0 and (h .. " h " .. m .. " min") or (math.max(1, m) .. " min")) .. " of play"
 end
--- run the clocks (every 30 s from Toast's debt check)
+
 function C.TickDebtClocks()
-  do return end -- 1.1.0: no debts
+  do return end
   local now = C.Now()
   for _, d in ipairs(C.Debts()) do
     if d.s and not d.topup and d.amt >= 1 then
@@ -783,16 +795,16 @@ function C.TickDebtClocks()
     end
   end
 end
--- their Kina told mine how long it has counted on our debt
+
 function C.OnDebtClock(from, secs, ref)
   local who = first(from)
   for _, d in ipairs(C.Debts()) do
     if d.s and first(d.who) == who and (((d.s.sync and d.s.sync.sid) or ("t" .. tostring(d.s.start or 0))) == ref) then
       local sp = d.s.split or {}; d.s.split = sp
       sp.pclock = sp.pclock or {}
-      -- 0.9.1 (security): their count can't run faster than the real clock (since the
-      -- farm ended, and since their last count), so a made-up number can't make a
-      -- debt past due on the spot
+
+
+
       sp.pclockAt = sp.pclockAt or {}
       local n = tonumber(secs) or 0
       local prev, prevAt = sp.pclock[d.key] or 0, sp.pclockAt[d.key]
@@ -803,16 +815,16 @@ function C.OnDebtClock(from, secs, ref)
     end
   end
 end
--- how much of the payment XP a payment earns by how soon it came after the farm:
--- full within 5 minutes, falling evenly to half at 1 hour, half after that
--- 1.0.2 (Taylor: "EXP and rep still isn't normalized between the creditor and the debtor
--- ... when you owe money to people you get significantly more rep than they do because
--- you are having to pay multiple people"): one rule for both sides of a payment.
---   * paying and being paid earn the SAME Kina XP and the same standing for that debt;
---   * a farm's award is shared over the debts you have in it: with debts to (or from)
---     three people, each payment is a third. Settling everything in a farm earns one full
---     award, however many payments it took and whichever side of them you were on.
--- (Awards are logged when a payment is confirmed, so older payments keep what they got.)
+
+
+
+
+
+
+
+
+
+
 function C.DebtLinks(s, who)
   local me = first(who or (UnitName and UnitName("player")) or "")
   local mine = first((UnitName and UnitName("player")) or "")
@@ -841,7 +853,7 @@ local function queue(kind, who, amt, ref)
   table.insert(fdb().pending, p)
   sendForgive(p)
 end
--- the debtor asks for more time (once per debt)
+
 function C.AskForTime(d)
   if not (d and d.dir == "owe" and d.s and d.s.split) then return false end
   local sp = d.s.split
@@ -854,7 +866,7 @@ function C.AskForTime(d)
   if C.Refresh then C.Refresh() end
   return true
 end
--- the person owed gives the debtor more time
+
 function C.ExtendDebt(d)
   if not (d and d.dir == "owed" and d.s and d.s.split) then return false end
   local sp = d.s.split
@@ -868,7 +880,7 @@ function C.ExtendDebt(d)
   if C.Refresh then C.Refresh() end
   return true
 end
--- from their Kina: a plea (we're owed) or an extension (we owe)
+
 function C.OnDebtNote(kind, from, amt, ref)
   from = first(from)
   C.SendReceipt(from, kind, ref)
@@ -889,14 +901,14 @@ function C.OnDebtNote(kind, from, amt, ref)
   if C.Share and C.Share.SendForgiveAck then pcall(C.Share.SendForgiveAck, from, ref, kind) end
   if C.Refresh then C.Refresh() end
 end
--- re-send what hasn't been answered (they were offline or out of the group)
+
 function C.ResendForgive()
   local keep = {}
   for _, p in ipairs(fdb().pending) do
     if C.Now() - (p.t or 0) < 30 * 86400 then
       keep[#keep + 1] = p; sendForgive(p)
-      -- 1.0.5: not answered after 2 minutes and they aren't reachable: the guild carries it
-      -- (again every 30 minutes)
+
+
       if not p.got and C.Now() - (p.t or 0) > 120 and (not p.couriered or C.Now() - p.couriered > 1800)
         and not (C.CanWhisper and C.CanWhisper(p.who)) and C.Share and C.Share.Courier then
         pcall(C.Share.Courier, p)
@@ -910,25 +922,25 @@ if C_Timer and C_Timer.NewTicker then
   C_Timer.NewTicker(300, function() if C.db and C.db.forgive and #(C.db.forgive.pending or {}) > 0 then pcall(C.ResendForgive) end end)
 end
 C.On("INIT", function() C.After(20, function() if C.db.forgive and #C.db.forgive.pending > 0 then C.ResendForgive() end end) end)
--- 1.0.5: a dispute I haven't answered yet asks again after login (30 days at most)
+
 C.On("INIT", function() C.After(25, function()
   for k, q in pairs(asks()) do
     if C.Now() - (q.t or 0) > 30 * 86400 then asks()[k] = nil else pcall(C.OnDispute, q.from, q.amt, q.ref) end
   end
 end) end)
 
--- money really moved between you and who (trade or mail): pay down what you owe them
--- with what you gave, and what they owe you with what you got. Logged, and confirmed
--- with their Kina.
+
+
+
 function C.SettleMoved(who, gave, got, via)
   who = first(who)
   if not who then return end
   local usedGave, usedGot = 0, 0
-  local covers = {} -- which farm's debt each part paid (the Ledger shows it per farm)
+  local covers = {}
   for _, d in ipairs(C.Debts()) do
     if first(d.who) == who then
       local k = 0
-      -- 0.9.2 (Taylor): a debt paid after it ran out earns 80% of the XP and standing
+
       local late = d.s and d.s.split and ((d.s.split.lapsed and d.s.split.lapsed[d.key]) or (C.DebtDue and C.DebtDue(d) and C.Now() > C.DebtDue(d))) and true or nil
       if d.dir == "owe" and gave - usedGave >= 1 then
         k = math.min(d.amt, gave - usedGave); markPaid(d, k); usedGave = usedGave + k
@@ -943,7 +955,7 @@ function C.SettleMoved(who, gave, got, via)
   local rec = { t = C.Now(), who = who, gave = gave, got = got, via = via, paidOff = usedGave, cameIn = usedGot, covers = covers }
   table.insert(C.db.settles, 1, rec)
   while #C.db.settles > 200 do table.remove(C.db.settles) end
-  -- their confirmation may have arrived before our own trade/mail event
+
   if C.pendingConf then
     local keep = {}
     for _, pc in ipairs(C.pendingConf) do
@@ -957,34 +969,34 @@ function C.SettleMoved(who, gave, got, via)
   local still = 0
   for _, d in ipairs(C.Debts()) do if first(d.who) == who then still = still + d.amt end end
   if (usedGave > 0 or usedGot > 0) and still >= 1 then C.Print(string.format("%s still open with %s.", C.Money(still), who)) end
-  -- tell their Kina what we saw, so both records can be matched
+
   if C.Share and C.Share.SendSettle and (gave > 0 or got > 0) then
     pcall(C.Share.SendSettle, "cnf", who, gave, via .. ":" .. math.floor(got))
   end
   if C.RefreshWidget then C.RefreshWidget() end
   if C.RefreshSettle then C.RefreshSettle() end
 end
--- their Kina saw the same money move: mark our record confirmed (both sides agree)
+
 function C._matchConf(r, theirGave, label)
   local via, theirGot = tostring(label or ""):match("^(%a+):(%d+)$")
   theirGot = tonumber(theirGot) or 0
   if r.via == via and r.got == theirGave and r.gave == theirGot then
     r.conf = C.Now()
-    -- 1.0.10: a payment that only covered farms with someone under level 10 gives no XP
+
     local nx = (#(r.covers or {}) > 0)
     for _, cv in ipairs(r.covers or {}) do
       local farm
       for _, s in ipairs(C.db.sessions or {}) do if cv.start and s.start == cv.start then farm = s; break end end
       if not (farm and farm.minLvl and farm.minLvl > 0 and farm.minLvl < (C.PROG_MIN_LEVEL or 10)) then nx = false end
     end
-    -- 1.2.3: XP is set by the whole debt's size; a part payment earns its share of
-    -- that, rounded down (paying 1c of a 23s debt earns 0)
+
+
     local payXP, recvXP, payRep = 0, 0, 0
     local function onTime(cv) return cv.stop and (r.t or C.Now()) <= cv.stop + C.DEBT_HOURS * 3600 end
     local function farmOf(cv)
       for _, s in ipairs(C.db.sessions or {}) do if cv.start and s.start == cv.start then return s end end
     end
-    -- 1.0.2: the same XP and standing for both sides, shared over my debts in that farm
+
     for _, cv in ipairs(r.covers or {}) do
       local tot = math.max(tonumber(cv.total) or cv.amt or 0, cv.amt or 0)
       if tot >= 1 then
@@ -1001,7 +1013,7 @@ function C._matchConf(r, theirGave, label)
     end
     if nx then payRep = 0 end
     if C.Log then C.Log("confirmed", via, r.who, r.gave, r.got, r.paidOff, r.cameIn, nx and "nx" or "", math.floor(payXP), math.floor(recvXP), math.floor(payRep)) end
-    -- 1.2.6: the fanfare: what I earned and what they earned (the mirror of my covers)
+
     if C.Toast and C.Toast.Payment then
       local theirs, theirRep = 0, 0
       for _, cv in ipairs(r.covers or {}) do
@@ -1020,9 +1032,9 @@ function C._matchConf(r, theirGave, label)
     return true
   end
 end
--- 1.2.6: a mail payment is sent and collected hours apart (and the other person may be
--- offline), so mail records match for 3 days, and each side re-sends what it saw
--- whenever that person shows up in the group again
+
+
+
 local MAIL_WINDOW = 259200
 function C.OnSettleConfirm(from, theirGave, label)
   local isMail = tostring(label or ""):match("^mail:") and true or false
@@ -1031,7 +1043,7 @@ function C.OnSettleConfirm(from, theirGave, label)
     if age > (isMail and MAIL_WINDOW or 600) then break end
     if first(r.who) == first(from) and not r.conf and (r.via == "mail") == isMail and C._matchConf(r, theirGave, label) then return true end
   end
-  -- not seen yet (their message came first): keep it a while
+
   C.pendingConf = C.pendingConf or {}
   table.insert(C.pendingConf, { from = from, gave = theirGave, label = label, t = C.Now(), mail = isMail or nil })
 end
@@ -1051,10 +1063,10 @@ function C.ResendMailConfirms(who)
   end
 end
 local function plainMoney(c) return (C.Money(c):gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
--- 1.0.2 (Taylor: mail "sometimes says enter a character's full name"): the mailbox wants
--- a plain "Name" for someone on your own realm and "Name-Realm" (no spaces) for another
--- realm. Kina's saved names can be a display name with a surname or carry your own
--- realm, and the mailbox refused those.
+
+
+
+
 local function mailName(who)
   local full = (C.GroupMemberName and C.GroupMemberName(who)) or tostring(who or "")
   local name, realm = full:match("^%s*([^%s%-]+)[^%-]*%-?(.*)$")
@@ -1065,10 +1077,10 @@ local function mailName(who)
   return name .. "-" .. realm
 end
 C._MailName = mailName
--- 1.0.5 (Taylor: "please use the character's full name" mailing "Mr Bowjangles"): on WoW
--- Forever some players must be mailed by their first word ("Vellaura"), others by the whole
--- name ("Mr Bowjangles"). Kina tries the name that worked last time, then the first word,
--- then the whole name; when the game rejects one, the next is tried.
+
+
+
+
 local function wholeName(who)
   local full = (C.GroupMemberName and C.GroupMemberName(who)) or tostring(who or "")
   local name, realm = full:match("^%s*([^%-]-)%s*%-(.*)$")
@@ -1129,7 +1141,7 @@ C.On("MAIL_SEND_SUCCESS", function()
   C.After(0.6, sendNext)
 end)
 C.On("MAIL_FAILED", function()
-  -- the game didn't take that name: try their other spelling before giving up
+
   if sending and sending.names and sending.try < #sending.names then
     local d = sending
     table.insert(queue, 1, d)
@@ -1140,9 +1152,9 @@ C.On("MAIL_FAILED", function()
   sending = nil; queue = {}
   if C.RefreshSettle then C.RefreshSettle() end
 end)
--- money that arrives in a Kina settle mail pays off that person's debt to you (once:
--- the mails already counted are remembered in the saved data, so a reload can't count
--- the same letter twice)
+
+
+
 C.On("MAIL_INBOX_UPDATE", function()
   if not GetInboxNumItems or not GetInboxHeaderInfo then return end
   C.db.seenMail = C.db.seenMail or {}
@@ -1176,7 +1188,7 @@ function C.RefreshSettle()
         d.dir == "owe" and "|cffff8080you owe|r" or "|cff7CFC00owes you|r", C.Money(d.amt)))
     else row.d = nil; row.cb:Hide(); row.text:Hide(); row.cb:SetChecked(false) end
   end
-  sf.empty:SetText(#debts == 0 and "Nobody owes anybody. Nice." or "")
+  sf.empty:SetText("")
   local notes = C.MailableNotes and C.MailableNotes() or {}
   if sf.notes then
     if #notes > 0 then
@@ -1217,7 +1229,7 @@ function C.ShowSettle()
     all:SetSize(110, 22); all:SetPoint("LEFT", send, "RIGHT", 6, 0); all:SetText("Tick all")
     all:SetScript("OnClick", function() for _, row in ipairs(f.rows) do if row.d then row.cb:SetChecked(true) end end end)
     if C.ButtonTip then C.ButtonTip(all, "Tick all", "Selects every row, so one Send settles everything.") end
-    -- 1.0.5: notes that couldn't be delivered in game
+
     f.notes = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); f.notes:SetPoint("BOTTOMLEFT", 12, 40); f.notes:SetWidth(400); f.notes:SetJustifyH("LEFT")
     local mn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(mn) end
     mn:SetSize(120, 22); mn:SetPoint("LEFT", all, "RIGHT", 6, 0); mn:SetText("Mail notes")
@@ -1230,11 +1242,11 @@ function C.ShowSettle()
   if MailFrame and MailFrame:IsShown() then sf:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 4, 0) else sf:SetPoint("CENTER") end
   sf:Show(); C.RefreshSettle()
 end
--- 1.0.5 (Taylor: "build mail backup for sure, that's our catch-all"): notes Kina couldn't
--- deliver because the two of you weren't online together (a forgiveness, a dispute, a
--- plea for time) can go by mail. At the mailbox Kina lists them; YOU press "Mail notes"
--- (Kina never sends mail by itself). Each is a real letter (normal postage) with a short
--- code; the other player's Kina reads it when they open their mailbox and acts on it.
+
+
+
+
+
 local NOTE_SUBJ = "Kina note"
 local NOTE_KINDS = { fgv = true, dsp = true, plea = true, ext = true, dsn = true, fga = true, dsa = true }
 local NOTE_TEXT = {
@@ -1257,7 +1269,7 @@ local function noteBody(p)
   end
   farm = farm or "a farm"
   local line = k == "fgv" and string.format(NOTE_TEXT.fgv, farm) or string.format(NOTE_TEXT[k] or "", C.Money(p.amt or 0), farm)
-  -- the code: no "|" (the game reads it as an escape), so ":" and "#"
+
   return line .. "\n\n(Kina reads this for you: [kina#" .. k .. "#" .. math.floor(p.amt or 0) .. "#" .. tostring(p.ref or "") .. "])"
 end
 local noteQueue, noteSending = {}, nil
@@ -1298,7 +1310,7 @@ C.On("MAIL_FAILED", function()
   if noteSending then noteSending.names, noteSending.try, noteSending.to = nil, nil, nil end
   noteSending = nil; noteQueue = {}
 end)
--- reading notes: once per letter (remembered), only Kina's own subject
+
 function C.ReadNote(sender, body)
   local k, amt, ref = tostring(body or ""):match("%[kina#(%a+)#(%-?%d+)#([^%]]*)%]")
   if not k or not NOTE_KINDS[k] then return false end
@@ -1317,7 +1329,7 @@ C.On("MAIL_INBOX_UPDATE", function()
   for i = 1, GetInboxNumItems() do
     local _, _, sender, subject, _, _, daysLeft = GetInboxHeaderInfo(i)
     if sender and subject == NOTE_SUBJ then
-      -- remembered by its content (the days left on a letter change as time passes)
+
       local ok, body = pcall(GetInboxText, i)
       local code = ok and body and tostring(body):match("%[kina#[^%]]*%]")
       local key = code and ("note|" .. sender .. "|" .. code)
@@ -1328,11 +1340,11 @@ C.On("MAIL_INBOX_UPDATE", function()
     end
   end
 end)
--- the mailbox opens: show it when there is something to settle or a note to mail
+
 C.On("MAIL_SHOW", function()
   C.After(0.3, function()
     if #C.Debts() > 0 or #C.MailableNotes() > 0 then C.ShowSettle() end
-    -- 1.0.5: say it plainly: notes that couldn't be delivered can go now (only on your click)
+
     local n = #C.MailableNotes()
     if n > 0 then
       local who = {}

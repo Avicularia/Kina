@@ -1,18 +1,18 @@
 local _, C = ...
--- Kina: installs shared (the mentor star). 0.9.10; reworked 0.9.17 (Taylor: "asking
--- someone to type in someone's convoluted name isn't the play").
--- How it works now:
---   - A Kina user shares Kina in party chat (/kina share, or "Share Kina" on the You
---     page): Kina posts the download link to party chat and remembers who was there.
---   - When a brand-new Kina makes first contact with other Kinas in a party, every Kina
---     in that party that shared the link with that player (and is still in the party)
---     says when it shared. The new player's Kina picks whoever shared FIRST.
---   - That first sharer's account gets the install once the new player has done a farm
---     of 15 minutes or more (the same rule as Kina level), and both Kinas have talked.
---   - Only a brand-new Kina can give credit; never your own characters; each new player
---     counts once (by Kina and by name). No sharer in the party at first contact: nobody.
--- Messages (Share.lua): J|uid|sharedAt|recruit (I shared with you), N|uid|mentor|name
--- (the credit), A|uid|recruitUid (thanks). A new Kina's hello carries flag "n".
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local M = {}
 C.Mentor = M
 local GOLD, GREEN = "|cffffc54a", "|cff33ff66"
@@ -31,7 +31,7 @@ end
 M.First = first
 local function me() return first(UnitName and UnitName("player")) end
 
------------------------------------------------------------------- the mentor's side
+
 function M.Count()
   local n = 0
   for _ in pairs(db().recruits or {}) do n = n + 1 end
@@ -47,13 +47,13 @@ end
 local function onCredit(from, rest, channel)
   local uid, target, name = rest:match("^(%x+)|([^|]*)|([^|]*)$")
   if not uid or uid == (C.Share and C.Share.UID()) then return end
-  -- someone else's credit (sent to the whole group). 1.0.1: any of my characters counts,
-  -- not just the one I'm playing right now
+
+
   if first(target) ~= me() and not C.IsMyChar(target) then return end
-  -- 0.9.13 (exploit test): the recruit is whoever SENT the credit, never a name inside it
-  -- (one other account could otherwise send 50 made-up recruits)
+
+
   name = first(from)
-  if not name or C.IsMyChar(from) or C.IsMyChar(name) then return end -- never your own characters
+  if not name or C.IsMyChar(from) or C.IsMyChar(name) then return end
   local d = db()
   d.recruits = d.recruits or {}
   local known = d.recruits[uid]
@@ -66,26 +66,26 @@ local function onCredit(from, rest, channel)
     if C.Share and C.Share.Announce then pcall(C.Share.Announce, true) end
     if C.Refresh then pcall(C.Refresh) end
   end
-  -- thank them either way, so their Kina stops asking
+
   local ch = C.Share.GroupChannel()
   if ch and C.Share.InMyGroup(from) then C.Share.Send(table.concat({ "A", C.Share.UID(), uid }, "|"), ch)
   else C.Share.Send(table.concat({ "A", C.Share.UID(), uid }, "|"), "WHISPER", from) end
 end
 
------------------------------------------------------------------- the new player's side
+
 function M.Eligible()
   local d = db()
   return d.eligible == true and not d.done
 end
 
------------------------------------------------------------------- sharing the link
--- 0.9.23: a party message that works without copying anything (chat links can't be
--- clicked or copied without add-ons): what to search for, then the link
--- 2.1.14 (Taylor, Dec 3): the CurseForge page's new name and link
+
+
+
+
 local SHARE_TEXT = "Kina - Gold & Farming Intelligence: free farms, crafting profits and live gold per hour for WoW Forever. Search \"Kina\" in the CurseForge app: %s"
 function M.Link() return C.UPDATE_URL or "curseforge.com/wow/addons/kina-gold-farming-intelligence" end
 
--- 0.9.23 (Taylor, like RestedXP's video link): a box with the link selected, Ctrl+C to copy
+
 function M.CopyBox(title)
   local link = M.Link()
   if not C.Dialogs then return end
@@ -105,7 +105,7 @@ function M.CopyBox(title)
   end
   C.ShowPopup("KINA_COPY", title or "Press Ctrl+C to copy Kina's link")
 end
--- clicking someone without Kina (the party strip): share in party chat, then the copy box
+
 local sharedThisSession = {}
 function M.ShareTo(name)
   local f = first(name)
@@ -125,7 +125,7 @@ function M.Share()
   if now - lastShare < 60 then C.Print("you just shared Kina: give it a minute."); return false end
   lastShare = now
   if SendChatMessage then pcall(SendChatMessage, string.format(SHARE_TEXT, M.Link()), inRaid and "RAID" or "PARTY") end
-  -- remember who was there (first share to each player wins; kept 30 days)
+
   local d = db(); d.shared = d.shared or {}
   local n = 0
   local names = {}
@@ -146,7 +146,7 @@ function M.Share()
   return true
 end
 
--- a brand-new Kina said hello in my group: if I shared the link with them, say when
+
 local claimed = {}
 local function onNewKina(from)
   local d = db()
@@ -160,13 +160,13 @@ local function onNewKina(from)
   end
 end
 
------------------------------------------------------------------- first contact
--- the new player's side: collect the "I shared with you" claims for a little while after
--- first contact, then the earliest sharer still in the party gets it
+
+
+
 local window, claims
--- 0.9.23 (Taylor, mock approved): the new player picks who showed them Kina, from the
--- Kina users in their party and those they met in the last 7 days. Whoever shared the
--- link in party chat is highlighted (a hint: the new player decides).
+
+
+
 local RECENT = 7 * 86400
 function M.Candidates()
   local out, seen = {}, {}
@@ -195,9 +195,9 @@ function M.Pick(name)
   local f = first(name)
   if f and not C.IsMyChar(f) then
     d.target = f
-    -- 1.0.1: remember their account too, so the credit finds them on any character
+
     d.targetUid = C.Share and C.Share.UIDOf and C.Share.UIDOf(f) or nil
-    C.Print(string.format("|cffffc54a%s showed you Kina:|r they earn a mentor star once you finish your first farm of 15 minutes or more.", f))
+    C.Print(string.format("|cffffc54a%s showed you Kina:|r they earn a mentor star once you finish your first farm of 10 minutes or more.", f))
     M.Try()
   else
     d.target = nil
@@ -210,14 +210,14 @@ local shownOnce = false
 local function decide()
   local d = db()
   if d.decided or d.done then return end
-  -- 1.0.1 (Taylor: "clicked X... it's stuck in a loop every few minutes"): closing the
-  -- window is an answer too; it opens on its own once, then only by /kina mentor
-  -- 1.0.2b (Taylor: "every time a Kina user joins my group it asks me who showed me
-  -- Kina. That should only happen once"): shown once per install, kept in the saved
-  -- data, however it was closed (X, Escape, a reload). /kina mentor reopens it.
+
+
+
+
+
   if d.pickDismissed or d.pickShown or shownOnce then return end
   if #M.Candidates() == 0 then return end
-  if C.Tour and C.Tour.active then C.After(10, decide); return end -- after the tour
+  if C.Tour and C.Tour.active then C.After(10, decide); return end
   shownOnce = true
   d.pickShown = C.Now()
   if M.ShowPicker then pcall(M.ShowPicker) end
@@ -240,13 +240,13 @@ local function firstContact()
   if C.After then C.After(20, function() window = nil; pcall(decide) end) else decide() end
 end
 
--- a farm ended: was it the first one that counts?
+
 function M.OnFarmEnd(s, f)
   local d = db()
   if not d.eligible or d.done or d.qualified then return end
   local R = C.Rep
   local secs, mates = tonumber(f[7]) or 0, tonumber(f[10]) or 0
-  if mates < 1 or secs < ((R and R.FARM_MIN_SECS) or 900) then return end
+  if mates < 1 or secs < (C.FARM_MIN_SECS or 600) then return end
   if R and R.Unqualified and R.Unqualified(f) then return end
   d.qualified = C.Now()
   M.Try()
@@ -264,7 +264,7 @@ function M.Try(heardFrom, heardUid)
   local ch = S.GroupChannel()
   local sent = false
   local here = C.InGroupName and C.InGroupName(d.target)
-  -- 1.0.1: or any character on the mentor's account in my group
+
   if not here and d.targetUid and S.CharsOf then
     for _, n in ipairs(S.CharsOf(d.targetUid)) do if C.InGroupName and C.InGroupName(n) then here = true end end
   end
@@ -284,11 +284,11 @@ local function onThanks(from, rest)
   C.Print(string.format("%s%s got the credit for showing you Kina.|r Welcome!", GREEN, first(from) or d.target))
 end
 
------------------------------------------------------------------- wiring
+
 C.On("INIT", function()
   local d = db()
   if d.eligible == nil then
-    -- a brand-new Kina: no farms, no tour, no Kina history on this account
+
     local fresh = not (C.settings and C.settings.tourSeen)
       and not (C.db.sessions and #C.db.sessions > 0)
       and not (C.Rep and C.Rep.Mine and (C.Rep.Mine().xp or 0) > 0)
@@ -310,7 +310,7 @@ C.On("INIT", function()
     end
   end
 end)
--- keep asking now and then until the mentor's Kina answers
+
 if CreateFrame then
   local t, acc = CreateFrame("Frame"), 0
   C.GuardScript(t, "OnUpdate", "Mentor:228", function(_, el)
@@ -320,13 +320,13 @@ if CreateFrame then
 end
 C.On("GROUP_ROSTER_UPDATE", function() if M.Eligible() and db().qualified then C.After(5, function() pcall(M.Try) end) end end)
 
--- a new Kina's hello says so (flag "n"), until its first contact has been decided
+
 function M.NewFlag()
   local d = db()
   return (d.eligible == true and not d.decided) and "n" or ""
 end
 
------------------------------------------------------------------- the picker window
+
 function M.ShowPicker()
   local d = db()
   if not d.eligible or d.done then C.Print("this is for brand-new Kina installs."); return end
@@ -342,21 +342,26 @@ function M.ShowPicker()
     else local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.08, 0.06, 0.05, 0.95) end
     local np = f:CreateTexture(nil, "ARTWORK"); np:SetSize(210, 60); np:SetPoint("TOP", 0, -10)
     np:SetTexture(C.Cos.Tex("kina_nameplate")); np:SetTexCoord(0, 1, 0, 295 / 512)
-    local t1 = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); t1:SetPoint("TOP", np, "BOTTOM", 0, -4)
+
+    if C.Cos.PlaqueFX then
+      local npf = CreateFrame("Frame", nil, f); npf:SetSize(210, 60); npf:SetPoint("TOP", 0, -10)
+      pcall(C.Cos.PlaqueFX, npf, 210, 60)
+    end
+    local t1 = C.Text(f, "OVERLAY", "GameFontNormalLarge"); t1:SetPoint("TOP", np, "BOTTOM", 0, -4)
     if C.Cos.Font then C.Cos.Font(t1, 18, "OUTLINE") end; t1:SetTextColor(1, 0.77, 0.29); t1:SetText("Welcome to Kina!")
-    local t2 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); t2:SetPoint("TOP", t1, "BOTTOM", 0, -6); t2:SetText("Who showed you Kina?")
-    local t3 = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); t3:SetPoint("TOP", t2, "BOTTOM", 0, -6); t3:SetWidth(380)
-    t3:SetText("Pick the player who told you about it. Once you finish your first 15-minute farm, they earn a mentor star on their portrait.")
+    local t2 = C.Text(f, "OVERLAY", "GameFontHighlight"); t2:SetPoint("TOP", t1, "BOTTOM", 0, -6); t2:SetText("Who showed you Kina?")
+    local t3 = C.Text(f, "OVERLAY", "GameFontDisableSmall"); t3:SetPoint("TOP", t2, "BOTTOM", 0, -6); t3:SetWidth(380)
+    t3:SetText("Pick the player who told you about it. Once you finish your first 10-minute farm, they earn a mentor star on their portrait.")
     f.cells = {}
     for i = 1, 4 do
       local c = CreateFrame("Button", nil, f); c:SetSize(100, 110)
       c.box = CreateFrame("Frame", nil, c); c.box:SetSize(56, 56); c.box:SetPoint("TOP", 0, -10)
       c.portrait = c.box:CreateTexture(nil, "ARTWORK")
-      c.cos = C.Cos.Portrait(c.box, c.portrait, { model = true }) -- animated rings, live 3D model when in sight
+      c.cos = C.Cos.Portrait(c.box, c.portrait, { model = true })
       c.glow = c:CreateTexture(nil, "BACKGROUND"); c.glow:SetSize(130, 130); c.glow:SetPoint("CENTER", c.box, "CENTER")
       c.glow:SetTexture(C.Cos.Tex("fx_round")); c.glow:SetBlendMode("ADD"); c.glow:SetVertexColor(0.3, 1, 0.5); c.glow:SetAlpha(0.45)
-      c.name = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); c.name:SetPoint("TOP", c.box, "BOTTOM", 0, -12); c.name:SetWidth(100)
-      c.sub = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); c.sub:SetPoint("TOP", c.name, "BOTTOM", 0, -2); c.sub:SetWidth(110)
+      c.name = C.Text(c, "OVERLAY", "GameFontHighlight"); c.name:SetPoint("TOP", c.box, "BOTTOM", 0, -12); c.name:SetWidth(100)
+      c.sub = C.Text(c, "OVERLAY", "GameFontDisableSmall"); c.sub:SetPoint("TOP", c.name, "BOTTOM", 0, -2); c.sub:SetWidth(110)
       local hl = c:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 0.67, 0.17, 0.08)
       c:SetScript("OnClick", function(self) local who = f.who and f.who[self]; if who then M.Pick(who) end end)
       f.cells[i] = c
@@ -370,7 +375,7 @@ function M.ShowPicker()
       db().pickDismissed = C.Now()
       C.Print("closed: you can still pick who showed you Kina with |cffffc54a/kina mentor|r.")
     end)
-    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable"); f.empty:SetPoint("CENTER", 0, -30)
+    f.empty = C.Text(f, "OVERLAY", "GameFontDisable"); f.empty:SetPoint("CENTER", 0, -30)
     f.empty:SetText("Group up with the player who showed you Kina, and they'll show up here.")
   end
   local n = #list
@@ -382,8 +387,8 @@ function M.ShowPicker()
       if C.Profile and C.Profile.SetPortrait then pcall(C.Profile.SetPortrait, c.portrait, e.name) end
       local pr = C.Share and C.Share.ProfileOf and C.Share.ProfileOf(e.name)
       local sname = pr and type(pr.stand) == "number" and C.Rep and C.Rep.StandingOf(pr.stand) or "Unproven"
-      local ring = (C.Progress and C.Progress.RingOf and C.Progress.RingOf(pr)) or (pr and pr.kinaLv) -- 2.0.14: Renown rank
-      C.Cos.UpdatePortrait(c.cos, C.Cos.TheirRing(pr, sname), (ring and ring > 0) and ring or 1, pr and pr.recruits)
+      local ring = (C.Progress and C.Progress.RingOf and C.Progress.RingOf(pr)) or (pr and pr.kinaLv)
+      C.Cos.UpdatePortrait(c.cos, C.Cos.TheirRing(pr, sname), (ring and ring > 0) and ring or 1, C.Cos.Stars(pr and pr.recruits, C.Cos.LookOf(nil, pr).star))
       if C.Cos.SetFounder then C.Cos.SetFounder(c.cos, pr and pr.dev) end
       c.name:SetText((e.shared and "|cff6ef08c" or "|cffffffff") .. e.name .. "|r")
       local ago = math.floor((C.Now() - (e.seen or C.Now())) / 86400)

@@ -1,14 +1,14 @@
--- Kina 2.0.6: Kina team grants.
--- Taylor: a way to give a player Kina XP / Renown that a bug lost ("our 1:51:48 farm gave us
--- nothing"), usable once, by that player only. Instead of codes that could be passed
--- around, the grant goes straight to the player:
---   /kina grant <name> <amount> <reason>
--- works only on a Kina team character (Deputize, Avic) with the team code entered in
--- Settings. It sends an invisible addon whisper; the player's Kina accepts it only from a
--- team character on the same realm, pays it once (each grant has its own ID, remembered for
--- the whole account), and answers so the sender knows it landed. A player who is offline
--- gets it the next time they're reachable (in your group, online in your guild, or heard on
--- the Kina network): the grant waits in your Kina, checked every minute, for 14 days.
+-- Kina
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local G = {}
 C.Grant = G
@@ -28,7 +28,7 @@ end
 
 local function store()
   local A = _G.KinaDB or C.db
-  A.grantsUsed = type(A.grantsUsed) == "table" and A.grantsUsed or {} -- whole account
+  A.grantsUsed = type(A.grantsUsed) == "table" and A.grantsUsed or {}
   return A.grantsUsed
 end
 local function outbox()
@@ -41,9 +41,9 @@ local function newId()
   return string.format("%x%04x", t, math.random(0, 65535))
 end
 
--- 1.0.2 rule: add-on data only ever goes to someone reachable right now (in your group,
--- an online guild member, or whose Kina spoke in the last two minutes), never to someone
--- offline ("No player named ..." in chat)
+
+
+
 local function reachable(name)
   return (C.CanWhisper and C.CanWhisper(name)) or (C.GuildOnline and C.GuildOnline(name)) or false
 end
@@ -73,7 +73,7 @@ function G.Send(to, amount, reason)
     sent and "Waiting for their Kina to confirm." or "They're not reachable now (group up, or both online in the guild): it goes when they are, for 14 days."))
 end
 
--- the receiver
+
 function G.Receive(msg, sender)
   local kind, id, a, b = msg:match("^(%a)|([^|]*)|([^|]*)|?(.*)$")
   if kind == "A" then
@@ -110,7 +110,7 @@ function G.Receive(msg, sender)
   end
 end
 
--- waiting grants: retried every minute and when someone comes online
+
 function G.Retry()
   local now = C.Now()
   for id, g in pairs(outbox()) do

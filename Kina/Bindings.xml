@@ -4,4 +4,5 @@
   <Binding name="KINA_SCAN">KinaBindings_Run("scan")</Binding>
   <Binding name="KINA_HOTFARMS">KinaBindings_Run("hotfarms")</Binding>
   <Binding name="KINA_HOTWAY">KinaBindings_Run("hotway")</Binding>
+  <Binding name="KINA_NEXT">KinaBindings_Run("next")</Binding>
 </Bindings>

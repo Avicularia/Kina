@@ -1,10 +1,10 @@
--- Kina: Help > Season 1 Cosmetics (1.0.5, Taylor's mock approved Nov 16).
--- Every cosmetic you can earn this season, never greyed out: names still to earn in red,
--- "Earned" in green, and "1600 standing (557 standing until unlock)". Standing rings (and
--- the dishonour rings), mentor stars (with a "How do I earn stars?" flyout), bond crests
--- with their gems and a meter each, and "Your progress": standing, recruits and bond XP
--- in the forged bar frames, each with a Details flyout of the exact rules.
--- The numbers come from Rep.lua / Mentor.lua / Pair.lua: change them there, not here.
+-- Kina
+
+
+
+
+
+
 local ADDON, C = ...
 local G = {}
 C.SeasonGuide = G
@@ -12,21 +12,21 @@ C.SeasonGuide = G
 local P = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Cos\\"
 local GOLD, GREY, GREEN, RED, PALE, BLUE = "|cffffc54a", "|cff9d9d9d", "|cff6ee678", "|cffff5a50", "|cffe8d6a0", "|cff78beff"
 local GOOD = { { "Unproven", 0 }, { "Vouched", 100 }, { "Reliable", 300 }, { "Trusted", 600 }, { "Honored", 1000 }, { "Revered", 1600 }, { "Exalted", 2500 } }
-local BAD = {} -- 2.0: no tiers below zero
+local BAD = {}
 local STARS = { 1, 5, 10, 20, 50 }
 local TIERS = { { "Uncommon", { 0.27, 0.75, 0.33 }, "|cff46be55" }, { "Rare", { 0.27, 0.57, 0.94 }, "|cff4691f0" },
   { "Epic", { 0.67, 0.35, 0.92 }, "|cffaa5aeb" }, { "Legendary", { 1, 0.65, 0.2 }, "|cffffa532" } }
 local GEMPOS = { { -0.19, -0.17 }, { 0.19, -0.17 }, { 0, -0.02 }, { -0.19, 0.13 }, { 0.19, 0.13 } }
 
 local function fs(parent, size, font)
-  local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+  local t = C.Text(parent, "OVERLAY", font or "GameFontHighlight")
   if size then local f, _, fl = t:GetFont(); if f then t:SetFont(f, size, fl) end end
   t:SetJustifyH("CENTER")
   return t
 end
 local function serif(t, size) if C.Cos and C.Cos.Font then C.Cos.Font(t, size, "") end; t:SetTextColor(1, 0.78, 0.34) end
 
------------------------------------------------------------------- my numbers
+
 local function bondCU(level) local R = C.Rep; return 100 * R.BOND_FULL * (math.max(0, level) / 20) ^ (1 / R.BOND_CURVE) end
 function G.Numbers()
   local n = { stand = 0, recruits = 0, bondCU = 0, bondWith = nil }
@@ -38,7 +38,7 @@ function G.Numbers()
   return n
 end
 
------------------------------------------------------------------- flyouts
+
 local fly
 local function flyout(anchor, title, lines)
   if not fly then
@@ -76,12 +76,6 @@ local function flyout(anchor, title, lines)
   fly:Show(); fly:Raise()
 end
 G.RULES = {
-  standing = { "Standing: the exact rules", {
-    { "Pay a debt", GREEN .. "+10, plus 2 per gold paid (up to +40)|r" }, { "Paid before it was due", GREEN .. "+5 more|r" },
-    { "Qualifying group farm (15+ min)", GREEN .. "+5|r" }, { "Thumbs up from a farm-mate", GREEN .. "+10|r" },
-    { "Thumbs down", RED .. "-10|r" }, { "A debt you owe runs out", RED .. "-50|r" },
-    { "A week with no farms", RED .. "-100 (only while above 0)|r" }, { "Below 0", GREY .. "gains x0.5; back above 0: x3 to your best|r" },
-    { "Your Kina Partner", GREEN .. "+10% to +20% on farms and payments together|r" } } },
   recruits = { "Recruits: the exact rules", {
     { "A recruit", PALE .. "a player whose Kina names you when it asks \"Who showed you Kina?\"|r" },
     { "When they're asked", PALE .. "once, at their first farm with a Kina user|r" },
@@ -89,14 +83,14 @@ G.RULES = {
     { "Each player", PALE .. "counts once, for one mentor only|r" },
     { "Stars", GOLD .. "1, 5, 10, 20 and 50 recruits|r" } } },
   bond = { "Bond XP: the exact rules", {
-    { "Bond XP from a farm", PALE .. "your share of the gold / the usual gold per hour at your level, x100|r" },
+    { "Bond XP from a farm", PALE .. "what the farm made / the usual gold per hour at your level, x100|r" },
     { "Time spent", PALE .. "+1% per minute of the farm|r" },
     { "Levels", PALE .. "20 (4 tiers of 5 gems); the last levels need the most|r" },
     { "Full bond", PALE .. "level 20, +20%|r" },
-    { "What it gives", GREEN .. "+10% XP and standing together, +0.5% per bond level|r" } } },
+    { "What it gives", GREEN .. "+10% Renown together, +0.5% per bond level|r" } } },
 }
 
------------------------------------------------------------------- the page
+
 local page
 local function cell(parent, w)
   local c = CreateFrame("Frame", nil, parent); c:SetSize(w, 150)
@@ -130,40 +124,7 @@ local function build(parent, w)
   local cw = w / cols
   local y = -6
   local n = G.Numbers()
-  -- 2.1.6: standing rings and dishonour went with debts in 2.0; the page starts at mentor
-  -- stars (your ring follows your Renown rank, on your profile)
-  if false then
-  y = header(f, y, "Standing rings", "The ring around your portrait. Pay what you owe (sooner is better) and farm in groups to climb.", w)
-  local function ringCell(i, st, pts, bad, yRow)
-    local col = (i - 1) % cols
-    local c = cell(f, cw); c:SetPoint("TOPLEFT", col * cw, yRow)
-    local box = CreateFrame("Frame", nil, c); box:SetSize(78, 78); box:SetPoint("TOP", 0, -8)
-    local tex = box:CreateTexture(nil, "ARTWORK")
-    if SetPortraitTexture then pcall(SetPortraitTexture, tex, "player") end
-    if C.Cos and C.Cos.Portrait then
-      local o = C.Cos.Portrait(box, tex, {}); C.Cos.UpdatePortrait(o, st, 20, 0, false)
-      if C.Cos.SetFounder then C.Cos.SetFounder(o, false) end
-      if o.plate then o.plate:Hide() end; if o.num then o.num:Hide() end
-    end
-    if bad then
-      c.name:SetText("|cffdc463c" .. st .. "|r")
-      c.l1:SetText(PALE .. (pts == -1 and "below 0 standing" or (pts .. " standing")) .. "|r")
-      c.l2:SetText(GREEN .. "you're " .. math.max(0, n.stand - (pts == -1 and 0 or pts)) .. " above it|r")
-    else
-      status(c, st, n.stand >= pts, { pts .. " standing", pts - n.stand }, "standing", "|cffffffff")
-    end
-    return c
-  end
-  local rows = math.ceil(#GOOD / cols)
-  for i, r in ipairs(GOOD) do ringCell(i, r[1], r[2], false, y - math.floor((i - 1) / cols) * 150) end
-  y = y - rows * 150 - 4
-  local dn = fs(f, 11, "GameFontHighlightSmall"); dn:SetJustifyH("LEFT"); dn:SetPoint("TOPLEFT", 4, y); dn:SetWidth(w - 8)
-  dn:SetText(GREY .. "Dishonour: what a debt left unpaid does to your ring (-50 standing each time). Climb back above 0 and it's gone.|r")
-  y = y - 22
-  for i, r in ipairs(BAD) do ringCell(i, r[1], r[2], true, y - math.floor((i - 1) / cols) * 150) end
-  y = y - math.ceil(#BAD / cols) * 150 - 6
-  end
-  -- mentor stars
+
   y = header(f, y, "Mentor stars", "The star on your portrait: players who started using Kina because of you.", w)
   local how = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(how) end
   how:SetSize(170, 22); how:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, y + 46); how:SetText("How do I earn stars? >")
@@ -178,7 +139,7 @@ local function build(parent, w)
     if n.recruits < need then c.l1:SetText(RED .. "(" .. (need - n.recruits) .. " recruit" .. (need - n.recruits == 1 and "" or "s") .. "|r"); c.l2:SetText(RED .. "until unlock)|r") end
   end
   y = y - math.ceil(#STARS / cols) * 150 - 6
-  -- bond crests
+
   local R = C.Rep
   local lvl = (R and R.BondLevel) and R.BondLevel(n.bondCU) or 0
   y = header(f, y, "Bond crests", "Your crest with your Kina Partner. Gold you earn together (and a little for time spent) fills it. 4 tiers, 5 gems each: 20 levels.", w)
@@ -190,12 +151,12 @@ local function build(parent, w)
     local S = 96
     local sh = c:CreateTexture(nil, "ARTWORK"); sh:SetTexture(P .. "bond_shield_" .. i); sh:SetSize(S, S); sh:SetPoint("TOP", 0, -4)
     if i == 4 then
-      -- 1.0.8 (Taylor: the square glow looked terrible): a glow in the shield's own shape,
-      -- breathing slowly like the Exalted ring
+
+
       local glow = c:CreateTexture(nil, "BACKGROUND"); glow:SetTexture(P .. "bond_shield_glow"); glow:SetBlendMode("ADD")
       glow:SetVertexColor(1, 0.59, 0.16, 0.85); glow:SetSize(S * 2, S * 2); glow:SetPoint("CENTER", sh, "CENTER", 0, 0)
       local tk = 0
-      c:SetScript("OnUpdate", function(_, el) tk = tk + el; glow:SetAlpha(0.7 + 0.3 * math.sin(tk * 2 * math.pi / 2.4)) end)
+      C.GuardScript(c, "OnUpdate", "SeasonGuide:159", function(_, el) tk = tk + el; glow:SetAlpha(0.7 + 0.3 * math.sin(tk * 2 * math.pi / 2.4)) end)
     end
     local Hs = S / 1.2; local gs = Hs * 0.8085 * 0.25 * (64 / 44)
     for _, gp in ipairs(GEMPOS) do
@@ -208,14 +169,14 @@ local function build(parent, w)
     local b = K.bar(c, t[2][1], t[2][2], t[2][3]); b:SetSize(math.min(150, ccw - 20), 12); b:SetPoint("TOP", nm, "BOTTOM", 0, -4)
     b:Set(math.max(0, math.min(1, (lvl - (lo - 1)) / 5)), "")
     local st = fs(c, 10); st:SetPoint("TOP", b, "BOTTOM", 0, -3); st:SetWidth(ccw - 6)
-    -- 1.0.8 (Taylor: "level 2 of 1-5 sounds off"): the tier you're on says how far along it is
-    -- and what's left; the others say where they're earned
+
+
     if lvl >= hi then st:SetText(GREEN .. "Earned|r")
     elseif lvl >= lo then st:SetText(PALE .. "Level " .. lvl .. " of " .. hi .. "|r\n" .. GOLD .. (hi - lvl) .. " more to earn it|r")
     else st:SetText(GREY .. "Levels " .. lo .. " to " .. hi .. "\nEarned at level " .. hi .. "|r") end
   end
   y = y - math.ceil(#TIERS / ccols) * 170 - 6
-  -- your progress
+
   y = header(f, y, "Your tracks", nil, w)
   local nextStand
   for _, r in ipairs(GOOD) do if r[2] > n.stand then nextStand = r; break end end
@@ -223,8 +184,8 @@ local function build(parent, w)
   local nextStar, prevStar = nil, 0
   for _, s in ipairs(STARS) do if s > n.recruits then nextStar = s; break end; prevStar = s end
   local cuLo, cuHi = bondCU(lvl), bondCU(math.min(20, lvl + 1))
-  -- 1.1.0 (Taylor: "people need to know exactly the numerical statistic they need"): every
-  -- track, its tier, and exactly what the next tier takes
+
+
   local rowsP = {}
   local PG = C.Progress
   local ART = { ring = { "standing_bar", { 1, 0.69, 0.2 } }, stars = { "xp_bar", { 0.92, 0.55, 0.27 } }, bond = { "xp_bar", { 0.27, 0.55, 0.96 } },
@@ -276,7 +237,7 @@ local function build(parent, w)
   return f
 end
 
--- Help.lua calls this when the topic is picked: (re)builds the page in the scroll child
+
 function G.Show(child, w)
   if page then page:Hide(); page:SetParent(nil) end
   page = build(child, w)

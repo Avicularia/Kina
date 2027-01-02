@@ -1,10 +1,10 @@
--- Kina: the event log. An append-only record of what Kina saw between Kina users:
--- farms (start, pause, stop, who was in them, the split), money that moved to settle
--- a debt (trade or mail), and the other player's Kina confirming it. Each line carries
--- a hash of the line before it, so a line changed or removed later breaks the chain.
--- (This doesn't stop someone editing their own file; it makes it show. Trust comes from
--- two players' logs agreeing.) Nothing about strangers or chat is ever written here.
--- After 90 days, old lines are rolled up into counts.
+-- Kina
+
+
+
+
+
+
 local _, C = ...
 local L = {}
 C.EventLog = L
@@ -27,7 +27,7 @@ local function field(v)
   return (tostring(v):gsub("[|\n]", " "))
 end
 
--- C.Log(kind, ...): add one line. Returns the line.
+
 function C.Log(kind, ...)
   if not C.db then return end
   local d = db()
@@ -42,8 +42,8 @@ function C.Log(kind, ...)
   return line
 end
 
--- 0.9.1 (security): the rolled-up state (repState) is part of the chain too: its hash
--- is kept with it, so editing the numbers in it breaks the chain like editing a line.
+
+
 function L.StateHash(st)
   if type(st) ~= "table" then return "0" end
   local keys = {}
@@ -54,11 +54,11 @@ function L.StateHash(st)
   for _, bt in ipairs(type(st.badTimes) == "table" and st.badTimes or {}) do parts[#parts + 1] = string.format("%.0f", tonumber(bt) or 0) end
   return hash(table.concat(parts, ";"))
 end
--- Checks the chain. Returns true, or false and the first line that doesn't match.
+
 function L.Verify()
   local d = db()
   if d.repState then
-    -- (a save from before 0.9.1 has no hash yet: stamp it once)
+
     if not d.repHash then d.repHash = hash(d.base .. "|" .. L.StateHash(d.repState)) end
     if d.repHash ~= hash(d.base .. "|" .. L.StateHash(d.repState)) then return false, 0 end
   end
@@ -70,7 +70,7 @@ function L.Verify()
   return true
 end
 
--- Old lines become counts per kind; the chain continues from the last removed line.
+
 function L.Prune(force)
   local d = db()
   local now = C.Now()
@@ -80,7 +80,7 @@ function L.Prune(force)
     if now - t > KEEP or (force and #d.lines - i >= MAX * 0.8) then cut = i else break end
   end
   if cut == 0 then return end
-  -- reputation earned in the lines being rolled up is kept as a starting state
+
   if C.Rep and C.Rep.Replay and L.Verify() then
     local cutLines = {}
     for i = 1, cut do cutLines[i] = d.lines[i] end
@@ -99,8 +99,8 @@ function L.Prune(force)
   d.lines = keep
 end
 
------------------------------------------------------------------- what gets logged
--- farm start / pause / resume / stop (from the farm's own log)
+
+
 local farmKinds = { start = true, pause = true, resume = true, stop = true }
 local origSessionLog = C.SessionLog
 if origSessionLog then
@@ -116,22 +116,22 @@ if origSessionLog then
   end
 end
 
--- the farm's result and the debts its split created (once per farm, whenever the
--- split is known: at stop for a shared farm, a little later for an older-style group)
+
+
 local function logEnd(s)
   if not s or s.logged then return end
   local sync = s.sync
   local r = s.result or {}
-  -- 1.0.10 adds: lowest level, highest level, the group's NET, players in the group
+
   local net = (s.gview and s.gview.net) or r.total or 0
   local f = { C.Now(), "farmend", s.label, sync and sync.sid or "", sync and sync.head or 0, sync and sync.hash or "",
     s.stop and s.start and (s.stop - s.start - (s.pausedSecs or 0)) or 0, r.total or 0, r.kills or s.kills or 0, #(s.party or {}),
     s.minLvl or 0, s.maxLvl or 0, math.floor(net), math.max(s.groupN or 1, #(s.party or {}) + 1) }
-  -- 0.9.18: "p" when your Kina Partner was in this farm at the end (the partner bonus)
+
   local partner = C.Pair and C.Pair.Partner and C.Pair.Partner()
   local withPartner = false
   if partner then
-    -- 0.9.19: any character on your partner's account
+
     for _, m in ipairs(s.party or {}) do
       if C.Share and C.Share.UIDOf and C.Share.UIDOf(m.name) == partner then withPartner = true end
     end
@@ -140,10 +140,10 @@ local function logEnd(s)
   C.Log(unpack(f, 2, withPartner and 15 or 14))
   if withPartner and sync then
     local b = C.Pair.Bonus()
-    C.Print(string.format("|cff33ff66Partner bonus:|r +%d%% XP and standing for farming with %s.", math.floor(b * 100 + 0.5), C.Pair.PartnerName() or "your partner"))
+    C.Print(string.format("|cff33ff66Partner bonus:|r +%d%% Renown for farming with %s.", math.floor(b * 100 + 0.5), C.Pair.PartnerName() or "your partner"))
   end
   s.logged = true
-  -- 0.9.10: a new player's first qualifying farm gives their mentor the install credit
+
   if C.Mentor and C.Mentor.OnFarmEnd then
     local ok, err = pcall(C.Mentor.OnFarmEnd, s, f)
     if not ok and C.LogError then C.LogError("mentor", err) end
@@ -174,7 +174,7 @@ for _, name in ipairs({ "ShowGroupSplit", "TrySettle" }) do
   end
 end
 
--- joining someone's shared farm
+
 if C.FarmSync and C.FarmSync.Accept then
   local orig = C.FarmSync.Accept
   C.FarmSync.Accept = function(sid, leader, ...)
@@ -184,8 +184,8 @@ if C.FarmSync and C.FarmSync.Accept then
 end
 
 C.On("PLAYER_LOGIN", function()
-  -- 0.9.1 (security): a fresh Kina file on a character that remembers a negative
-  -- standing (or the Blacklisted scar) starts from that, not from a clean slate
+
+
   local d = db()
   if #d.lines == 0 and not d.repState and type(KinaMark) == "table" and ((tonumber(KinaMark.rep) or 0) < 0 or KinaMark.black) then
     C.Log("carry", math.min(0, tonumber(KinaMark.rep) or 0), KinaMark.black and "b" or "")

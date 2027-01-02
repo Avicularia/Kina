@@ -1,40 +1,40 @@
--- Kina: data sharing with other Kina users in your party/raid
--- (and optionally your guild). Pools everyone's observations for more coverage:
---   * AH scan prices   - every member's latest scan; per item the freshest wins
---   * mob loot records - kills, coin, drops, pickpockets, skins, farm spots
---   * vendor prices    - real merchant payouts learned from buyback lists
--- Each player shares only what THEY observed (never re-sends what they received),
--- and a receiver stores it per author, replacing that author's older copy, so the
--- same kill is never counted twice no matter how often you sync.
---
--- Protocol (prefix "KinaShare", fields separated by "|", numbers base 36):
---   H|uid|ver|name|mkey|scanT|lootV|vendT|offT   hello: what I hold (group/guild)
---   O|uid|id:each:t:who:where;...         merchant offers (what merchants SELL, e.g. vials)
---   Q|uid|what|base                         send me your <what> newer than base (whisper)
---   B|uid|what|ver|base                     dump begins
---   M|uid|id:m:d:q:n;...                    market rows
---   L|uid|npc|kills:looted:coin:coinLoots:pp:ppCoin:skins:lvl:elite:rare|name
---   I|uid|npc|k|id:n;...                    k = c corpse, p pickpocket, s skin
---   P|uid|npc|map:x:y:n;...                 average farm spot per map (x,y in 1/1000)
---   V|uid|id:p:t;...                        vendor payouts
---   E|uid|what|ver|count                    dump complete: commit it
---   F|uid|start|stop|income                 my group farm ended: what I gathered (for the split)
---   C|uid|npc:kills:id.n,id.n;...           community drop data (ForeverGuide pool), so a group ranks farms alike
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local ADDON, C = ...
 local PREFIX = "KinaShare"
-local PROTO = 2  -- 0.10.1: hello carries the community-data stamp
+local PROTO = 2
 local MAX_LEN = 250
-local MAX_AUTHORS = 100            -- 0.9.1 (Taylor): remember at most 100 Kina users
-local MAX_NOTABLE = 300            -- names worth remembering past that (negative, scarred, levelled)
-local BUILD_JUMP = 40              -- a hello claiming more builds ahead than this is ignored
-local MARKET_MAX_AGE = 3 * 86400   -- shared scans older than 3 days are ignored for prices
+local MAX_AUTHORS = 100
+local MAX_NOTABLE = 300
+local BUILD_JUMP = 400
+local MARKET_MAX_AGE = 3 * 86400
 local REPLY_COOLDOWN = 60
-local HELLO_EVERY = 300            -- re-announce to the group every 5 min
+local HELLO_EVERY = 300
 
 local S = {}
 C.Share = S
 
------------------------------------------------------------------- helpers
+
 local DIG = "0123456789abcdefghijklmnopqrstuvwxyz"
 local function b36(n)
   n = math.floor(tonumber(n) or 0)
@@ -62,22 +62,22 @@ local function db()
   if type(d) ~= "table" then d = {}; C.db.share = d end
   d.opts = d.opts or {}
   if d.opts.enabled == nil then d.opts.enabled = true end
-  -- 1.0.5 (Taylor: "that needs to be opt out, not opt in"): guild sharing (AH prices and
-  -- drop data only, never gold or debts) is on for everyone; switching it off is kept.
-  -- Everyone who had it off from the old default is switched on once, with a note.
+
+
+
   if d.opts.guild == nil then d.opts.guild = true end
   if not d.opts.guildOptOut then
     if d.opts.guild == false then d.opts.guild = true; d.opts.guildNote = true end
     d.opts.guildOptOut = true
   end
   if not d.uid then
-    -- random id, stable per character: lets peers keep your data apart from others'
+
     d.uid = string.format("%06x%06x", math.random(0, 0xffffff), math.random(0, 0xffffff))
   end
-  d.authors = d.authors or {}      -- [uid] = { name, seen, market = {mkey, t, items}, loot = {ver, npcs}, vend = {t} }
+  d.authors = d.authors or {}
   d.lootVer = d.lootVer or 0
-  d.lootStamp = d.lootStamp or {}  -- [npc] = lootVer when it last changed
-  d.lootSig = d.lootSig or {}      -- [npc] = signature at last stamp
+  d.lootStamp = d.lootStamp or {}
+  d.lootSig = d.lootSig or {}
   return d
 end
 S.DB = db
@@ -102,20 +102,20 @@ local function groupChannel()
   if IsInGroup and IsInGroup() then return "PARTY" end
 end
 
------------------------------------------------------------------- sending
--- Token bucket under the client's per-prefix limit; big dumps wait out combat.
+
+
 local queue = {}
 local THROTTLED = Enum and Enum.SendAddonMessageResult and Enum.SendAddonMessageResult.AddonMessageThrottle
 local tokens, tick = 6, 0
-S.dumping = {}   -- [what] = true while that dump is still queued
+S.dumping = {}
 local function enqueue(msg, channel, target, urgent)
   if #msg > 255 then return end
-  -- the same message already waiting: don't queue it twice (a re-ask while the first
-  -- answer is still queued would otherwise snowball)
+
+
   for _, q in ipairs(queue) do if q.msg == msg and q.channel == channel and q.target == target then return end end
   local it = { msg = msg, channel = channel, target = target, urgent = urgent }
-  -- urgent messages jump the queue but keep their own order (first in, first out);
-  -- pushing each one to the very front sent them newest-first and starved the oldest
+
+
   if urgent then
     local pos = 1
     while queue[pos] and queue[pos].urgent do pos = pos + 1 end
@@ -125,26 +125,26 @@ local function enqueue(msg, channel, target, urgent)
 end
 S._queue = queue
 
--- 2.0.5 (Taylor: "the scan is way too slow to be beneficial at all"): a scan goes out over
--- 8 lanes at once. The game allows about one addon message a second under each message
--- name (prefix), so 8 names carry 8 a second: a whole scan in a couple of minutes instead
--- of 50. Used only when every Kina it goes to is on 2.0.5 or newer (older ones don't know
--- the lane names and get it the old way, one lane).
+
+
+
+
+
 local LANE_MIN = "2.0.5"
 S.LANES = {}
 for i = 1, 7 do S.LANES[#S.LANES + 1] = PREFIX .. i end
 local isLane = {}
 for _, p in ipairs(S.LANES) do isLane[p] = true end
 S.IsLane = isLane
-local bulk = {}           -- lane messages waiting (any lane takes the next one)
+local bulk = {}
 S._bulk = bulk
-local laneTokens = {}     -- per lane (main lane is the normal queue)
+local laneTokens = {}
 for i = 1, #S.LANES do laneTokens[i] = 8 end
 local function vnum(v)
   local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.(%d+)")
   return a and (tonumber(a) * 1e6 + tonumber(b) * 1e3 + tonumber(c)) or 0
 end
--- can everyone this goes to take lanes? (a whisper: that player; the group: every Kina in it)
+
 function S.LanesOK(channel, target, minVer)
   local F = C.FarmSync
   if not (F and F.KinaVersionOf) then return false end
@@ -172,8 +172,8 @@ local function enqueueBulk(msg, channel, target)
   if S.sender then S.sender:Show() end
 end
 S._enqueueBulk = enqueueBulk
--- 1.2.6: how a scan transfer is going, for the scan bar ("sending your scan 40%",
--- "getting Tri's scan 40%")
+
+
 local peakQ = 0
 function S.Progress()
   local now = GetTime and GetTime() or 0
@@ -182,9 +182,9 @@ function S.Progress()
     if b.what == "M" and now - (b.last or b.time or 0) < 60 then
       local n = 0; for _ in pairs(b.rows or {}) do n = n + 1 end
       local exp = (b.expect and b.expect > 0) and b.expect or nil
-      -- 1.0.7 (Taylor: "hard to tell how long it will take"): items so far, of how many, and
-      -- an estimate from the rate they've been arriving at
-      if exp and n >= exp then exp = false end -- all in: not "coming in" any more
+
+
+      if exp and n >= exp then exp = false end
       local took = now - (b.time or now)
       local eta = (exp and n > 0 and took > 2) and math.max(1, math.floor((exp - n) * took / n + 0.5)) or nil
       if exp ~= false then best = { dir = "in", who = b.from, pct = exp and math.min(99, math.floor(n * 100 / exp)) or nil, n = n, total = exp, eta = eta } end
@@ -195,8 +195,8 @@ function S.Progress()
   if q == 0 then peakQ = 0; S.sendT0 = nil; return nil end
   if S.dumping and S.dumping.M then
     if q > peakQ then peakQ = q end
-    -- 2.0.15b (Taylor: "15 minutes" one minute, "4 minutes" the next): the time left comes
-    -- from how fast it's actually going (up to 8 lanes at once), not 1 a second
+
+
     S.sendT0 = S.sendT0 or now
     local took, done = now - S.sendT0, peakQ - q
     local eta = (took >= 4 and done >= 8) and math.max(1, math.floor(q * took / done + 0.5)) or nil
@@ -232,9 +232,9 @@ local function sendLanes(dt)
     end
   end
   if #bulk == 0 and S.laneEnd then
-    -- the end marker goes once every part is out
+
     local e = S.laneEnd; S.laneEnd = nil
-    -- 2.0.19: how long each scan took to send, kept for tuning (the last 10)
+
     local st = S.sendStat
     if st and C.db then
       st.secs = math.floor(((GetTime and GetTime() or 0) - (st.t0 or 0)) * 10 + 0.5) / 10
@@ -255,8 +255,8 @@ C.GuardScript(sender, "OnUpdate", "Share:145", function(self, dt)
   if #queue == 0 then return end
   if tokens < 1 then return end
   if InCombatLockdown and InCombatLockdown() then
-    -- in dungeons and raids nothing goes out during combat (sent when combat ends);
-    -- in the open world only the small hello, kill, farm-control and farm-view notes do
+
+
     local inst = IsInInstance and IsInInstance()
     local k = queue[1].msg:sub(1, 1)
     if inst or not (k == "H" or k == "K" or k == "Z" or k == "W" or k == "X" or k == "U" or k == "G" or k == "R" or k == "S" or k == "T") then return end
@@ -267,7 +267,7 @@ C.GuardScript(sender, "OnUpdate", "Share:145", function(self, dt)
   if k == "E" and what then S.dumping[what] = nil end
   S.sent = (S.sent or 0) + 1
   if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
-  -- 1.0.2: never address data to someone who isn't reachable right now (see C.CanWhisper)
+
   if it.channel == "WHISPER" and not (C.CanWhisper and C.CanWhisper(it.target)) then S.dropped = (S.dropped or 0) + 1; return end
   C.lastSend = { k = it.msg:sub(1, 1) .. (it.msg:match("^S|[^|]*|[^|]*|(%u)") or ""), t = GetTime and GetTime() or 0 }
   local ok, result = pcall(C_ChatInfo.SendAddonMessage, PREFIX, it.msg, it.channel, it.target)
@@ -275,7 +275,7 @@ C.GuardScript(sender, "OnUpdate", "Share:145", function(self, dt)
   elseif ok and C.NetLog then pcall(C.NetLog, "out", it.channel, it.target, it.msg) end
 end)
 
--- Pack "head" + items separated by sep into as few messages as fit.
+
 local function packed(head, parts, sep, channel, target)
   local msg = head
   local fresh = true
@@ -289,9 +289,9 @@ local function packed(head, parts, sep, channel, target)
   if not fresh then enqueue(msg, channel, target) end
 end
 
------------------------------------------------------------------- my versions
--- Loot changes all the time; stamp npcs whose counts moved so peers can ask for
--- only what changed since the version they already have.
+
+
+
 local function lootSig(r)
   local n = (r.kills or 0) + (r.looted or 0) * 7 + (r.pp or 0) * 13 + (r.skins or 0) * 17
     + math.floor(r.coin or 0) + math.floor(r.ppCoin or 0)
@@ -328,7 +328,7 @@ local function vendorTime()
   return t
 end
 
------------------------------------------------------------------- hello
+
 local lastHello = {}
 local function hello(channel, target, force)
   local d = db()
@@ -337,48 +337,49 @@ local function hello(channel, target, force)
   local now = GetTime and GetTime() or 0
   if not force and lastHello[key] and now - lastHello[key] < 30 then return false end
   lastHello[key] = now
-  -- who I am, for the duo farm and profession planner: class, level, professions
+
   local profs = {}
   for p, sk in pairs(C.char.prof or {}) do
     local n = tostring(p):gsub("[^%a ]", "")
     if n ~= "" and #profs < 8 then profs[#profs + 1] = n .. "=" .. b36(sk) end
   end
   local cls = (UnitClass and select(2, UnitClass("player"))) or "?"
-  -- with data sharing off, Kina offers none of its drop/price data (and asks for none)
+
   local share = not C.ShareData or C.ShareData()
   local rep = C.Rep and C.Rep.Announce and C.Rep.Announce() or 0
   local msg = table.concat({ "H", d.uid, b36(PROTO), clean(myName()), clean(C.MarketKey()),
     b36(share and C.market.scanTime or 0), b36(share and S.StampLoot() or 0), b36(share and vendorTime() or 0), b36(share and offerTime() or 0),
     (cls:gsub("%A", "")), b36((UnitLevel and UnitLevel("player")) or 0), table.concat(profs, ","), b36(S.CommStamp()),
-    rep >= 0 and b36(rep) or "x", (tostring(C.version or ""):gsub("[^%d%.]", "")), tostring(S.MyStanding and S.MyStanding() or ""), S.MyFlags and S.MyFlags() or "", tostring(C.BUILD or 0),
+
+    rep >= 0 and b36(rep) or "x", (tostring((C.Update and C.Update.Announced and C.Update.Announced()) or C.version or ""):gsub("[^%d%.]", "")), tostring(S.MyStanding and S.MyStanding() or ""), S.MyFlags and S.MyFlags() or "", tostring(C.BUILD or 0),
     b36(C.Mentor and C.Mentor.Count() or 0),
-    -- 0.9.17 (Taylor): your XP, so your profile on their screen shows progress, not just the level
+
     b36(S.MyXP and S.MyXP() or 0) .. "x",
-    -- 2.0.5 (Taylor: Scàrlet's profile still showed the old Kina I and standing): this
-    -- season's Kina XP, Renown and gold farmed, so profiles show the 2.0 numbers
+
+
     (function()
       local P = C.Progress
       local ok, st = pcall(function() return P and P.State() end)
       if not (ok and st) then return "" end
       return b36(math.floor(st.xp or 0)) .. "." .. b36(math.floor(st.renown or 0)) .. "." .. b36(math.floor(st.gold or 0)) .. "s"
     end)(),
-    -- 2.0.15: the banner (best gold per hour this season, in copper/100 = 1/100 gold)
+
     (function()
       local P = C.Progress
       local ok, st = pcall(function() return P and P.State() end)
       if not (ok and st and st.best) then return "" end
-      return b36(math.floor(((C.Progress and C.Progress.BestGph and C.Progress.BestGph()) or 0) * 100)) .. "b" -- (2.0.19: your share)
+      return b36(math.floor(((C.Progress and C.Progress.BestGph and C.Progress.BestGph()) or 0) * 100)) .. "b"
     end)(),
-    -- 2.5.0: the leaderboard name you chose (a character, or anonymous): "Name.1q" / "Anonkqzp.2q"
+
     (function()
       local Bd = C.Board
       if not (Bd and Bd.DisplayName) then return "" end
       local n, p = Bd.DisplayName()
       return p and (n .. "." .. p .. "q") or ""
-    end)() }, "|") -- ("x" / "s" end their fields: a hello cut short can't send a wrong number)
-  -- 2.5.52 (Taylor: "the ring is showing for her, but its not showing it to others"; "The Pet info
-  -- needs to be sent through the network"): field 23, your chosen ring and pets: "rose.9c". Added
-  -- only when it fits whole, so it can never push the leaderboard name off the end.
+    end)() }, "|")
+
+
+
   do
     local ring = ""
     if C.db and C.db.ring and C.Skin and C.Skin.Earned and C.Skin.Earned(C.db.ring) then ring = C.db.ring end
@@ -389,22 +390,31 @@ local function hello(channel, target, force)
     for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
     while #parts < 22 do parts[#parts + 1] = "" end
     local withCos = table.concat(parts, "|") .. "|" .. cos
-    -- (adversarial pass: a long profession list gives way, so your ring and pets still go out)
+
     if #withCos > 250 and parts[12] and parts[12] ~= "" then
       parts[12] = ""; withCos = table.concat(parts, "|") .. "|" .. cos
     end
-    if #withCos <= 250 then msg = withCos end
+    if #withCos <= 250 then
+      msg = withCos
+
+      local lk = C.db and C.db.look
+      if type(lk) == "table" and (lk.banner or lk.hoard or lk.star or lk.bond) then
+        local function d(v) v = tonumber(v) or 0; return b36(math.max(0, math.min(35, math.floor(v)))) end
+        local s = d(lk.banner) .. d(lk.hoard) .. d(lk.star) .. d(lk.bond) .. "k"
+        if #s == 5 and #msg + 1 + #s <= 250 then msg = msg .. "|" .. s end
+      end
+    end
   end
-  -- 2.5.0: a private leaderboard name is the last field, and it must never be the part cut off
-  -- (it would show your real name): a long hello gives up its profession list first
+
+
   if #msg > 250 and (msg:find("%.[12]q$") or msg:find("%.[12]q|[%a]*%.%w+c$")) then
     local parts = {}
     for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
-    if parts[12] then parts[12] = "" end -- (field 12 is the profession list; 11 is your level)
+    if parts[12] then parts[12] = "" end
     msg = table.concat(parts, "|")
   end
   if #msg > 250 then
-    -- (adversarial pass: a long profession list cut the season, banner and name fields off the end)
+
     local parts = {}
     for piece in (msg .. "|"):gmatch("([^|]*)|") do parts[#parts + 1] = piece end
     if parts[12] and parts[12] ~= "" then parts[12] = ""; msg = table.concat(parts, "|") end
@@ -415,8 +425,8 @@ local function hello(channel, target, force)
 end
 S._hello = hello
 
--- 1.0.5: the digest: every Kina's data I hold and how new it is ("D|me|uid.ver,uid.ver").
--- A guildmate missing something newer asks me for just the difference.
+
+
 function S.SendDigest(channel)
   local d = db()
   if not (d.opts.enabled and (not C.ShareData or C.ShareData())) then return end
@@ -425,7 +435,7 @@ function S.SendDigest(channel)
     if a.loot and (a.loot.ver or 0) > 0 and uid:match("^%x+$") then parts[#parts + 1] = uid .. "." .. b36(a.loot.ver) end
   end
   parts[#parts + 1] = d.uid .. "." .. b36(S.StampLoot())
-  -- sent as debt-note-style "T" lines (every letter A-Z is taken): T|me||dgs|0|uid.ver,...
+
   if #parts > 0 then packed(table.concat({ "T", d.uid, "", "dgs", "0", "" }, "|"), parts, ",", channel, nil) end
 end
 
@@ -440,10 +450,10 @@ function S.Announce(force)
   return used
 end
 
------------------------------------------------------------------- dumps (outgoing)
+
 local lastReply = {}
 local ladderOut
--- the cheapest 8 price steps of a listing ladder: "price.qty.count,price.qty.count,..."
+
 ladderOut = function(L)
   if not L or not L[1] then return "" end
   local out = {}
@@ -463,13 +473,13 @@ local function ladderIn(s)
   return L[1] and L or nil
 end
 S.LadderIn = ladderIn
--- 2.0.19 (Taylor: "lets make everything faster ... always focus on improvements in this
--- area"): a smaller form of the scan for Kinas 2.0.19 and newer (about a third less to
--- send): the second price only when it differs, empty fields for zeros, and each listing
--- level's price as the step up from the one before (smaller numbers, fewer characters).
--- id:m:d:q:n:L   d empty = same as m, q empty = 0, n empty = same as q
--- L = p.q[.c],...  p = the step up from the level before (the first: from m); c left out
--- when it equals q
+
+
+
+
+
+
+
 local COMPACT_MIN = "2.0.19"
 local function ladderOutN(L, base)
   if not L or not L[1] then return "" end
@@ -477,7 +487,7 @@ local function ladderOutN(L, base)
   for i = 1, math.min(8, #L) do
     local st = L[i]
     local p = math.ceil(st[1])
-    if p < last then last = 0 end -- (out of order: fall back to the full price)
+    if p < last then last = 0 end
     local q, c = st[2] or 1, st[3] or 1
     out[i] = b36(p - last) .. "." .. b36(q) .. (c ~= q and ("." .. b36(c)) or "")
     last = p
@@ -505,13 +515,13 @@ local function sendMarket(ch, to, uid)
   local compact = S.LanesOK(ch, to, COMPACT_MIN)
   local zeroS = function(v) v = math.floor(tonumber(v) or 0); return v > 0 and b36(v) or "" end
   for id, mi in pairs(m.items or {}) do
-    if mi.m or mi.sl then
-      -- listings only where Kina's math uses them: gear (disenchant / resale) gets 8
-      -- price levels, trade goods 3 (material prices), anything else only the levels
-      -- under what a vendor pays (AH->Vendor flips). Keeps a full scan quick to send.
+    if (mi.m or mi.sl) and not mi.t then
+
+
+
       local r = C.Item(id)
       local n = 0
-      -- 2.0.5: gear 3 price levels (was 8) and no sold ladder: a third less to send
+
       if r and C.IsGear(r) and (r.q or 0) >= 2 then n = 3
       elseif r and r.cls == 7 then n = 3
       else
@@ -537,11 +547,11 @@ local function sendMarket(ch, to, uid)
   local begin = table.concat({ "B", uid, "M", b36(ver), b36(#parts) }, "|")
   local finish = table.concat({ "E", uid, "M", b36(ver), b36(#parts) }, "|")
   if S.LanesOK(ch, to) then
-    -- the start goes now (before any part can arrive), the parts over the lanes, and the
-    -- end once the last part is out
+
+
     local ok = C_ChatInfo and pcall(C_ChatInfo.SendAddonMessage, PREFIX, begin, ch, to)
     if not ok then enqueue(begin, ch, to, true) end
-    -- (every single letter is taken, so the compact form is "M" with a "~" in front)
+
     local head = "M|" .. uid .. "|" .. (compact and "~" or "")
     local msg, fresh = head, true
     S.sendStat = { t0 = GetTime and GetTime() or 0, parts = #parts, bytes = 0, msgs = 0, compact = compact, to = to or ch }
@@ -556,7 +566,7 @@ local function sendMarket(ch, to, uid)
     S.laneEnd = { msg = finish, channel = ch, target = to }
     return
   end
-  -- the old way: the scan ahead of other data (urgent keeps its order)
+
   enqueue(begin, ch, to, true)
   packed("M|" .. uid .. "|", parts, ";", ch, to)
   enqueue(finish, ch, to)
@@ -573,9 +583,9 @@ end
 
 local function sendLoot(ch, to, uid, base)
   local d = db()
-  -- 1.0.5 (Taylor: "constant updates to everyone's Kina from everyone in the guild"): I also
-  -- pass on what other Kinas recorded (still under their name), so data spreads through
-  -- whoever is online, not only between two players online at the same time
+
+
+
   local relay = uid ~= d.uid
   local a = relay and d.authors and d.authors[uid]
   if relay and not (a and a.loot and a.loot.npcs) then return end
@@ -633,16 +643,16 @@ local function sendVendor(ch, to, uid, base)
   enqueue(table.concat({ "E", uid, "V", b36(ver), b36(#parts) }, "|"), ch, to)
 end
 
--- A requester in my group gets the dump on the group channel, so one dump serves
--- every member who is missing it (receivers only keep data newer than theirs).
+
+
 local function inMyGroup(name)
   return C.InGroupName and C.InGroupName(name) or false
 end
 S.guildHeard = {}
--- 0.9.1 (security): names worth remembering after the 100-player list forgets them:
--- anyone seen below zero, with the Blacklisted scar, or past Kina level I. If one of
--- them comes back with a LOWER Kina level (levels never go down), their Kina record was
--- wiped or swapped: their profile says so.
+
+
+
+
 local function notable()
   local d = db()
   if type(d.notable) ~= "table" then d.notable = {} end
@@ -677,15 +687,15 @@ function S.Notable(name)
   local k = tostring(name or ""):lower():match("^[^%-%s]+")
   return k and notable()[k] or nil
 end
--- 1.4.0: standing points told to the group in the hello (shown "unverified" on their card)
--- 1.5.4: flags others see on my profile: b = was Blacklisted once (the scar)
+
+
 function S.MyFlags()
   local ok, m = pcall(function() return C.Rep and C.Rep.Mine and C.Rep.Mine() end)
   return (C.Mentor and C.Mentor.NewFlag and C.Mentor.NewFlag() or "")
-    .. ((C.TrackOnly and C.TrackOnly()) and "t" or "") -- 0.9.20: tracker only
-    -- 0.9.23: a team (dev) install. 2.0.12 (Taylor's beta froze Rippy's CurseForge Kina,
-    -- "THEIR KINA IS OUT OF DATE"): every private/beta build is a team build too, so a
-    -- build nobody can download never tells a public Kina it's out of date
+    .. ((C.TrackOnly and C.TrackOnly()) and "t" or "")
+
+
+
     .. ((C.BETA or (C.Unlocked and C.Unlocked() and C.PUBLIC)) and "d" or "")
 end
 local standCache, standAt = nil, 0
@@ -700,7 +710,7 @@ function S.MyStanding()
   standCache, standAt = (ok and m and m.rep) or 0, GetTime and GetTime() or 0
   return standCache
 end
--- the Kina user (author) a character name belongs to: any character they've said hello from
+
 local function authorFor(name)
   local d = db()
   local want = tostring(name or ""):lower():match("^[^%-%s]+")
@@ -715,8 +725,8 @@ local function authorFor(name)
   return best, want
 end
 S.AuthorFor = authorFor
--- 0.9.19 (Taylor): Kina users are accounts. The Kina ID (uid) a character belongs to, from
--- every character that Kina has said hello from; and that account's characters.
+
+
 function S.UIDOf(name)
   local d = db()
   local want = tostring(name or ""):lower():match("^[^%-%s]+")
@@ -731,7 +741,7 @@ function S.UIDOf(name)
   end
   return bu
 end
--- the character that account is playing now (the last one heard from), as sent
+
 function S.NameOf(uid)
   local a = uid and db().authors and db().authors[uid]
   if not a then return nil end
@@ -748,24 +758,24 @@ function S.StandingOf(name)
   local a = authorFor(name)
   return a and a.stand or nil
 end
--- 1.4.0: what a Kina user told us about their character (class, level, professions)
--- 1.5.1: everything their Kina last told mine, for their profile card
+
+
 function S.ProfileOf(name)
   local best, want = authorFor(name)
   if not best then return nil end
-  -- that character's own class and level when we know them (else the last one we heard)
+
   local ch = (type(best.chars) == "table" and best.chars[want]) or best.char
   local nt = S.Notable(name)
   return { stand = best.stand, kinaLv = best.rep and best.rep.lv, seen = best.seen, char = ch, ver = best.ver, build = best.build,
     scar = ((best.flags and best.flags:find("b")) or (nt and nt.scar)) and true or nil, reset = nt and nt.reset or nil,
-    recruits = best.recruits, xp = best.xp, dev = best.dev, season = best.season, ring = best.ring, pets = best.pets }
+    recruits = best.recruits, xp = best.xp, dev = best.dev, season = best.season, ring = best.ring, pets = best.pets, look = best.look }
 end
 function S.CharOf(name)
   local best, want = authorFor(name)
   if not best then return nil end
   return (type(best.chars) == "table" and best.chars[want]) or best.char
 end
--- 1.2.9: does a Kina user in my group (seen in the last 30 min) have this profession?
+
 function S.GroupHasProf(prof)
   local d = db()
   for _, a in pairs(d.authors or {}) do
@@ -783,13 +793,13 @@ local function onQuery(from, rest)
   local channel, target = "WHISPER", from
   local g = groupChannel()
   if g and inMyGroup(from) then channel, target = g, nil end
-  if S.dumping[what] then return end -- already on its way to the group
-  if what ~= "C" and C.ShareData and not C.ShareData() then return end -- data sharing is off
+  if S.dumping[what] then return end
+  if what ~= "C" and C.ShareData and not C.ShareData() then return end
   local key = (target or channel) .. uid .. what .. base
   local now = GetTime and GetTime() or 0
   if lastReply[key] and now - lastReply[key] < REPLY_COOLDOWN then return end
-  -- 0.9.1: one dump of each kind per asker per minute, whatever base they ask from
-  -- (varying the base used to get round the cooldown and flood the channel)
+
+
   local who = from .. uid .. what
   if lastReply[who] and now - lastReply[who] < REPLY_COOLDOWN then return end
   lastReply[key], lastReply[who] = now, now
@@ -800,7 +810,7 @@ local function onQuery(from, rest)
   elseif what == "O" then sendOffers(channel, target, uid, base) end
 end
 
------------------------------------------------------------------- hello (incoming)
+
 local requested = {}
 local function authorOf(uid, create)
   local d = db()
@@ -808,7 +818,7 @@ local function authorOf(uid, create)
   if a or not create then return a end
   local n = 0; for _ in pairs(d.authors) do n = n + 1 end
   if n >= MAX_AUTHORS then
-    -- forget whoever we heard from least recently
+
     local oldest, ot
     for u, x in pairs(d.authors) do if not ot or (x.seen or 0) < ot then oldest, ot = u, x.seen or 0 end end
     if oldest then d.authors[oldest] = nil end
@@ -821,7 +831,7 @@ local incoming
 local function ask(from, uid, what, base)
   local key = uid .. what
   local b = incoming and incoming[from .. uid .. what]
-  if b and (GetTime and GetTime() or 0) - (b.last or b.time or 0) < 90 then return end -- still arriving
+  if b and (GetTime and GetTime() or 0) - (b.last or b.time or 0) < 90 then return end
   local now = GetTime and GetTime() or 0
   if requested[key] and now - requested[key] < 120 then return end
   requested[key] = now
@@ -835,7 +845,7 @@ local function onDigest(from, me, list, channel)
   for uid, v in list:gmatch("(%x+)%.(%w+)") do
     v = n36(v) or 0
     local have = (uid ~= d.uid) and ((d.authors and d.authors[uid] and d.authors[uid].loot and d.authors[uid].loot.ver) or 0) or math.huge
-    -- the author's own Kina (uid == me) answers through its hello; relayed copies here
+
     if uid ~= me and v > have and asked < 3 then ask(from, uid, "L", have); asked = asked + 1 end
   end
 end
@@ -853,21 +863,21 @@ local function onHello(from, rest, channel)
   if S.syncHeard then S.syncHeard[from] = true end
   if f[15] and f[15]:match("^%-?%d+$") then a.stand = tonumber(f[15]) end
   if f[14] and f[14]:match("^%d+%.%d+%.%d+$") then a.ver = f[14] end
-  -- 1.5.4/0.9.0: the newest Kina anyone runs, by build number (older Kinas sent none:
-  -- they are older than this one). An older Kina stops earning until it updates.
+
+
   a.build = tonumber(f[17]) or a.build
-  -- 0.9.1 (security): only a Kina in my group can tell mine it's out of date, and only by
-  -- a believable jump (a fake hello claiming build 999999 used to freeze everyone)
+
+
   local b = tonumber(f[17])
-  -- 0.9.23 (Taylor): a dev build (team code entered, flag "d") never freezes anyone or
-  -- says "a new Kina is out": only builds people can actually download do that
+
+
   local isDev = type(f[16]) == "string" and f[16]:find("d", 1, true) ~= nil
   a.dev = isDev or nil
   if b and not isDev and inMyGroup(from) and b <= (C.BUILD or 0) + BUILD_JUMP and b > (S.newestBuild or C.BUILD or 0) then
     S.newestBuild = b; S.newestVer = a.ver
-    if C.db then C.db.newestSeen = { b = b, v = a.ver } end -- 2.1.10: remembered across reloads
+    if C.db then C.db.newestSeen = { b = b, v = a.ver } end
   end
-  -- 0.9.20: say so when a Kina user in my group is (or stops being) tracker only
+
   local wasT = type(a.flags) == "string" and a.flags:find("t", 1, true) ~= nil
   a.flags = f[16] or a.flags
   local isT = type(a.flags) == "string" and a.flags:find("t", 1, true) ~= nil
@@ -876,13 +886,13 @@ local function onHello(from, rest, channel)
     S.trackSaid = S.trackSaid or {}
     if isT and not S.trackSaid[uid] then
       S.trackSaid[uid] = true
-      C.Print(string.format("|cffffc54a%s's Kina is set to tracker only:|r they're not part of your farm splits or debts, and anything they loot stays theirs.", tostring(nm)))
+      C.Print(string.format("|cffffc54a%s's Kina is set to tracker only:|r they're not part of your group farms.", tostring(nm)))
     elseif not isT and wasT then
       S.trackSaid[uid] = nil
-      C.Print(string.format("|cff33ff66%s's Kina is back in group farms|r (splits and debts).", tostring(nm)))
+      C.Print(string.format("|cff33ff66%s's Kina is back in group farms|r.", tostring(nm)))
     end
   end
-  -- 0.9.10: how many installs they've shared (mentor star)
+
   if f[18] then a.recruits = n36(f[18], 9999) or a.recruits end
   local xs = f[19] and f[19]:match("^(%w-)x$")
   if xs then a.xp = n36(xs, 99999999) or a.xp end
@@ -890,24 +900,33 @@ local function onHello(from, rest, channel)
   if sx then a.season = { xp = n36(sx, 1e9) or 0, renown = n36(sr, 1e9) or 0, gold = n36(sg, 1e9) or 0, t = C.Now() } end
   local sb = (f[21] or ""):match("^(%w+)b$")
   if sb and a.season then a.season.gph = (n36(sb, 1e9) or 0) / 100 end
-  -- 2.0.20: the leaderboard hears it too, first-hand
-  -- 2.5.0: a player who chose a leaderboard name is noted under that name only
+
+
   local boardName, boardP = (f[22] or ""):match("^(%a+)%.([12])q$")
-  -- 2.5.52: their ring and pets
+
   local cr, cp = (f[23] or ""):match("^(%a*)%.(%w+)c$")
   if cp then
     a.ring = (cr == "rose" or cr == "obsession") and cr or nil
     a.pets = n36(cp, 999)
   end
+
+  do
+    local lb, lh, ls, ld = (f[24] or ""):match("^(%w)(%w)(%w)(%w)k$")
+    if lb then
+      local function pickN(c, max) local n = n36(c, max); return (n and n >= 1) and n or nil end
+      a.look = { banner = pickN(lb, 8), hoard = pickN(lh, 10), star = pickN(ls, 5), bond = pickN(ld, 4) }
+    elseif cp then a.look = nil end
+  end
   if a.season and C.Board and C.Board.Note then
     pcall(C.Board.Note, { n = boardName or from, p = tonumber(boardP), r = a.season.renown or 0, g = math.floor((a.season.gph or 0) * 10000),
       f = math.floor((a.season.gold or 0) * 100), t = C.Now(), v = a.ver, pt = a.pets,
-      -- 2.1.3: a Kina older than 2.0.13 doesn't send gold per hour: shown as "-", not 0g
+
       ng = a.season.gph == nil and 1 or nil }, nil)
   end
   if S.onHello then pcall(S.onHello, from, uid, a, channel) end
-  -- 1.2.6: someone in my group runs a newer Kina: say so once per session
-  if f[14] and f[14]:match("^%d+%.%d+%.%d+$") and inMyGroup(from) and (tonumber(f[17]) or 0) > (C.BUILD or 0) and (tonumber(f[17]) or 0) <= (C.BUILD or 0) + BUILD_JUMP then
+
+
+  if f[14] and f[14]:match("^%d+%.%d+%.%d+$") and not isDev and inMyGroup(from) and (tonumber(f[17]) or 0) > (C.BUILD or 0) and (tonumber(f[17]) or 0) <= (C.BUILD or 0) + BUILD_JUMP then
     S.newerSeen = S.newerSeen or {}
     if not S.newerSeen[f[14]] then
       S.newerSeen[f[14]] = true
@@ -915,14 +934,14 @@ local function onHello(from, rest, channel)
     end
   end
   if C.FarmSync and C.FarmSync.Upgrade and inMyGroup(from) then pcall(C.FarmSync.Upgrade) end
-  -- their character: class, level, professions (for duo farming and profession plans)
+
   if f[9] and f[9]:match("^%u+$") then
     local profs = {}
     for pn, sk in (f[11] or ""):gmatch("([%a ]+)=(%w+)") do profs[pn] = n36(sk, 1000) end
     a.char = { class = f[9], level = n36(f[10], 100), profs = profs, from = from, t = C.Now() }
-    -- 0.9.6: every character this Kina user has said hello from (their standing and Kina
-    -- level are the same on all of them; Ben opening "Hybana" while Taylor played Hy
-    -- found nothing). At most 12, newest kept.
+
+
+
     local ck = tostring(from):lower():match("^[^%-%s]+")
     if ck then
       a.chars = type(a.chars) == "table" and a.chars or {}
@@ -932,7 +951,7 @@ local function onHello(from, rest, channel)
       if n > 12 and old then a.chars[old] = nil end
     end
     if C.OnKinaMate then pcall(C.OnKinaMate, name or from, a.char) end
-    -- 2.1.14: this character is on this account (and in this guild, when we can see it)
+
     if C.Board and C.Board.Link then
       local gu
       if channel == "GUILD" and C.Board.MyGuild then gu = C.Board.MyGuild()
@@ -940,12 +959,12 @@ local function onHello(from, rest, channel)
       pcall(C.Board.Link, from, uid, gu, f[9], n36(f[10], 100), true)
     end
   end
-  -- their Kina reputation (unverified until the Kina server exists)
+
   if f[13] == "x" then a.rep = { lv = -1, t = C.Now() }
   elseif f[13] and f[13] ~= "" then a.rep = { lv = math.min(n36(f[13]) or 0, (C.Rep and C.Rep.MAX_LEVEL) or 50), t = C.Now() } end
   pcall(S.Remember, a.char and a.char.from or name or from, a)
-  -- 0.9.1 (security): prices, loot records and vendor data only come from my group or
-  -- guild (a stranger's whisper could otherwise push fake AH prices into my splits)
+
+
   if not (channel ~= "WHISPER" or inMyGroup(from) or S.guildHeard[from]) then return end
   if C.ShareData and not C.ShareData() then
     if channel ~= "WHISPER" and channel ~= "GUILD" then hello(channel, nil, false) end
@@ -962,24 +981,24 @@ local function onHello(from, rest, channel)
   if offT > ((a.off and a.off.t) or 0) then ask(from, uid, "O", (a.off and a.off.t) or 0) end
   local commV = n36(f[12]) or 0
   if commV > 0 and commV ~= ((a.comm and a.comm.v) or 0) and inMyGroup(from) then ask(from, uid, "C", 0) end
-  -- someone new in a group channel: let them know what we hold too
+
   if channel ~= "WHISPER" and channel ~= "GUILD" then hello(channel, nil, false)
   elseif channel == "GUILD" then hello("WHISPER", from, false) end
 end
 S._onHello = onHello
 
------------------------------------------------------------------- dumps (incoming)
-incoming = {}   -- [from..uid..what] = buffer
+
+incoming = {}
 S._incoming = incoming
 local function buf(from, uid, what)
   local b = incoming[from .. uid .. what]
-  if b then b.last = GetTime and GetTime() or 0 end -- still arriving
+  if b then b.last = GetTime and GetTime() or 0 end
   return b
 end
 
 local function onBegin(from, rest)
   local uid, what, ver, base = rest:match("^(%x+)|(%u)|(%w+)|(%w+)$")
-  if what and what ~= "C" and C.ShareData and not C.ShareData() then return end -- data sharing is off
+  if what and what ~= "C" and C.ShareData and not C.ShareData() then return end
   if not uid or uid == db().uid then return end
   local old = incoming[from .. uid .. what]
   if old and old.ver == (n36(ver) or 0) and (GetTime and GetTime() or 0) - (old.last or old.time or 0) < 90 then return end
@@ -989,7 +1008,7 @@ end
 
 local onMarketN
 local function onMarket(from, rest)
-  if rest:match("^%x+|~") then return onMarketN(from, (rest:gsub("|~", "|", 1))) end -- 2.0.19: the compact form
+  if rest:match("^%x+|~") then return onMarketN(from, (rest:gsub("|~", "|", 1))) end
   local uid, list = rest:match("^(%x+)|(.*)$")
   local b = uid and buf(from, uid, "M")
   if not b then return end
@@ -1005,7 +1024,7 @@ local function onMarket(from, rest)
   end
 end
 
--- 2.0.19: the compact form (see sendMarket)
+
 onMarketN = function(from, rest)
   local uid, list = rest:match("^(%x+)|(.*)$")
   local b = uid and buf(from, uid, "M")
@@ -1024,7 +1043,7 @@ onMarketN = function(from, rest)
   end
 end
 
-S._sendMarket, S._onMarketN, S._onMarket = sendMarket, onMarketN, onMarket -- (tests)
+S._sendMarket, S._onMarketN, S._onMarket = sendMarket, onMarketN, onMarket
 local function npcBuf(b, npc)
   local e = b.npcs[npc]
   if not e then e = { items = {}, ppItems = {}, skinItems = {} }; b.npcs[npc] = e end
@@ -1093,7 +1112,7 @@ local function onOffers(from, rest)
 end
 S._onOffers = onOffers
 
-local received = {}   -- this session: [uid] = { name, M = rows, L = npcs, V = rows }
+local received = {}
 S.received = received
 
 local function onEnd(from, rest)
@@ -1101,7 +1120,7 @@ local function onEnd(from, rest)
   local key = uid and (from .. uid .. what)
   local b = key and incoming[key]
   if not b then return end
-  -- 2.0.5: over lanes the end can beat the last parts: wait while parts still arrive
+
   if what == "M" and b.expect and b.expect > 0 and C.After then
     local n = 0; for _ in pairs(b.rows) do n = n + 1 end
     local now = GetTime and GetTime() or 0
@@ -1125,12 +1144,12 @@ local function onEnd(from, rest)
     end
   elseif what == "L" then
     a.loot = a.loot or { ver = 0, npcs = {} }
-    if b.base > 0 and (a.loot.ver or 0) < b.base then return end -- a gap: next hello fetches all
+    if b.base > 0 and (a.loot.ver or 0) < b.base then return end
     if b.base == 0 then a.loot.npcs = {} end
     for npc, e in pairs(b.npcs) do e.v = ver; a.loot.npcs[npc] = e; count = count + 1 end
     a.loot.ver = ver
   elseif what == "V" then
-    -- vendor payouts are facts about the server: merge, newest observation wins
+
     for id, v in pairs(b.rows) do
       local mine = C.db.vendor[id]
       if not mine or (mine.t or 0) < v.t then
@@ -1144,7 +1163,7 @@ local function onEnd(from, rest)
     for _ in pairs(b.rows) do count = count + 1 end
     if count > 0 then a.comm = { v = ver, t = C.Now(), npcs = b.rows } end
   elseif what == "O" then
-    -- merchant prices: keep the cheapest known source, like your own captures
+
     C.db.offers = C.db.offers or {}
     for id, o in pairs(b.rows) do
       local mine = C.db.offers[id]
@@ -1161,7 +1180,7 @@ local function onEnd(from, rest)
   rec[what] = (rec[what] or 0) + count
   if count > 0 and C.NetNote then
     local lbl = (what == "M" and "an AH scan") or (what == "L" and "mob loot records") or (what == "O" and "merchant prices") or (what == "C" and "community mob records") or "vendor prices"
-    pcall(C.NetNote, string.format("got %s from %s: %d %s (group/guild)", lbl, short(a.name or from), count, what == "M" and "items" or "records"))
+    pcall(C.NetNote, string.format("got %s from %s: %d %s (group/guild)", lbl, (C.Board and C.Board.NetName and (C.Board.NetName(short(a.name or from)) or "a hidden player")) or short(a.name or from), count, what == "M" and "items" or "records"))
   end
   if count > 0 and db().opts.verbose then
     local label = (what == "M" and "AH prices") or (what == "L" and "mob loot records") or (what == "O" and "merchant prices") or (what == "C" and "community mob records") or "vendor prices"
@@ -1170,9 +1189,9 @@ local function onEnd(from, rest)
   if count > 0 and C.Refresh then pcall(C.Refresh) end
 end
 
------------------------------------------------------------------- using shared data
--- Prices: own scan plus every author's scan from the same realm/faction within
--- MARKET_MAX_AGE; for each item the freshest snapshot that lists it wins.
+
+
+
 local snapshots
 function S.InvalidateMarket() snapshots = nil end
 local function buildSnapshots()
@@ -1188,7 +1207,7 @@ local function buildSnapshots()
       list[#list + 1] = { t = m.t, items = m.items, name = a.name }
     end
   end
-  -- 1.0.7: prices the Kina network agrees on (NetPrices.lua)
+
   if C.NetPrices and C.NetPrices.Snapshot then
     local ok, cs = pcall(C.NetPrices.Snapshot)
     if ok and cs then list[#list + 1] = cs end
@@ -1199,7 +1218,7 @@ local function buildSnapshots()
   return list
 end
 
--- 0.9.7: the newest auction scan Kina can price from (yours or a groupmate's), and whose
+
 function S.NewestScan()
   local t, who = C.market.scanTime or 0, nil
   local mk, d = C.MarketKey(), db()
@@ -1209,21 +1228,21 @@ function S.NewestScan()
   end
   return t, who
 end
--- Returns the item row, the name of who scanned it (nil = you) and the scan time.
+
 function S.MarketItem(id)
   if snapshots and snapshots.ownT ~= C.market.scanTime then snapshots = nil end
   local own = C.market.items and C.market.items[id]
   local om = own and own.m
-  -- 2.5.0: the freshest price of THIS item wins (a bag or tooltip answer from minutes ago beats
-  -- an older full scan), not the freshest scan overall; a handful of scans, so still instant
+
+
   local best, bestName, bestT
   for _, s in ipairs(snapshots or buildSnapshots()) do
     local mi = s.items[id]
-    -- 0.9.1 (security): a shared price more than 3x away from my own scan's is skipped
-    -- (a made-up scan can't make loot look worthless or priceless in a split)
+
+
     if mi and not s.own and om and om > 0 and mi.m and (mi.m > om * 3 or mi.m < om / 3) then
-      -- 2.5.0: unless it's newer than my scan and two or more Kinas stand behind it (the market
-      -- really moved since I scanned)
+
+
       local mine = C.market.scanTime or 0
       if not ((mi.t or s.t or 0) > mine + 300 and (mi.net or 0) >= 2) then mi = nil end
     end
@@ -1234,13 +1253,13 @@ function S.MarketItem(id)
   end
   return best, bestName, bestT
 end
--- Every price lookup in Kina (tooltips, bag advice, crafts, disenchant values)
--- goes through C.MarketItem, so shared scans fill gaps everywhere.
+
+
 C.MarketItem = S.MarketItem
 
--- Loot: your record plus every other author's, summed. Other players' kills are
--- counted by corpses they looted, so a mob you killed and a partner looted is not
--- counted as two kills on both sides.
+
+
+
 local function addInto(dst, src)
   for id, n in pairs(src or {}) do dst[id] = (dst[id] or 0) + n end
 end
@@ -1288,7 +1307,7 @@ end
 
 C.LootRecord = S.LootRecord
 
--- Every npc with data from anyone.
+
 function S.LootNPCs()
   local set = {}
   for npc in pairs(C.db.loot) do set[npc] = true end
@@ -1302,26 +1321,26 @@ function S.LootNPCs()
 end
 C.LootNPCs = S.LootNPCs
 
------------------------------------------------------------------- couriers (1.0.5)
--- Taylor: "it can continue to communicate debts and disputes through guild members' Kina".
--- A request (dispute, plea for time, more time) that can't reach someone is handed to
--- the guild: every Kina in the guild holds it, and whichever one is online when that
--- person logs in passes it on. Only requests travel this way: they always ask the person
--- (a popup), so a forged one can't change any debt by itself. Answers go direct, through
--- the guild while you're both on, or by mail.
+
+
+
+
+
+
+
 local COURIER_KINDS = { dsp = true, plea = true, ext = true }
 local function cdb() local d = db(); d.courier = d.courier or {}; return d.courier end
 S._cdb = cdb
--- my Kina hands a note to the guild
+
 function S.Courier(p)
-  do return false end -- 1.1.0: no debts, so nothing to carry
+  do return false end
   if not (IsInGuild and IsInGuild()) or not COURIER_KINDS[p.kind or ""] then return false end
   local msg = table.concat({ "T", db().uid, p.who or "", "crh", tostring(math.floor(p.amt or 0)), clean(myName()) .. "#" .. p.kind .. "#" .. ((tostring(p.ref or "")):gsub("[|#]", "")) }, "|")
   enqueue(msg, "GUILD", nil, false)
   p.couriered = C.Now()
   return true
 end
--- what a guildmate's Kina does with one: hold it (h), or it's mine to act on (d)
+
 function S.OnCourier(from, uid, to, action, amt, label, channel)
   if channel ~= "GUILD" then return end
   local orig, kind, ref = tostring(label or ""):match("^([^#]*)#(%a+)#(.*)$")
@@ -1338,7 +1357,7 @@ function S.OnCourier(from, uid, to, action, amt, label, channel)
   local c = cdb()
   local key = orig .. "|" .. to .. "|" .. kind .. "|" .. ref
   c[key] = { uid = uid, orig = orig, to = to, kind = kind, amt = tonumber(amt) or 0, ref = ref, t = C.Now() }
-  -- keep it small: 60 notes, 14 days
+
   local n, oldest, ot = 0
   for k, q in pairs(c) do
     if C.Now() - (q.t or 0) > 14 * 86400 then c[k] = nil
@@ -1346,9 +1365,9 @@ function S.OnCourier(from, uid, to, action, amt, label, channel)
   end
   if n > 60 and oldest then c[oldest] = nil end
 end
--- someone in the guild came online (their Kina said hello): pass on what I hold for them
+
 function S.CourierDeliver(name)
-  do local c = db().courier; if c and next(c) then db().courier = {} end; return end -- 1.1.0
+  do local c = db().courier; if c and next(c) then db().courier = {} end; return end
   local who = C.FirstName and C.FirstName(name)
   if not who then return end
   for k, q in pairs(cdb()) do
@@ -1359,20 +1378,20 @@ function S.CourierDeliver(name)
   end
 end
 
------------------------------------------------------------------- events
+
 local frame = CreateFrame("Frame")
 local groupSize = 0
 frame:SetScript("OnEvent", function(_, event, ...)
   if not C.ready then return end
-  -- 1.0.5 (Taylor: disputes did nothing): with sharing off, debt notes (T) and couriers
-  -- (K) still get through; everything else waits for sharing to be on
+
+
   if not db().opts.enabled and not (event == "CHAT_MSG_ADDON" and type(select(2, ...)) == "string" and (select(2, ...)):match("^T|")) then return end
   if event == "CHAT_MSG_ADDON" then
     local prefix, text, channel, from = ...
     if (prefix ~= PREFIX and not isLane[prefix]) or type(text) ~= "string" or isMe(from) then return end
-    -- Forever sends "First Surname" with no realm: use the group member's Name-Realm
-    if C.NetLog then pcall(C.NetLog, "in", channel, from, text) end -- (the full "First Surname" for the log)
-    if C.LearnName then pcall(C.LearnName, from) end -- 2.1.2: their surname, for profiles
+
+    if C.NetLog then pcall(C.NetLog, "in", channel, from, text) end
+    if C.LearnName then pcall(C.LearnName, from) end
     if type(from) == "string" and from:find(" ") then from = (C.GroupMemberName and C.GroupMemberName(from)) or from:match("^(%S+)") end
     if C.Heard then C.Heard(from) end
     if channel == "GUILD" and not db().opts.guild and not text:match("^T|") then return end
@@ -1393,10 +1412,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
       elseif kind == "C" then S._onComm(from, rest)
       elseif kind == "T" then
         local uid, to, action, amt, label = rest:match("^(%x+)|([^|]*)|(%a+)|(%d+)|(.*)$")
-        if action and S.DEBT_ACTIONS[action] then return end -- 1.1.0: debt notes do nothing
+        if action and S.DEBT_ACTIONS[action] then return end
         local mine = C.FirstName and C.FirstName(UnitName and UnitName("player"))
-        -- 1.0.5 (Taylor: Scarlet's dispute never showed up): a debt note is for any of my
-        -- characters, not just the one I'm on (the farm may have been on an alt)
+
+
         local forMe = C.FirstName and ((C.FirstName(to) == mine) or (C.IsMyChar and C.IsMyChar(to)))
         if uid and uid ~= db().uid and action == "req" and C.FirstName and C.FirstName(to) == mine and C.OnSettleRequest then
           C.OnSettleRequest(from, tonumber(amt), label)
@@ -1434,7 +1453,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         elseif uid and uid ~= db().uid and action == "vca" and C.FirstName and C.FirstName(to) == mine and C.Vouch and C.Vouch.OnAck then
           C.Vouch.OnAck(from, label)
         elseif uid and uid ~= db().uid and action == "tmp" and C.InGroupName and C.InGroupName(from) then
-          C.Print(string.format("|cffff4030%s's Kina found loot in the %s farm log under their name that they never looted.|r That farm's split may be wrong: check it before paying.", tostring(from), tostring(label or "group")))
+          C.Print(string.format("|cffff4030%s's Kina found loot in the %s farm log under their name that they never looted.|r That farm's numbers may be wrong.", tostring(from), tostring(label or "group")))
         elseif uid and uid ~= db().uid and (action == "pla" or action == "exa") and C.FirstName and C.FirstName(to) == mine and C.OnForgiveAck then
           C.OnForgiveAck(from, label, action == "pla" and "plea" or "ext")
         end
@@ -1446,14 +1465,14 @@ frame:SetScript("OnEvent", function(_, event, ...)
           if to == "" or to == mine then C.FarmSync.Receive(from, payload) end
         end
       elseif kind == "Z" and C.session and C.session.sync and not rest:match("^%x+|decline|") then
-        -- an older Kina's farm command: can't join a shared farm
+
         if not S.warnedOld then S.warnedOld = true; C.Print(tostring(from) .. " runs an older Kina: group farms need Kina 0.15 or newer on both sides.") end
       elseif kind == "Z" then
         local uid, cmd, label, campKey = rest:match("^(%x+)|(%a+)|?([^|]*)|?(.*)$")
         if uid and uid ~= db().uid and ((C.TrackOnly and C.TrackOnly()) or (C.IsTrackerAuthor and C.IsTrackerAuthor(db().authors[uid]))) then
-          -- 0.9.20: tracker only (mine or theirs): group farm commands don't apply
+
         elseif uid and uid ~= db().uid and C.InGroupName and C.InGroupName(from) then
-          -- 1.0.7 (Taylor): nobody is put in a farm without saying yes
+
           if cmd == "start" and not C.session then
             if C.FarmSync and C.FarmSync.AskSolo then C.FarmSync.AskSolo(from, label, campKey) end
           elseif cmd == "decline" then
@@ -1464,7 +1483,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
           C.lastSync = { t = C.Now(), cmd = cmd, from = from, ok = true }
         elseif uid and uid ~= db().uid then
           C.lastSync = { t = C.Now(), cmd = cmd, from = from, ok = false }
-          C.Print("ignored a farm " .. tostring(cmd) .. " from " .. tostring(from) .. ": Kina can't find them in your group. Tell Claude.")
+          C.Print("ignored a farm " .. tostring(cmd) .. " from " .. tostring(from) .. ": Kina can't find them in your group.")
         end
       elseif kind == "X" then
         local uid, k, id, n, on, who = rest:match("^(%x+)|(%a)|(%w+)|(%w+)|(%d)|?(.*)$")
@@ -1514,7 +1533,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
       end
     end)
     if not ok and (C.debug or kind == "Z" or kind == "F" or kind == "Y" or kind == "G" or kind == "R" or kind == "S" or kind == "U" or kind == "T" or kind == "W" or kind == "X" or kind == "K") then
-      C.Print("group farm message (" .. tostring(kind) .. ") from " .. tostring(from) .. " failed: " .. tostring(err) .. ". Tell Claude.")
+      C.Print("group farm message (" .. tostring(kind) .. ") from " .. tostring(from) .. " failed: " .. tostring(err) .. ". Please report it on the Feedback page.")
     end
   elseif event == "GROUP_ROSTER_UPDATE" then
     local size = GetNumGroupMembers and GetNumGroupMembers() or 0
@@ -1523,25 +1542,25 @@ frame:SetScript("OnEvent", function(_, event, ...)
   end
 end)
 
------------------------------------------------------------------- community drop data
--- Each PC's ForeverGuide holds a different slice of the community's loot reports.
--- Grouped Kina users swap theirs (mobs with 20+ kills), and the farm ranking uses the
--- biggest sample for each mob, so everyone in the group sees the same numbers.
+
+
+
+
 function S.CommStamp()
-  do return 0 end -- 0.11.0: community data replaced by the shared drop snapshot
-  local pool = C.ForeverGuidePool and C.ForeverGuidePool() or {}
+  do return 0 end
+  local pool = C.CommunityPool and C.CommunityPool() or {}
   local k = 0
   for _, p in pairs(pool) do if p.kills >= 20 then k = k + p.kills end end
   return k
 end
 function S.SendComm(ch, to, uid)
-  local pool = C.ForeverGuidePool and C.ForeverGuidePool() or {}
+  local pool = C.CommunityPool and C.CommunityPool() or {}
   local parts = {}
   for npc, p in pairs(pool) do
     if p.kills >= 20 then
       local it = {}
       for id, n in pairs(p.items) do it[#it + 1] = b36(id) .. "." .. b36(n) end
-      -- one mob per part; long item lists are cut to fit a message
+
       local part = b36(npc) .. ":" .. b36(p.kills) .. ":" .. table.concat(it, ",")
       if #part > 200 then part = part:sub(1, 200):gsub(",[^,]*$", "") end
       parts[#parts + 1] = part
@@ -1568,7 +1587,7 @@ local function onComm(from, rest)
   end
 end
 S._onComm = onComm
--- Every grouped (or recent) Kina user's community data: { name, npcs = { [npc] = {kills, items} } }
+
 function S.CommPools()
   local out = {}
   local d = db()
@@ -1578,7 +1597,7 @@ function S.CommPools()
   return out
 end
 
--- What's arriving right now and from whom (for the scan bar / Settings)
+
 function S.SyncStatus()
   local LABEL = { M = "AH prices", L = "mob loot", C = "community drops", V = "vendor prices", O = "merchant prices" }
   local parts = {}
@@ -1596,30 +1615,30 @@ function S.SyncStatus()
   return table.concat(parts, ", ")
 end
 
--- Tell the group what your farm gathered (Group.lua settles it).
--- A kill you saw during a group farm: the group's farm widgets count it too.
+
+
 function S.SendKill(guid)
   local ch = groupChannel()
   if not ch or not db().opts.enabled or type(guid) ~= "string" then return end
   enqueue("K|" .. db().uid .. "|" .. guid, ch, nil, true)
 end
 
--- Group farm control: one Start / Pause / Stop runs every Kina farm in the group.
+
 function S.SendFarmCmd(cmd, label, campKey)
   local ch = groupChannel()
   if not ch or not db().opts.enabled or not (C.GroupSize and C.GroupSize() > 1) then return end
-  if C.TrackOnly and C.TrackOnly() then return end -- 0.9.20: a tracker's farm is its own
+  if C.TrackOnly and C.TrackOnly() then return end
   enqueue(table.concat({ "Z", db().uid, cmd, ((label or ""):gsub("|", "")), campKey or "" }, "|"), ch, nil, true)
 end
--- The group's farm numbers from the leader's Kina, so every widget shows the same.
+
 function S.SendGroupView(v)
   local ch = groupChannel()
   if not ch or not db().opts.enabled then return end
-  -- net goes as before costs ("gross") plus the costs, so it can't go below zero on the wire
+
   enqueue(table.concat({ "W", db().uid, b36(v.secs), b36(math.max(0, v.net + (v.used or 0))), b36(math.max(0, v.coin)), b36(math.max(0, v.items)),
     b36(v.kills or 0), v.paused and "1" or "0", b36(math.max(0, v.used or 0)) }, "|"), ch, nil, true)
 end
--- The leader's running split (what each has looted minus used), so every log matches.
+
 function S.SendLiveSplit(by)
   local ch = groupChannel()
   if not ch or not db().opts.enabled then return end
@@ -1627,25 +1646,25 @@ function S.SendLiveSplit(by)
   for who, v in pairs(by) do parts[#parts + 1] = (who:gsub("[|;=]", "")) .. "=" .. (v < 0 and "-" or "") .. b36(math.floor(math.abs(v) + 0.5)) end
   enqueue("G|" .. db().uid .. "|" .. table.concat(parts, ";"), ch, nil, true)
 end
--- ask the leader to send the final split again
+
 function S.AskSplit()
   local ch = groupChannel()
   if ch and db().opts.enabled then enqueue("R|" .. db().uid, ch, nil, true) end
 end
--- The shared farm log (FarmSync.lua): "S|uid|to|payload" (to = "" for everyone).
+
 function S.SendSync(payload, to)
   local ch = groupChannel()
   if not ch or not db().opts.enabled then return end
   enqueue(table.concat({ "S", db().uid, to or "", payload }, "|"), ch, nil, true)
 end
--- 1.1.0 (Taylor: "remove all debts and all functionality for debts"): debt notes are never
--- sent or acted on. Commendations (vch), records (rqr/rec), price holds (prh/prs), data
--- digests (dgs) and tamper notes (tmp) still travel as T.
+
+
+
 S.DEBT_ACTIONS = { req = true, cnf = true, fgv = true, fga = true, dsp = true, dsn = true, dsa = true, rcv = true,
   plea = true, ext = true, pla = true, exa = true, crh = true, crd = true, clk = true }
--- 2.1.2: a farm-log catch-up entry over the fast lanes, ahead of any scan waiting there
--- (one line of the log per message, in order; the receiver re-orders anything that
--- arrives out of turn). Falls back to the normal queue.
+
+
+
 function S.SendSyncBulk(payload)
   local ch = groupChannel()
   if not ch or not db().opts.enabled then return end
@@ -1658,27 +1677,27 @@ function S.SendSyncBulk(payload)
   table.insert(bulk, pos, { msg = msg, channel = ch, sync = true })
   if S.sender then S.sender:Show() end
 end
--- settle request: "T|uid|to|action|amount|label"
+
 function S.SendSettle(action, to, amt, label)
   if S.DEBT_ACTIONS[action or ""] then return end
   local ch = groupChannel()
   if not ch or not db().opts.enabled then return end
   enqueue(table.concat({ "T", db().uid, to or "", action, tostring(math.floor(amt or 0)), ((tostring(label or "")):gsub("|", "")) }, "|"), ch, nil, true)
 end
--- 1.0.10 forgive: "T|uid|to|fgv|amount|farmref" and its answer "fga" (group channel)
+
 function S.SendForgive(to, amt, ref, kind)
-  if S.DEBT_ACTIONS[kind or "fgv"] then return end -- 1.1.0: no debts (profile records still go)
-  -- 1.0.5: debt notes are not "data sharing": they go out even with sharing switched off
+  if S.DEBT_ACTIONS[kind or "fgv"] then return end
+
   local ch = groupChannel()
   local msg = table.concat({ "T", db().uid, to or "", kind or "fgv", tostring(math.floor(amt or 0)), ((tostring(ref or "")):gsub("|", "")) }, "|")
   if ch then enqueue(msg, ch, nil, true)
-  -- 1.0.5: not grouped but they're an online guildmate: it goes over the guild's hidden
-  -- addon channel (no chat, nobody sees it; only their Kina acts on it)
+
+
   elseif db().opts.guild and C.GuildOnline and C.GuildOnline(to) then enqueue(msg, "GUILD", nil, true)
-  end -- otherwise: re-sent when you group up again, or by mail
+  end
 end
--- 0.9.0: the post-farm price hold: my answer (1 scanned, 2 skipped) and the leader's
--- re-priced incomes ("Name=copper,...")
+
+
 function S.SendHold(action, n, label, members)
   if not db().opts.enabled then return end
   local msg = table.concat({ "T", db().uid, "", action, tostring(math.floor(n or 0)), ((tostring(label or "")):gsub("|", "")) }, "|")
@@ -1686,11 +1705,11 @@ function S.SendHold(action, n, label, members)
   if ch then enqueue(msg, ch, nil, true)
   else for _, who in ipairs(members or {}) do enqueue(msg, "WHISPER", who) end end
 end
--- 0.9.2 (Taylor): "Check for updates". An add-on can't reach the internet (CurseForge
--- or GitHub), so Kina asks every Kina it can reach (group and guild) for its version,
--- waits a few seconds, and compares the newest build it has heard of, from anyone,
--- in the last two weeks. The CurseForge app also updates Kina on its own.
-C.UPDATE_URL = "curseforge.com/wow/addons/kina-gold-farming-intelligence" -- 0.9.23: the CurseForge page (2.1.14, 2.5.32: its new addresses)
+
+
+
+
+C.UPDATE_URL = "curseforge.com/wow/addons/kina-gold-farming-intelligence"
 function S.NewestHeard()
   local best, from, at
   for _, a in pairs(db().authors or {}) do
@@ -1729,8 +1748,8 @@ function S.CheckUpdates()
   if C.After then C.After(6, done) else done() end
 end
 
--- 0.9.1: my Kina found loot under my name in a farm log that I never looted
--- 0.9.10: other modules add message kinds here (Mentor.lua: N and A)
+
+
 S.kinds = {}
 S.InMyGroup, S.GroupChannel = inMyGroup, groupChannel
 function S.UID() return db().uid end
@@ -1744,22 +1763,22 @@ function S.SendTamper(label)
   local ch = groupChannel()
   if ch then enqueue(table.concat({ "T", db().uid, "", "tmp", "0", ((tostring(label or "")):gsub("|", "")) }, "|"), ch, nil, true) end
 end
--- 1.5.4: how long my Kina has counted on our debt (the play-time clock)
+
 function S.SendClock(to, secs, ref)
-  do return end -- 1.1.0: no debts
+  do return end
   if not db().opts.enabled then return end
   local ch = groupChannel()
   if not ch then return end
   enqueue(table.concat({ "T", db().uid, to or "", "clk", tostring(math.floor(secs or 0)), ((tostring(ref or "")):gsub("|", "")) }, "|"), ch, nil, false)
 end
--- 1.5.0: a vouch (kind 1-4) for someone in a recent farm; answered with "vca"
+
 function S.SendVouch(to, kind, ref)
   if not db().opts.enabled then return end
   local ch = groupChannel()
   local msg = table.concat({ "T", db().uid, to or "", "vch", tostring(math.floor(kind or 1)), ((tostring(ref or "")):gsub("|", "")) }, "|")
   if ch then enqueue(msg, ch, nil, true) else enqueue(msg, "WHISPER", to) end
 end
--- 2.5.0: "got your commendation" (so the giver's Kina stops sending it)
+
 function S.SendVouchAck(to, ref)
   if not db().opts.enabled then return end
   local ch = groupChannel()
@@ -1767,15 +1786,15 @@ function S.SendVouchAck(to, ref)
   if ch then enqueue(msg, ch, nil, true) end
 end
 function S.SendForgiveAck(to, ref, kind)
-  do return end -- 1.1.0: no debts
+  do return end
   local ch = groupChannel()
-  -- the answer names what it answers: fga (forgive), pla (plea), exa (extension)
+
   local ack = ({ plea = "pla", ext = "exa", dsp = "dsa" })[kind or ""] or "fga"
   local msg = table.concat({ "T", db().uid, to or "", ack, "0", ((tostring(ref or "")):gsub("|", "")) }, "|")
   if ch then enqueue(msg, ch, nil, true)
   elseif db().opts.guild and C.GuildOnline and C.GuildOnline(to) then enqueue(msg, "GUILD", nil, true) end
 end
--- a consumable you used during the group farm
+
 function S.SendUse(id, n)
   local ch = groupChannel()
   if not ch or not db().opts.enabled or not (C.GroupSize and C.GroupSize() > 1) then return end
@@ -1788,7 +1807,7 @@ function S.SendFarmEdit(kind, id, n, who, on)
   enqueue(table.concat({ "X", db().uid, kind, b36(id), b36(n or 1), on and "1" or "0", who or "" }, "|"), ch, nil, true)
 end
 
--- The leader's split at Stop: what each player looted, in copper.
+
 function S.SendSplit(by)
   local ch = groupChannel()
   if not ch or not db().opts.enabled then return end
@@ -1803,7 +1822,7 @@ function S.SendFarm(s)
   enqueue(table.concat({ "F", db().uid, b36(s.start or 0), b36(s.stop or 0), b36(math.max(0, s.myIncome or 0)) }, "|"), ch)
 end
 
--- Whose scans Kina is using: newest first { {name = nil (you) | "Vellaura", t = time, items = n} }
+
 function S.Sources()
   if snapshots and snapshots.ownT ~= C.market.scanTime then snapshots = nil end
   local out = {}
@@ -1824,19 +1843,19 @@ C.On("INIT", function()
   frame:RegisterEvent("CHAT_MSG_ADDON")
   frame:RegisterEvent("GROUP_ROSTER_UPDATE")
   groupSize = GetNumGroupMembers and GetNumGroupMembers() or 0
-  -- a fresh scan of your own: tell the group right away
+
   if C.OnMarket then C.OnMarket(function() S.InvalidateMarket(); S.Announce(true) end) end
   C.After(15, function() S.Announce(true) end)
   if C_Timer and C_Timer.NewTicker then
     C_Timer.NewTicker(HELLO_EVERY, C.Safe("hello timer", function() S.InvalidateMarket(); S.Announce(false) end))
-    -- 1.0.5: new kills go out every 2 minutes (a fresh hello; guildmates ask for the difference)
+
     local lastV
     C_Timer.NewTicker(120, C.Safe("loot news", function()
       local v = S.StampLoot()
       if lastV and v ~= lastV then S.Announce(true) end
       lastV = v
     end))
-    -- and every 10 minutes the digest, so data recorded by Kinas that are offline now keeps spreading
+
     C_Timer.NewTicker(600, C.Safe("digest", function()
       if db().opts.guild and IsInGuild and IsInGuild() then S.SendDigest("GUILD") end
     end))
@@ -1847,7 +1866,7 @@ C.On("INIT", function()
   end
 end)
 
------------------------------------------------------------------- commands
+
 function S.Command(rest)
   local d = db()
   local cmd = (rest or ""):lower():match("^(%S*)")
@@ -1865,7 +1884,7 @@ function S.Command(rest)
     local used = S.Announce(true)
     C.Print(#used == 0 and "share: not in a group" .. (d.opts.guild and " or guild" or "") .. ", nobody to sync with."
       or ("share: asking " .. table.concat(used, " and ") .. " for new data."))
-    -- 1.2.6: say who answered, so you know it did something
+
     if #used > 0 then
       S.syncHeard = {}
       C.After(15, function()
@@ -1897,13 +1916,13 @@ function S.Command(rest)
   end
 end
 
--- 1.0.5: the one-time note about guild sharing being on
+
 C.On("PLAYER_ENTERING_WORLD", function()
   local d = db()
   if d.opts.guildNote and IsInGuild and IsInGuild() then
     d.opts.guildNote = nil
     C.After(8, function()
-      C.Print("now sharing AH prices and drop data with Kina users in your guild (never gold or debts). Turn it off in Settings > \"Also share with my guild\" or /kina share guild.")
+      C.Print("now sharing AH prices and drop data with Kina users in your guild (never your gold). Turn it off in Settings > \"Also share with my guild\" or /kina share guild.")
     end)
   end
 end)

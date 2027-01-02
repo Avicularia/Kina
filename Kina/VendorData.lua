@@ -1,13 +1,13 @@
 local _, C = ...
--- Kina: Forever's vendor prices for every item a profession makes (2.5.25).
--- Taylor: "pull vendor prices for crafted items from any source possible. Only allowing it to come
--- through when someone sells something to a vendor is terrible."
--- From Wowhead's Forever item database (its tooltips carry the server's hotfixed prices: Iron
--- Grenade 1s 25c, Minor Arcane Elixir 5c, where the game's own item data still says 5s and 25c).
--- Checked against the vendor sales Kina players have recorded: 161 of 164 match to the copper; the
--- other 3 were gear sold with durability damage. A price seen paid (yours or another Kina's) still
--- wins over this table. Copper per item; items with no sell price are left out.
--- Pulled 2026-12-10 for 2,111 crafted items.
+
+
+
+
+
+
+
+
+
 C.ForeverVendor = {
   [118]=5,[724]=25,[733]=100,[765]=10,[785]=20,[787]=1,[858]=25,[929]=75,[1017]=100,[1082]=150,[1251]=10,[1710]=125,
   [2300]=192,[2302]=29,[2303]=71,[2304]=15,[2307]=195,[2308]=267,[2309]=217,[2310]=112,[2311]=150,[2312]=181,[2313]=200,[2314]=743,

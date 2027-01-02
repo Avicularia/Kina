@@ -1,28 +1,28 @@
--- Kina 2.3.0: your progress on two PCs (Taylor, Dec 5: "I need significant upgrades to the two
--- pc system, not everyone will have the ability to script a google drive sync folder").
---
--- WoW gives addons no way to read files, so each PC only ever sees its own saved data. Kina
--- keeps a small copy of what matters (Renown and the rest of your season, your streak, farm
--- history, cards' kill counts, the commendations you gave, the items you keep) in its own
--- little file, Kina_Sync.lua (the Kina_Sync folder that comes with Kina). Two ways carry it:
---
---   * automatic: the Kina Sync program (on both PCs) copies each PC's file through your cloud
---     folder while WoW is closed; Kina reads the other PC's copy at login (KinaSyncIn)
---   * by hand: /kina export gives a code to copy, /kina import on the other PC takes it
---
--- Merging only ever adds or raises: the higher Renown, Kina XP, gold and kill counts, every
--- farm and commendation from both, the streak with the newest day. Nothing is deleted, so
--- merging twice changes nothing, and /kina sync undo puts back what you had before the last
--- merge. A copy whose checksum doesn't match (half-uploaded, edited, damaged) is skipped.
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local Y = {}
 C.Sync = Y
 Y.VERSION = 1
 Y.MAX_RENOWN = 10000000
 
------------------------------------------------------------------- a fixed text form
--- Tables of strings, numbers and booleans, keys sorted, numbers rounded to 4 places, so the
--- same data always writes the same text (that's what the checksum is taken over).
+
+
+
 local function round(n)
   if n ~= n or n == math.huge or n == -math.huge then return 0 end
   if n == math.floor(n) then return n end
@@ -60,7 +60,7 @@ local function ser(v, out)
 end
 function Y.Ser(v) local out = {}; ser(v, out); return table.concat(out) end
 
--- reading it back: only that form (never run as code)
+
 local function parse(s)
   local i, n = 1, #s
   local value
@@ -123,7 +123,7 @@ local function parse(s)
 end
 Y.Parse = parse
 
------------------------------------------------------------------- base64 (export codes)
+
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local DEC = {}
 for k = 1, 64 do DEC[B64:sub(k, k)] = k - 1 end
@@ -158,7 +158,7 @@ function Y.Dec(s)
   return table.concat(out)
 end
 
------------------------------------------------------------------- what's carried
+
 local function hash(s) return (C.SyncCore and C.SyncCore.Hash and C.SyncCore.Hash(s)) or "0" end
 local function realm() return (C.db and C.db.profileRealm) or (C.Realm and C.Realm()) or "?" end
 local function copy(t)
@@ -169,8 +169,8 @@ local function copy(t)
 end
 Y.Copy = copy
 
--- this profile's progress, as plain tables (withLoot: the cards' kill counts too, the
--- full drop records of every mob you've killed: the program carries those, a code doesn't)
+
+
 function Y.Collect(withLoot)
   local d = C.db
   local data = { prog = {}, streak = copy(d.streak), farmHist = copy(d.farmHist) or {},
@@ -181,8 +181,8 @@ function Y.Collect(withLoot)
         kills = copy(st.kills) or {}, best = copy(st.best) or {} }
     end
   end
-  -- 2.5.11 (Taylor: "i responded to him hours ago, its not showing up on this character"): feedback
-  -- conversations live in each PC's own saved data; a reply written on one PC now reaches the other
+
+
   data.fb = {}
   local fb = type(d.feedback) == "table" and type(d.feedback.threads) == "table" and d.feedback.threads or {}
   for key, th in pairs(fb) do
@@ -195,10 +195,10 @@ function Y.Collect(withLoot)
     end
   end
   if withLoot then
-    -- 2.5.32 (Taylor, on the Crafts page: "this is missing so much actual data. I don't have any
-    -- sapper charges on me, all of them were sold already"): what you crafted, bought, listed and
-    -- sold on one PC belongs on the other's Crafts page too. The last 45 days of this PC's own trades
-    -- (not ones that came from the other PC) go with the program's copy.
+
+
+
+
     data.trades = {}
     local cut = ((C.Now and C.Now()) or 0) - 45 * 86400
     for _, e in ipairs(type(d.ledger) == "table" and type(d.ledger.trades) == "table" and d.ledger.trades or {}) do
@@ -220,11 +220,11 @@ function Y.Collect(withLoot)
   return data
 end
 
--- the snapshot: who, which realm, when, and a checksum over the data's fixed text
+
 function Y.Snapshot(withLoot)
   local text = Y.Ser(Y.Collect(withLoot))
-  -- (the data as its fixed text reads back: numbers already rounded, so WoW writing and
-  -- reading the file can't move them and break the checksum)
+
+
   local data = parse(text) or {}
   return { v = Y.VERSION, pc = Y.PC(), realm = realm(), t = (C.Now and C.Now()) or 0,
     build = C.BUILD, sum = hash(text), data = data }
@@ -236,9 +236,9 @@ function Y.Check(snap)
   return true
 end
 
------------------------------------------------------------------- the file (Kina_Sync)
--- KinaSyncOut = { pc, seq, realms = { [realm] = snapshot } }   (this PC writes it)
--- KinaSyncIn  = { [pc] = that PC's KinaSyncOut, ... }            (the program fills it)
+
+
+
 local function out()
   if type(KinaSyncOut) ~= "table" then KinaSyncOut = {} end
   local o = KinaSyncOut
@@ -259,20 +259,73 @@ function Y.PC()
   end
   return o.pc
 end
--- written when you log out or reload (and after each merge), so it's never older than KinaDB
+
+
+
+function Y.Acks()
+  local E = C.SyncAll
+  local a = {}
+  if not E then return a end
+  local x = E.State(C.db)
+  for pc, p in pairs(x.peers) do if type(p) == "table" and tonumber(p.t) then a[pc] = p.t end end
+  return a
+end
+
+
+function Y.Since()
+  local mypc, r = Y.PC(), realm()
+  local since, any = nil, false
+  local cut = ((C.Now and C.Now()) or 0) - 30 * 86400
+  for pc, o in pairs(type(KinaSyncIn) == "table" and KinaSyncIn or {}) do
+    local snap = pc ~= mypc and type(o) == "table" and type(o.realms2) == "table" and o.realms2[r]
+    if type(snap) == "table" and (tonumber(snap.t) or 0) > cut then
+      any = true
+      local a = type(snap.ack) == "table" and tonumber(snap.ack[mypc]) or 0
+      since = since and math.min(since, a) or a
+    end
+  end
+  if not any then return 0 end
+  return since or 0
+end
 function Y.WriteOut()
   if not C.db then return end
   local o = out()
-  local snap = Y.Snapshot(true)
   o.seq = (tonumber(o.seq) or 0) + 1
+  local snap = Y.Snapshot(true)
   snap.seq = o.seq
   o.realms[snap.realm] = snap
   o.v = Y.VERSION
+  local E = C.SyncAll
+  if E then
+    local ok, pay = pcall(E.Collect, C.db, Y.Since())
+    if ok and pay then
+      o.realms2 = type(o.realms2) == "table" and o.realms2 or {}
+      o.realms2[snap.realm] = { v = E.VERSION, pc = Y.PC(), realm = snap.realm, t = snap.t, build = C.BUILD, seq = o.seq,
+        data = pay.data, st = pay.st, del = pay.del, n = pay.n, sum = pay.sum, since = pay.since, mixed = pay.mixed, ack = Y.Acks() }
+    elseif C.LogError then C.LogError("sync collect", pay) end
+  end
   return snap
+end
+
+
+
+
+Y.reloading = false
+if hooksecurefunc then
+  pcall(hooksecurefunc, "ReloadUI", function() Y.reloading = true end)
+  if type(C_UI) == "table" and C_UI.Reload then pcall(hooksecurefunc, C_UI, "Reload", function() Y.reloading = true end) end
+end
+function Y.Slim()
+  if type(KinaSyncOut) ~= "table" then return false end
+  local o, r = KinaSyncOut, realm()
+  if type(o.realms) == "table" then o.realms[r] = nil end
+  if type(o.realms2) == "table" then o.realms2[r] = nil end
+  o.slimAt = (C.Now and C.Now()) or 0
+  return true
 end
 function Y.Installed() return type(KinaSyncOut) == "table" or (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Kina_Sync")) or false end
 
------------------------------------------------------------------- merging
+
 local function seen()
   C.db.syncSeen = type(C.db.syncSeen) == "table" and C.db.syncSeen or {}
   return C.db.syncSeen
@@ -284,41 +337,93 @@ local function up(t, k, v)
   return false
 end
 
--- merge one snapshot's data into this profile. Returns a summary of what went up.
-function Y.Merge(data)
+
+
+function Y.JoinStreak(mine, ks)
+  if type(ks) ~= "table" or not (tonumber(ks.last) or tonumber(ks.seen)) then return mine, false end
+  local P = C.Progress
+  local seenOf = P and P.StreakSeen or function(k) return tonumber(k.seen) or 0 end
+  local function cp(k) return { days = num(k.days), half = k.half and true or false, halfRun = num(k.halfRun), last = num(k.last), seen = seenOf(k) } end
+  local a = cp(ks)
+  if type(mine) ~= "table" or not (tonumber(mine.last) or tonumber(mine.seen)) then return a, true end
+  local m = cp(mine)
+  local old, new = m, a
+  if num(a.seen) <= num(m.seen) then old, new = a, m end
+  local best = new
+  local startDay = num(new.last) - math.max(1, num(new.days)) + 1
+  local away = startDay * 86400 + ((C.DayOffset) or 0) - num(old.seen)
+  if num(old.seen) > 0 and away <= 48 * 3600 then
+    local overlap = (startDay <= num(old.last)) and (num(old.last) - startDay + 1) or 0
+    local j = cp(new)
+    j.days = math.max(num(new.days), num(old.days) + num(new.days) - overlap)
+    if away > 24 * 3600 and num(new.days) < 2 then j.half, j.halfRun = true, num(new.days) end
+    if j.days > num(new.days) then best = j end
+  end
+  if best.days ~= m.days or best.seen ~= m.seen or best.half ~= m.half then return best, true end
+  return mine, false
+end
+
+local SECTION = { farmHist = "farmHist", keep = "keep", vouch = "vouch", feedback = "fb", trades = "trades" }
+function Y.MergeSection(section, tv)
+  local key = SECTION[section]
+  if not key then return 0 end
+  local sum = Y.Merge({ [key] = tv }, { [key] = true })
+  return (sum.farms or 0) + (sum.keep or 0) + (sum.commends or 0) + (sum.feedback or 0) + (sum.trades or 0)
+end
+function Y.CollectFeedback()
+  local data = Y.Collect(false)
+  return data.fb
+end
+
+function Y.CollectTrades(since)
+  local d = C.db
+  local cut = math.max((tonumber(since) or 0) - 3 * 86400, ((C.Now and C.Now()) or 0) - 45 * 86400)
+  local out = {}
+  for _, e in ipairs(type(d.ledger) == "table" and type(d.ledger.trades) == "table" and d.ledger.trades or {}) do
+    if type(e) == "table" and not e.pc and (tonumber(e.t) or 0) >= cut then
+      local c = {}
+      for k, v in pairs(e) do
+        local tv = type(v)
+        if tv == "string" or tv == "number" or tv == "boolean" then c[k] = v
+        elseif tv == "table" and k == "used" then c.used = copy(v) end
+      end
+      out[#out + 1] = c
+    end
+  end
+  return out
+end
+
+
+
+function Y.Merge(data, parts)
   local d = C.db
   local sum = { renownFrom = nil, renownTo = nil, farms = 0, kills = 0, mobs = 0, commends = 0, keep = 0, streak = false }
   if type(data) ~= "table" then return sum end
-  -- undo point (one: the state before the latest merge)
-  d.syncUndo = { t = (C.Now and C.Now()) or 0, realm = realm(), prog = copy(d.prog), streak = copy(d.streak), farmHist = copy(d.farmHist),
-    keep = copy(d.keep), vgiven = copy(d.vouch and d.vouch.given), vclosed = copy(d.vouch and d.vouch.closed), loot = {} }
-  -- season progress: every number takes the higher
-  d.prog = type(d.prog) == "table" and d.prog or {}
-  local cur = C.Season and C.Season.id or "S1"
-  for sid, ps in pairs(type(data.prog) == "table" and data.prog or {}) do
-    if type(sid) == "string" and type(ps) == "table" then
-      local st = d.prog[sid]
-      if type(st) ~= "table" then
-        st = (C.Progress and sid == cur) and C.Progress.State(sid) or { renown = 0, xp = 0, hours = 0, gold = 0, kills = {}, farms = {}, best = {} }
-        d.prog[sid] = st
-      end
-      local before = num(st.renown)
-      if num(ps.renown) <= Y.MAX_RENOWN and up(st, "renown", ps.renown) and sid == cur then
-        sum.renownFrom, sum.renownTo = before, st.renown
-      end
-      if num(ps.xp) <= Y.MAX_RENOWN then up(st, "xp", ps.xp) end
-      up(st, "hours", ps.hours); up(st, "gold", ps.gold)
-      st.kills = type(st.kills) == "table" and st.kills or {}
-      for id, k in pairs(type(ps.kills) == "table" and ps.kills or {}) do if up(st.kills, id, k) then sum.kills = sum.kills + 1 end end
-      st.best = type(st.best) == "table" and st.best or {}
-      for k, v in pairs(type(ps.best) == "table" and ps.best or {}) do up(st.best, k, v) end
+  local function want(k) return not parts or parts[k] end
+  if not parts then
+
+    d.syncUndo = { t = (C.Now and C.Now()) or 0, realm = realm(), prog = copy(d.prog), streak = copy(d.streak), farmHist = copy(d.farmHist),
+      keep = copy(d.keep), vgiven = copy(d.vouch and d.vouch.given), vclosed = copy(d.vouch and d.vouch.closed), loot = {} }
+  end
+
+
+  if not parts and C.SyncAll and (type(data.prog) == "table" or type(data.loot) == "table") then
+    local x = C.SyncAll.State(d)
+    local before = d.prog and d.prog[C.Season and C.Season.id or "S1"] and tonumber(d.prog[C.Season and C.Season.id or "S1"].renown)
+    local s2 = C.SyncAll.Merge(d, { pc = "legacy", data = { prog = data.prog, loot = data.loot } }, { legacy = true })
+    if s2 then
+      d.syncUndo.j = C.SyncAll.SaveJournal(s2.journal)
+      sum.mobs = s2.counts
+      local cur = d.prog and d.prog[C.Season and C.Season.id or "S1"]
+      if cur and before and tonumber(cur.renown) and cur.renown > before then sum.renownFrom, sum.renownTo = before, cur.renown end
     end
   end
-  -- the streak: both PCs' logins are one run (2.4.2: logins, 24h half, 48h gone). The newest
-  -- save wins; if the newer one restarted while the older one was still alive when the newer
-  -- run began, the two join up.
+  d.prog = type(d.prog) == "table" and d.prog or {}
+
+
+
   local ks, mine = data.streak, d.streak
-  if type(ks) == "table" and (tonumber(ks.last) or tonumber(ks.seen)) then
+  if want("streak") and type(ks) == "table" and (tonumber(ks.last) or tonumber(ks.seen)) then
     local P = C.Progress
     local seenOf = P and P.StreakSeen or function(k) return tonumber(k.seen) or 0 end
     local function cp(k) return { days = num(k.days), half = k.half and true or false, halfRun = num(k.halfRun), last = num(k.last), seen = seenOf(k) } end
@@ -329,7 +434,7 @@ function Y.Merge(data)
       local old, new = m, a
       if num(a.seen) <= num(m.seen) then old, new = a, m end
       local best = new
-      -- when the newer run began: the start of its first day
+
       local startDay = num(new.last) - math.max(1, num(new.days)) + 1
       local away = startDay * 86400 + ((C.DayOffset) or 0) - num(old.seen)
       if num(old.seen) > 0 and away <= 48 * 3600 then
@@ -344,16 +449,16 @@ function Y.Merge(data)
       end
     end
   end
-  -- farm history, items you keep, commendations given: every entry from both
+
   d.farmHist = type(d.farmHist) == "table" and d.farmHist or {}
-  for k, e in pairs(type(data.farmHist) == "table" and data.farmHist or {}) do
+  for k, e in pairs(want("farmHist") and type(data.farmHist) == "table" and data.farmHist or {}) do
     if type(e) == "table" and d.farmHist[k] == nil then d.farmHist[k] = copy(e); sum.farms = sum.farms + 1 end
   end
   d.keep = type(d.keep) == "table" and d.keep or {}
-  for id, v in pairs(type(data.keep) == "table" and data.keep or {}) do
+  for id, v in pairs(want("keep") and type(data.keep) == "table" and data.keep or {}) do
     if v and d.keep[id] == nil then d.keep[id] = v; sum.keep = sum.keep + 1 end
   end
-  local vg = type(data.vouch) == "table" and data.vouch or {}
+  local vg = want("vouch") and type(data.vouch) == "table" and data.vouch or {}
   d.vouch = type(d.vouch) == "table" and d.vouch or { given = {}, got = {} }
   d.vouch.given = type(d.vouch.given) == "table" and d.vouch.given or {}
   d.vouch.closed = type(d.vouch.closed) == "table" and d.vouch.closed or {}
@@ -366,9 +471,9 @@ function Y.Merge(data)
   for k, v in pairs(type(vg.closed) == "table" and vg.closed or {}) do
     if tonumber(v) and num(v) > num(d.vouch.closed[k]) then d.vouch.closed[k] = v end
   end
-  -- feedback conversations: every message from both PCs, oldest first (a message is the same one
-  -- when its side, time and text match); "got" from either side stands
-  if type(data.fb) == "table" then
+
+
+  if want("fb") and type(data.fb) == "table" then
     d.feedback = type(d.feedback) == "table" and d.feedback or {}
     d.feedback.threads = type(d.feedback.threads) == "table" and d.feedback.threads or {}
     local T = d.feedback.threads
@@ -391,7 +496,7 @@ function Y.Merge(data)
               if m.got then cur.got = true end
               if m.sent then cur.sent = true end
             else
-              -- (a copy from the other PC is already on its way from there: this PC never sends it again)
+
               loc.msgs[#loc.msgs + 1] = { mine = m.mine, t = m.t, text = m.text, got = m.got or nil, sent = true, fromSync = true, seq = m.seq }
               added = true
               sum.feedback = (sum.feedback or 0) + 1
@@ -399,44 +504,58 @@ function Y.Merge(data)
           end
         end
         if added then table.sort(loc.msgs, function(a, b) return (tonumber(a.t) or 0) < (tonumber(b.t) or 0) end) end
-        -- 2.5.21: resolved or reopened, whichever happened last on either PC
-        -- (older saves have no time: a resolve still carries over, as before)
+
+
         local rt, lt = tonumber(th.doneT), tonumber(loc.doneT)
         if rt and (not lt or rt > lt) then loc.done = th.done and true or nil; loc.doneT = rt
         elseif not rt and th.done and not lt then loc.done = true end
-        -- (what the other PC already received, so a message carried here again isn't added twice)
+
         loc.got = type(loc.got) == "table" and loc.got or {}
         for mk, v in pairs(type(th.gotMarks) == "table" and th.gotMarks or {}) do if v then loc.got[mk] = true end end
       end
     end
   end
-  -- 2.5.32: the other PC's trades, each once (the same kind, item, time, count and gold is the same
-  -- trade), in time order; marked so they're never sent back
-  if type(data.trades) == "table" and #data.trades > 0 then
+
+
+  if want("trades") and type(data.trades) == "table" and #data.trades > 0 then
     d.ledger = type(d.ledger) == "table" and d.ledger or {}
     d.ledger.trades = type(d.ledger.trades) == "table" and d.ledger.trades or {}
     local list = d.ledger.trades
-    local function key(e) return tostring(e.kind) .. "|" .. tostring(e.id) .. "|" .. tostring(math.floor(tonumber(e.t) or 0)) .. "|" .. tostring(e.qty) .. "|" .. tostring(e.total) end
+
+    local function key(e) if e.mk then return "mk|" .. tostring(e.mk) end return tostring(e.kind) .. "|" .. tostring(e.id) .. "|" .. tostring(math.floor(tonumber(e.t) or 0)) .. "|" .. tostring(e.qty) .. "|" .. tostring(e.total) end
     local have = {}
     for _, e in ipairs(list) do if type(e) == "table" then have[key(e)] = true end end
     local added = 0
+
+    local function twin(e)
+      if e.kind ~= "ahsale" or e.mk then return false end
+      for i = #list, math.max(1, #list - 4000), -1 do
+        local m = list[i]
+        if m.kind == "ahsale" and not m.pc and m.id == e.id and m.qty == e.qty and m.gross == e.gross and m.cut == e.cut
+            and m.deposit == e.deposit and (m.total or 0) == (e.total or 0) and math.abs((tonumber(m.t) or 0) - (tonumber(e.t) or 0)) <= 12 * 3600 then
+          return true
+        end
+      end
+      return false
+    end
     for _, e in ipairs(data.trades) do
-      if type(e) == "table" and type(e.kind) == "string" and tonumber(e.t) and not have[key(e)] then
+      if type(e) == "table" and type(e.kind) == "string" and tonumber(e.t) and not have[key(e)] and not twin(e) then
         local c = copy(e); c.pc = true
         list[#list + 1] = c; have[key(e)] = true; added = added + 1
       end
     end
     if added > 0 then
       table.sort(list, function(a, b) return (tonumber(a.t) or 0) < (tonumber(b.t) or 0) end)
-      while #list > (C.LEDGER_MAX or 8000) do table.remove(list, 1) end
+      if C.FixDoubleMail then pcall(C.FixDoubleMail) end
+      if C.TrimTrades then C.TrimTrades(list) else while #list > (C.LEDGER_MAX or 25000) do table.remove(list, 1) end end
       if C.Batches and C.Batches.Forget then C.Batches.Forget() end
       sum.trades = added
     end
   end
-  -- cards: a mob's whole record from the PC that has looted it more (its kill count and
-  -- its drops belong together; adding just kills would skew the drop rates)
+
+
   d.loot = type(d.loot) == "table" and d.loot or {}
-  for npc, r in pairs(type(data.loot) == "table" and data.loot or {}) do
+  for npc, r in pairs({}) do
     local mineR = d.loot[npc]
     if type(r) == "table" and (type(mineR) ~= "table" or num(r.looted) > num(mineR.looted)
         or (num(r.looted) == num(mineR.looted) and num(r.kills) > num(mineR.kills))) then
@@ -457,6 +576,17 @@ function Y.Undo()
   local u = d and d.syncUndo
   if type(u) ~= "table" then C.Print("Kina sync: nothing to undo."); return false end
   if u.realm and u.realm ~= realm() then C.Print("Kina sync: the last merge was on " .. tostring(u.realm) .. ": undo it there."); return false end
+  if u.v2 and C.SyncAll then
+
+    for i = #(u.js or {}), 1, -1 do C.SyncAll.ApplyUndo(d, u.js[i]) end
+    d.syncUndo = nil
+    if C.Batches and C.Batches.Forget then pcall(C.Batches.Forget) end
+    if C.Share and C.Share.InvalidateMarket then pcall(C.Share.InvalidateMarket) end
+    C.Print("Kina sync: put back what you had before the last merge.")
+    if C.Log then pcall(C.Log, "sync", "undo") end
+    return true
+  end
+  if u.j and C.SyncAll then C.SyncAll.ApplyUndo(d, u.j) end
   d.prog, d.streak, d.farmHist, d.keep = u.prog, u.streak, u.farmHist, u.keep
   d.vouch = type(d.vouch) == "table" and d.vouch or { given = {}, got = {} }
   d.vouch.given, d.vouch.closed = u.vgiven or {}, u.vclosed or {}
@@ -481,14 +611,58 @@ local function say(sum, from)
   return true
 end
 
--- at login: every other PC's copy for this realm that's new since we last took it
+
+function Y.Check2(snap)
+  local E = C.SyncAll
+  if not E then return false, "this Kina can't read it" end
+  if (tonumber(snap.v) or 0) > E.VERSION then return false, "made by a newer Kina: update this one" end
+  if type(snap.pc) ~= "string" or type(snap.data) ~= "table" then return false, "it's damaged" end
+  return true
+end
+local function say2(sum, from)
+  local bits = {}
+  if (sum.counts or 0) > 0 then bits[#bits + 1] = sum.counts .. " counts added" end
+  if (sum.records or 0) > 0 then bits[#bits + 1] = sum.records .. " records" end
+  if (sum.settings or 0) > 0 then bits[#bits + 1] = sum.settings .. " settings" end
+  if #bits == 0 then return false end
+  C.Print("|cffffc54aKina sync:|r " .. from .. ": " .. table.concat(bits, ", ") .. ". (/kina sync undo puts it back)")
+  return true
+end
 function Y.ReadIn()
   if not C.db or type(KinaSyncIn) ~= "table" then return 0 end
   local mypc, r, taken = Y.PC(), realm(), 0
   local s = seen()
+  local undo = nil
   for pc, o in pairs(KinaSyncIn) do
+    local snap2 = type(o) == "table" and type(o.realms2) == "table" and o.realms2[r]
     local snap = type(o) == "table" and type(o.realms) == "table" and o.realms[r]
-    if pc ~= mypc and type(snap) == "table" then
+    if pc ~= mypc and type(snap2) == "table" and C.SyncAll then
+
+      local key = tostring(pc) .. "|" .. r
+      local seq = tonumber(snap2.seq) or 0
+      if seq > (tonumber(s[key]) or 0) then
+        local ok, why = Y.Check2(snap2)
+        if ok then
+          local sum, err = C.SyncAll.Merge(C.db, snap2)
+          if sum then
+            s[key] = seq
+            taken = taken + 1
+            undo = undo or { v2 = true, t = (C.Now and C.Now()) or 0, realm = r, js = {} }
+            undo.js[#undo.js + 1] = C.SyncAll.SaveJournal(sum.journal)
+            say2(sum, "from your other PC")
+            if C.Log then pcall(C.Log, "sync", "in2", pc, seq) end
+
+            snap2.data, snap2.st, snap2.del = nil, nil, nil
+            if type(o.realms) == "table" then o.realms[r] = nil end
+          else
+            C.Print("|cffff8040Kina sync:|r couldn't take your other PC's copy (nothing was changed): " .. tostring(err))
+          end
+        else
+          s[key] = seq
+          C.Print("|cffff8040Kina sync:|r skipped your other PC's copy: " .. tostring(why) .. ".")
+        end
+      end
+    elseif pc ~= mypc and type(snap) == "table" then
       local key = tostring(pc) .. "|" .. r
       local seq = tonumber(snap.seq) or 0
       if seq > (tonumber(s[key]) or 0) then
@@ -500,20 +674,23 @@ function Y.ReadIn()
           say(sum, "from your other PC")
           if C.Log then pcall(C.Log, "sync", "in", pc, seq) end
         else
-          s[key] = seq -- (once: don't warn at every login)
+          s[key] = seq
           C.Print("|cffff8040Kina sync:|r skipped your other PC's copy: " .. tostring(why) .. ".")
         end
       end
     end
   end
+  if undo then C.db.syncUndo = undo end
   if taken > 0 then
+    if C.Share and C.Share.InvalidateMarket then pcall(C.Share.InvalidateMarket) end
+    if C.Batches and C.Batches.Forget then pcall(C.Batches.Forget) end
     pcall(Y.WriteOut)
     if C.Board and C.Board.SendMine and C.After then C.After(15, function() pcall(C.Board.SendMine) end) end
   end
   return taken
 end
 
------------------------------------------------------------------- by hand: codes
+
 Y.CODE_TAG = "KINA1:"
 function Y.ExportCode()
   local snap = Y.Snapshot(false)
@@ -540,14 +717,14 @@ function Y.ImportCode(code)
   return true
 end
 
--- the box: a code to copy, or a place to paste one
+
 local box
 local function makeBox()
   if box then return box end
   box = CreateFrame("Frame", "KinaSyncBox", UIParent, "BasicFrameTemplateWithInset")
   box:SetSize(520, 300); box:SetPoint("CENTER"); box:SetFrameStrata("DIALOG"); box:EnableMouse(true)
   if box.TitleText then box.TitleText:SetText("Kina sync") end
-  box.note = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  box.note = C.Text(box, "OVERLAY", "GameFontHighlight")
   box.note:SetPoint("TOPLEFT", 16, -32); box.note:SetWidth(488); box.note:SetJustifyH("LEFT")
   local sf = CreateFrame("ScrollFrame", "KinaSyncBoxScroll", box, "UIPanelScrollFrameTemplate")
   sf:SetPoint("TOPLEFT", 16, -78); sf:SetPoint("BOTTOMRIGHT", -34, 46)
@@ -587,7 +764,7 @@ function Y.ShowImport()
   b:Show()
 end
 
------------------------------------------------------------------- status, for /kina sync
+
 function Y.Status()
   local lines = {}
   local o = type(KinaSyncOut) == "table" and KinaSyncOut or nil
@@ -608,16 +785,16 @@ function Y.Status()
   return lines
 end
 
------------------------------------------------------------------- wiring
+
 do
   local f = CreateFrame("Frame")
   f:RegisterEvent("PLAYER_LOGIN"); f:RegisterEvent("PLAYER_LOGOUT")
   f:SetScript("OnEvent", function(_, ev)
     if ev == "PLAYER_LOGIN" then
-      -- after the realm profile is settled
+
       if C.After then C.After(3, function() pcall(Y.ReadIn) end) else pcall(Y.ReadIn) end
     elseif ev == "PLAYER_LOGOUT" then
-      pcall(Y.WriteOut)
+      if Y.reloading then pcall(Y.Slim) else pcall(Y.WriteOut) end
     end
   end)
 end

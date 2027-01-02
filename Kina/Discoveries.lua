@@ -1,40 +1,40 @@
--- Kina 2.1.14: Kina Discoveries (Taylor, Dec 4): multi-step farms the weekly discovery script
--- works out (vendor arbitrage, the two auction houses, crafting chains, mining loops ...).
--- The script writes C.Data.discoveries (DiscoveriesData.lua) into Taylor's own Kina first;
--- every one ships publicly in the next release unless he holds it back (private = true).
---   { id, name, where, lvl, gph (copper), unit ("an hour" | "a trip" | ...), est (true until
---     measured), private, needs = { level = n, prof = { Mining = 230 } }, found (time),
---     steps = { { text, map, x, y }, ... } }
+-- Kina
+
+
+
+
+
+
 local _, C = ...
 local D = {}
 C.Discoveries = D
 
--- 2.1.14: plus the ones your own Kina finds in your own scans (vendor flips, your crafts), the same
--- tests the weekly run uses, so a fresh scan can turn one up the minute it appears
-D.LIVE_MIN = 5000            -- 50s a trip or batch
+
+
+D.LIVE_MIN = 5000
 local live, liveAt
 local function name(id) local r = C.Item and C.Item(id); return (r and r.name) or ("item " .. id) end
--- 2.2.1 (QA): only what really sells: sales a day from your scans (3+ observations)
+
 local function perDay(id)
   local v = C.market and C.market.vel and C.market.vel[id]
   return v and (v.n or 0) >= 3 and (v.v or 0) * 24 or nil
 end
 D.PerDay = perDay
--- 2.4.0 (Taylor, Dec 5: "how confident are we on these engineering ones?"): every crafting and
--- vendor discovery is checked against your current prices each time the list is built: its
--- numbers come from today's market, and one that stopped making money drops off. Each row says
--- what one craft (or one item) makes and how many sell a day.
+
+
+
+
 local function sellsText(pd)
   if not pd then return "sales not measured yet" end
   if pd >= 1000 then return "1,000+ sell a day" end
   return string.format("~%d sell a day", math.floor(pd + 0.5))
 end
 D.SellsText = sellsText
--- 2.5.5 (Taylor: "kina discoveries is busted too. What prices is it even going off of?"): one price
--- engine everywhere. A craft is priced exactly as the profession window prices it (cheapest path,
--- the AH's cut, a thin book checked against its week, Booty Bay only while its scan is fresh); a
--- carry between the two auction houses exactly as the Prices window's carry list does. Nothing is
--- a discovery unless Kina has watched it sell where you'd sell it.
+
+
+
+
+
 local function houseListed(id, where)
   if where == "bb" then local b = C.Transport and C.Transport.NeutralItem and C.Transport.NeutralItem(id); return b and (b.q or b.n) or 0 end
   local mi = C.MarketItem and C.MarketItem(id)
@@ -43,6 +43,9 @@ end
 function D.CraftCheck(r)
   local CP = C.CraftPrices
   if not (CP and r and r.out and r.reagents) then return nil end
+
+
+  if C.Cooldowns and C.Cooldowns.Is and C.Cooldowns.Is(r.name) then return nil end
   local x = CP.Recipe(r)
   local v = x and x.verdict
   if not (v and v.kind == "sell" and v.where ~= "vendor" and x.cost and x.cost > 0) then return nil end
@@ -52,7 +55,7 @@ function D.CraftCheck(r)
     pd = sph and sph * 24
   else pd = perDay(r.out) end
   if not pd or pd < 4 then return nil end
-  -- a margin over 3x the materials is only believed on a deep market (20+ listed)
+
   if v.net > x.cost * 3 and houseListed(r.out, v.where) < 20 then return nil end
   local n = math.max(1, r.n or 1)
   local profit, cost = v.net * n, x.cost * n
@@ -62,7 +65,7 @@ function D.CraftCheck(r)
   local s = x.sells and x.sells[1]
   return { profit = profit, cost = cost, per = per, pd = pd, where = v.where, sell = s and s.price, x = x }
 end
--- buy at one auction house, sell at the other: only with a fresh Booty Bay scan and measured sales
+
 function D.CarryCheck(id)
   local T = C.Transport
   if not (T and T.NeutralFresh and T.NeutralFresh() and T.Item) then return nil end
@@ -94,7 +97,7 @@ function D.Recheck(d)
   num = tonumber(num)
   if kind == "cr" and num then
     local rec = C.RecipeCatalog and C.RecipeCatalog()[num]
-    -- (2.5.5: a craft is only shown once Kina can price it now; a found-once number never stands)
+
     if not rec then return nil end
     local k = D.CraftCheck(rec)
     if not k then return nil end
@@ -123,7 +126,7 @@ function D.Recheck(d)
     return x
   elseif kind == "vf" and num then
     local mi = C.market and C.market.items and C.market.items[num]
-    if not mi then return d end -- (not in your scans yet: kept as found)
+    if not mi then return d end
     local f = flips[num]
     local pd = perDay(num)
     if not f or not pd then return nil end
@@ -138,12 +141,12 @@ function D.Recheck(d)
   return d
 end
 
--- crafts an hour: the recipe's cast plus a moment between, capped by what the AH has of each
--- reagent a merchant doesn't sell
+
+
 function D.CraftsPerHour(r)
   local cast = 3
-  -- (2.5.24 QC: Forever removed the global GetSpellInfo, so this was always 3s; the craft time now
-  -- comes from the same place as the profession window's: your timed crafts, else the game's)
+
+
   local s = C.CraftPrices and C.CraftPrices.CraftSecs and C.CraftPrices.CraftSecs(r)
   if s and s > 0 then cast = s end
   local per = math.floor(3600 / (cast + 0.5))
@@ -156,7 +159,7 @@ function D.CraftsPerHour(r)
   end
   return math.max(0, per)
 end
--- your best hot mob's worth an hour (0 when nothing is hot or measured)
+
 local bestHot, bestHotAt
 function D.BestHot()
   local t = GetTime and GetTime() or 0
@@ -182,7 +185,7 @@ function D.Live()
   for i, f in ipairs(ok and flips or {}) do
     if i > 4 then break end
     local pd = perDay(f.id)
-    local per = pd and math.min(f.stock or 20, math.floor(pd * 0.25)) or 0 -- your share: a quarter of a day's sales (vanished listings include cancels and reposts)
+    local per = pd and math.min(f.stock or 20, math.floor(pd * 0.25)) or 0
     local o = C.db.offers and C.db.offers[f.id]
     if per >= 1 and f.net * per >= D.LIVE_MIN then
       live[#live + 1] = { id = "vf" .. f.id, live = true, name = name(f.id) .. ": vendor to AH", where = f.where or "", gph = f.net * per, unit = "a trip", est = true,
@@ -192,9 +195,9 @@ function D.Live()
     end
   end
   local ok2, rows = pcall(C.CraftRows, { mine = true })
-  -- 2.4.2 (Taylor, Dec 7: crafts go on the Farms page "if they are a significant source of
-  -- income": vendor sales at "as fast as you can make them", AH sales at "realistic
-  -- sell-through"): only a craft that beats your best hot mob an hour is listed
+
+
+
   local floor = math.max(D.LIVE_MIN, D.BestHot())
   local nv = 0
   for _, r in ipairs(ok2 and rows or {}) do
@@ -245,7 +248,7 @@ local function all()
 end
 function D.Get(id) for _, d in ipairs(all()) do if d.id == id then return d end end end
 
--- what you're missing for it ("Mining 230"), or nil when you can do it
+
 function D.Needs(d)
   local miss = {}
   local L = (UnitLevel and UnitLevel("player")) or 1
@@ -274,7 +277,7 @@ function D.List()
   return out
 end
 
--- head for its first step with a place (the route arrow when it exists, else a map pin)
+
 function D.Start(id, step)
   local d = D.Get(id)
   if not d then return false end

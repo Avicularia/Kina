@@ -1,14 +1,14 @@
--- Kina: the You tab (a character sheet) and the Ledger's Debts page (1.2.0).
--- Both are panels inside the main window, shown instead of the row list: a tab's
--- builder returns opts.panel = "you" / "debts" and UI.lua's Refresh calls C.ShowPanel.
--- Real buttons (iron look), not clickable text.
+-- Kina
+
+
+
 local _, C = ...
 
 local panels, builders = {}, {}
 local GOLD, GREY, GREEN, ORANGE = "|cffffc54a", "|cff9d9d9d", "|cff7CFC00", "|cffff8040"
 
 local function ui() return C.UI end
--- 2.2.3 (Taylor: the search bar works on every page): does this text match the search box?
+
 local function hit(...)
   local q = C.SearchText and C.SearchText()
   if not q then return true end
@@ -26,7 +26,7 @@ local function text(parent, font, justify)
 end
 local function iron() return C.Skin and C.Skin.On() end
 
--- a framed area: the iron tile, or a faint box in the classic look
+
 local function box(parent)
   local f = CreateFrame("Frame", nil, parent)
   if iron() then C.Skin.Panel(f, 6)
@@ -34,7 +34,7 @@ local function box(parent)
   return f
 end
 
--- a progress bar: a dark tray with a coloured fill and a centred label
+
 local function bar(parent, r, g, b, plain)
   local f = CreateFrame("Frame", nil, parent)
   f:SetHeight(18)
@@ -49,8 +49,8 @@ local function bar(parent, r, g, b, plain)
     edge[#edge + 1] = t
   end
   f.label = text(f, "GameFontHighlightSmall", "CENTER"); f.label:SetPoint("CENTER", 0, 0)
-  -- 1.0.8 (Taylor: the bars on the cosmetics page stayed empty): a bar anchored at both
-  -- ends has no width until the page is laid out, so the fill is redone when it gets one
+
+
   local function paint(self)
     local frac = self.frac or 0
     local w = (self:GetWidth() or 0) - 4
@@ -67,7 +67,7 @@ end
 
 local function heading(parent, s, noRule)
   local t = text(parent, "GameFontNormal")
-  -- 1.5.5: panel titles in the Kina serif, with a fine rule under the first one
+
   if C.Cos and C.Cos.Font then C.Cos.Font(t, 15, ""); t:SetTextColor(1, 0.78, 0.34) end
   t:SetText(s)
   if not noRule then
@@ -77,13 +77,13 @@ local function heading(parent, s, noRule)
   return t
 end
 
--- 0.9.1: other files add pages (Help.lua) with the same look
+
 function C.RegisterPanel(name, fn) builders[name] = fn end
 C.SheetKit = { text = text, box = box, heading = heading, bar = bar }
 
--- 1.0.5 (Taylor: text, boxes and art must fit or scale with the window): pages are
--- laid out for the default window (848 x 534 inside it) and scaled with the window;
--- a big window makes everything bigger, a small one a little smaller.
+
+
+
 C.PANEL_W, C.PANEL_H = 848, 534
 local function place(p, u)
   local top = u.panelTop or 92
@@ -109,26 +109,32 @@ function C.ShowPanel(name)
     if n == name then
       place(p, u)
       p:Show()
-      -- (0.9.2: a page that fails to draw is logged, not silently left half-drawn)
+
       if p.refresh then local ok, err = pcall(p.refresh); if not ok and C.LogError then C.LogError("panel " .. tostring(n), err) end end
     else p:Hide() end
   end
 end
 
------------------------------------------------------------------- You: a character sheet
+
 local function youPage(p, them)
-  -- 1.5.4 (Taylor): the portrait takes the left half (about 4x bigger), the numbers the
-  -- right. The same page shows anyone else's profile (C.UI.youWho), with their data.
-  local idBox = box(p); idBox:SetPoint("TOPLEFT", 0, 0); idBox:SetPoint("BOTTOM", p, "BOTTOM", 0, 0); idBox:SetWidth(340) -- (1.0.5: 40% of the page, see relayout)
+
+
+  local idBox = box(p); idBox:SetPoint("TOPLEFT", 0, 0); idBox:SetPoint("BOTTOM", p, "BOTTOM", 0, 0); idBox:SetWidth(340)
   local PW = C.Cos and 200 or 96
-  local portraitBox = CreateFrame("Frame", nil, idBox); portraitBox:SetSize(PW, PW); portraitBox:SetPoint("TOP", idBox, "TOP", 0, -104) -- 0.9.10: lower, so the star clears the tab bar
+  local portraitBox = CreateFrame("Frame", nil, idBox); portraitBox:SetSize(PW, PW); portraitBox:SetPoint("TOP", idBox, "TOP", 0, -104)
   if iron() and not C.Cos then C.Skin.Tile(portraitBox, 6) end
   local portrait = portraitBox:CreateTexture(nil, "ARTWORK"); portrait:SetPoint("TOPLEFT", 7, -7); portrait:SetPoint("BOTTOMRIGHT", -7, 7)
   local cos
-  local name = text(idBox, "GameFontNormalLarge", "CENTER"); name:SetPoint("TOP", portraitBox, "BOTTOM", 0, -62) -- (offset set again in relayout); name:SetPoint("LEFT", idBox, "LEFT", 10, 0); name:SetPoint("RIGHT", idBox, "RIGHT", -10, 0)
-  local line = text(idBox, "GameFontHighlight", "CENTER"); line:SetPoint("TOP", name, "BOTTOM", 0, -6); line:SetPoint("LEFT", idBox, "LEFT", 10, 0); line:SetPoint("RIGHT", idBox, "RIGHT", -10, 0)
-  -- 1.1.0 (Taylor): the gold plate under the ring, above the rank: gold farmed or gold per
-  -- hour (click to swap)
+
+  if portraitBox.EnableMouse then portraitBox:EnableMouse(true) end
+  portraitBox:SetScript("OnMouseUp", function()
+    if cos and cos.cosBtn and cos.cosBtn:IsShown() and C.CosScreen then C.CosScreen.Open() end
+  end)
+  local name = text(idBox, "GameFontNormalLarge", "CENTER"); name:SetPoint("TOP", portraitBox, "BOTTOM", 0, -62)
+  name:SetWidth(320)
+  local line = text(idBox, "GameFontHighlight", "CENTER"); line:SetPoint("TOP", name, "BOTTOM", 0, -6); line:SetWidth(320)
+
+
   local plate = CreateFrame("Button", nil, idBox); plate:SetSize(220, 34); plate:SetPoint("TOP", line, "BOTTOM", 0, -8)
   plate.bg = plate:CreateTexture(nil, "BACKGROUND"); plate.bg:SetAllPoints(); plate.bg:SetColorTexture(0.16, 0.11, 0.04, 0.9)
   plate.edge = plate:CreateTexture(nil, "BORDER"); plate.edge:SetPoint("TOPLEFT", -2, 2); plate.edge:SetPoint("BOTTOMRIGHT", 2, -2); plate.edge:SetColorTexture(0.86, 0.6, 0.2, 0.9)
@@ -143,11 +149,11 @@ local function youPage(p, them)
   plate:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   plate:Hide(); plate.what:Hide()
   local standT = text(idBox, "GameFontNormal", "CENTER"); if standT.SetWordWrap then standT:SetWordWrap(true) end
-  standT:SetPoint("TOP", plate.what, "BOTTOM", 0, -6); standT:SetPoint("LEFT", idBox, "LEFT", 10, 0); standT:SetPoint("RIGHT", idBox, "RIGHT", -10, 0)
-  local lvl = text(idBox, "GameFontNormalLarge", "CENTER"); if lvl.SetWordWrap then lvl:SetWordWrap(true) end -- (1.0.5: the founder line was cut to "Kina II...")
-  lvl:SetPoint("TOP", standT, "BOTTOM", 0, -6); lvl:SetPoint("LEFT", idBox, "LEFT", 10, 0); lvl:SetPoint("RIGHT", idBox, "RIGHT", -10, 0)
-  -- 2.0.15 (Taylor: "the title and sub-titles like Founder should have fancy plates"):
-  -- the name, the rank title and the Founder badge each sit on a plate
+  standT:SetPoint("TOP", plate.what, "BOTTOM", 0, -6); standT:SetWidth(320)
+  local lvl = text(idBox, "GameFontNormalLarge", "CENTER"); if lvl.SetWordWrap then lvl:SetWordWrap(true) end
+  lvl:SetPoint("TOP", standT, "BOTTOM", 0, -6); lvl:SetWidth(320)
+
+
   local SC = C.Showcase
   local namePlate = SC and SC.Plate(idBox, "name", 230, 40)
   local titlePlate = SC and SC.Plate(idBox, "title", 200, 26)
@@ -155,46 +161,48 @@ local function youPage(p, them)
   if namePlate then
     portraitBox:SetFrameLevel(idBox:GetFrameLevel() + 4)
     for _, pl in ipairs({ namePlate, titlePlate, badgePlate }) do pl:SetFrameLevel(idBox:GetFrameLevel() + 12) end
-    -- (each label fills its plate, centred: Taylor saw the name off-centre)
+
     for _, pr in ipairs({ { name, namePlate, 1 }, { standT, titlePlate, 0 }, { lvl, badgePlate, 0 } }) do
       local fs, pl = pr[1], pr[2]
       fs:SetParent(pl); fs:ClearAllPoints(); fs:SetPoint("LEFT", pl, "LEFT", 14, pr[3]); fs:SetPoint("RIGHT", pl, "RIGHT", -14, pr[3])
       fs:SetJustifyH("CENTER"); if fs.SetWordWrap then fs:SetWordWrap(false) end
-      if fs.SetShadowOffset then fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 0.9) end -- 2.0.20: easy to read on the metal
+      if fs.SetShadowOffset then fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 0.9) end
     end
     line:ClearAllPoints(); line:SetPoint("TOP", namePlate, "BOTTOM", 0, -4)
     titlePlate:SetPoint("TOP", line, "BOTTOM", 0, -6)
     badgePlate:SetPoint("TOP", titlePlate, "BOTTOM", 0, -6)
   end
-  -- 2.0 (Taylor: it sat under the Kina level and founder title): top-left, across from Try
+
   local share = text(idBox, "GameFontHighlightSmall"); share:SetPoint("TOPLEFT", 14, -14)
-  -- someone else's page: back, commend / bad, whisper
+
   local back = CreateFrame("Button", nil, idBox, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(back) end; back:SetSize(90, 22); back:SetPoint("TOPLEFT", 10, -10); back:SetText("< Back to me")
   back:SetScript("OnClick", function() if C.UI then C.UI.youWho = nil end; if C.Refresh then C.Refresh() end end)
   local wh = CreateFrame("Button", nil, idBox, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(wh) end; wh:SetSize(90, 24); wh:SetText("Whisper"); wh:SetPoint("BOTTOM", idBox, "BOTTOM", 0, 12)
 
-  -- 2.0.15 (Taylor: three tracks, all on the profile): Renown (the ring), best gold per
-  -- hour (the banner), gold farmed (the coin hoard), one row each: name, bar, what's next
-  local prog = box(p); prog:SetPoint("TOPLEFT", idBox, "TOPRIGHT", 12, 0); prog:SetPoint("RIGHT", p, "RIGHT", 0, 0); prog:SetHeight(196) -- (2.5.43: a fourth row, Pets; 2.5.44: in the same height, the professions box was pushed out)
+
+
+  local prog = box(p); prog:SetPoint("TOPLEFT", idBox, "TOPRIGHT", 12, 0); prog:SetPoint("RIGHT", p, "RIGHT", 0, 0); prog:SetHeight(196)
   local h1 = heading(prog, "Season 1"); h1:SetPoint("TOPLEFT", 16, -14)
   local hReset = text(prog, "GameFontDisableSmall", "RIGHT"); hReset:SetPoint("TOPRIGHT", -16, -18); hReset:SetText("all three reset each season")
   local tracks = {}
   for i, def in ipairs({ { "Renown", "the ring and title", 0.30, 0.52, 0.90 }, { "Best gold / hour", "the banner", 0.85, 0.60, 0.18 }, { "Gold farmed", "the coin hoard", 0.85, 0.60, 0.18 },
       { "Pets", "the menagerie", 0.88, 0.32, 0.20 } }) do
     local y = -36 - (i - 1) * 38
-    local lab = text(prog, "GameFontHighlight"); lab:SetPoint("TOPLEFT", 16, y); lab:SetText(def[1] .. GREY .. "  ·  " .. def[2] .. "|r")
+
+
+    local lab = text(prog, "GameFontHighlight"); lab:SetPoint("TOPLEFT", 16, y); lab:SetText(def[1])
     local val = text(prog, "GameFontHighlightSmall", "RIGHT"); val:SetPoint("TOPRIGHT", -16, y)
     local br = bar(prog, def[3], def[4], def[5], true); br:SetPoint("TOPLEFT", 16, y - 16); br:SetPoint("RIGHT", prog, "RIGHT", -16, 0); br:SetHeight(10)
-    local nt = text(prog, "GameFontDisableSmall"); nt:SetPoint("TOPLEFT", br, "BOTTOMLEFT", 0, -3); nt:SetPoint("RIGHT", prog, "RIGHT", -16, 0)
+    local nt = text(prog, "GameFontDisableSmall"); nt:SetPoint("LEFT", lab, "RIGHT", 10, 0); nt:SetPoint("RIGHT", val, "LEFT", -10, 0)
     if nt.SetWordWrap then nt:SetWordWrap(false) end
     tracks[i] = { lab = lab, val = val, bar = br, note = nt }
   end
-  -- (the old names, kept so the rest of the page keeps working)
+
   local xpBar, xpNote = tracks[1].bar, tracks[1].note
   local h2 = { SetText = function() end }
   local stBar, stNote = tracks[2].bar, text(prog, "GameFontDisableSmall")
   stNote:SetPoint("BOTTOMRIGHT", prog, "BOTTOMRIGHT", -16, 6)
-  -- fills the three rows: renown, best gold an hour (in gold), gold farmed (in gold)
+
   local function seasonRows(renown, gph, gold)
     local PG = C.Progress
     local function nn(v) v = math.floor((v or 0) + 0.5); return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v) end
@@ -202,7 +210,7 @@ local function youPage(p, them)
     local r, cur, nx = PG.Rank(renown or 0)
     tracks[1].bar:Set(nx and math.max(0, math.min(1, ((renown or 0) - cur.at) / math.max(1, nx.at - cur.at))) or 1, "")
     tracks[1].val:SetText(nx and (nn(renown) .. " / " .. nn(nx.at)) or nn(renown))
-    tracks[1].note:SetText(((PG.QCOLOR[cur.q] or "") .. cur.title .. "|r") .. GREY .. (nx and ("  ·  next: " .. nx.title .. " in " .. nn(nx.at - (renown or 0))) or "  ·  top rank") .. "  ·  gold x time x commendations x bond|r")
+    tracks[1].note:SetText(((PG.QCOLOR[cur.q] or "") .. cur.title .. "|r") .. GREY .. (nx and ("  ·  next: " .. nx.title .. " in " .. nn(nx.at - (renown or 0))) or "  ·  top rank") .. "|r")
     local function ladder(i, v, tiers, unit)
       local lv = PG.TierOf(v or 0, tiers)
       local nxt, prev = tiers[lv + 1], tiers[lv] or 0
@@ -214,10 +222,10 @@ local function youPage(p, them)
     local bTiers, hTiers
     for _, tr in ipairs(S1.tracks) do if tr.id == "banner" then bTiers = tr.tiers elseif tr.id == "hoard" then hTiers = tr.tiers end end
     local bl, bn = ladder(2, gph, bTiers or {}, " an hour")
-    tracks[2].note:SetText(GREY .. "banner " .. bl .. " of " .. #(bTiers or {}) .. (bn and ("  ·  next at " .. gtext(bn) .. " an hour") or "  ·  top banner") .. "  ·  your share, best farm this season|r")
+    tracks[2].note:SetText(GREY .. "banner " .. bl .. " of " .. #(bTiers or {}) .. (bn and ("  ·  next at " .. gtext(bn) .. " an hour") or "  ·  top banner") .. "|r")
     local hl, hn = ladder(3, gold, hTiers or {}, "")
-    tracks[3].note:SetText(GREY .. "hoard " .. hl .. " of " .. #(hTiers or {}) .. (hn and ("  ·  next at " .. gtext(hn)) or "  ·  top hoard") .. "  ·  every farm this season|r")
-    -- 2.5.43: Pets (Taylor: "Season 1 panel doesn't have a pet track on it yet")
+    tracks[3].note:SetText(GREY .. "hoard " .. hl .. " of " .. #(hTiers or {}) .. (hn and ("  ·  next at " .. gtext(hn)) or "  ·  top hoard") .. "|r")
+
     if tracks[4] and C.Pets then
       local PT = C.Pets
       local xp, pl = PT.XP(), PT.Level()
@@ -225,21 +233,21 @@ local function youPage(p, them)
       local nxt, prev = tiers[pl + 1], tiers[pl] or 0
       tracks[4].bar:Set(nxt and math.max(0, math.min(1, (xp - prev) / math.max(1, nxt - prev))) or 1, "")
       tracks[4].val:SetText(nn(xp) .. (nxt and (" / " .. nn(nxt)) or "") .. " XP")
-      tracks[4].note:SetText(GREY .. "level " .. pl .. " of 10" .. (nxt and ("  ·  next: " .. (PT.TITLES[pl + 1] or "")) or "  ·  top level") .. "  ·  You > Pets|r")
+      tracks[4].note:SetText(GREY .. "level " .. pl .. " of 10" .. (nxt and ("  ·  next: " .. (PT.TITLES[pl + 1] or "")) or "  ·  top level") .. "|r")
     end
     return r, bl, hl
   end
 
   local rec = box(p); rec:SetPoint("TOPLEFT", prog, "BOTTOMLEFT", 0, -10); rec:SetPoint("RIGHT", p, "RIGHT", 0, 0); rec:SetHeight(184)
   local h4 = heading(rec, "Record"); h4:SetPoint("TOPLEFT", 16, -14)
-  -- 0.9.18: Kina Partner (who, the bonus, the bond)
-  -- (1.0.0: the partner line is a record row now; it overlapped the rows under the heading)
+
+
   local pairT = { SetText = function() end }
-  -- (1.5.4: no "Commend someone": commending only happens in the end-of-farm window)
+
   local pb = CreateFrame("Button", nil, rec, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(pb) end; pb:SetSize(110, 22); pb:SetPoint("TOPRIGHT", -14, -10)
   pb:SetText("Party profiles"); pb:SetScript("OnClick", function(self) if C.Profile then C.Profile.Picker(self) end end)
   if not them then
-    -- 0.9.17 (Taylor): share Kina's link in party chat; the first sharer gets the install
+
     local sb = CreateFrame("Button", nil, rec, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(sb) end
     sb:SetSize(100, 22); sb:SetPoint("RIGHT", pb, "LEFT", -6, 0); sb:SetText("Share Kina")
     sb:SetScript("OnClick", function() if C.Mentor then C.Mentor.Share() end end)
@@ -251,10 +259,10 @@ local function youPage(p, them)
     end)
     sb:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   end
-  -- 0.9.18: partner up / end it, on someone else's profile
+
   local pairB = CreateFrame("Button", nil, rec, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(pairB) end
   pairB:SetSize(110, 22); pairB:Hide()
-  -- 2.0.15: Whisper and Partner up side by side at the foot of the card
+
   pairB:SetParent(idBox); pairB:SetFrameLevel(idBox:GetFrameLevel() + 14); pairB:SetSize(120, 24)
   pairB:SetPoint("BOTTOMRIGHT", idBox, "BOTTOM", 60 + 63, 12)
   wh:ClearAllPoints(); wh:SetSize(120, 24); wh:SetPoint("BOTTOMRIGHT", idBox, "BOTTOM", -3, 12); wh:SetFrameLevel(idBox:GetFrameLevel() + 14)
@@ -262,16 +270,16 @@ local function youPage(p, them)
   local recL, recR, recTip = {}, {}, {}
   local colA = CreateFrame("Frame", nil, rec); colA:SetPoint("TOPLEFT", 16, -44); colA:SetPoint("BOTTOMRIGHT", rec, "BOTTOM", -10, 6)
   local colB = CreateFrame("Frame", nil, rec); colB:SetPoint("TOPLEFT", rec, "TOP", 10, -44); colB:SetPoint("BOTTOMRIGHT", -16, 6)
-  for i = 1, 16 do -- (1.5.4: two columns of six; 0.9.10: seven; 2.0: eight, for net worth)
+  for i = 1, 16 do
     local col = i <= 8 and colA or colB
     local y = -((i - 1) % 8) * 17
-    if (i - 1) % 2 == 0 then -- 1.5.5: zebra rows
+    if (i - 1) % 2 == 0 then
       local z = col:CreateTexture(nil, "BACKGROUND"); z:SetPoint("TOPLEFT", -6, y + 3); z:SetPoint("RIGHT", col, "RIGHT", 6, 0); z:SetHeight(16)
       z:SetColorTexture(1, 0.8, 0.51, 0.04)
     end
     local l = text(col, "GameFontHighlightSmall"); l:SetPoint("TOPLEFT", 0, y)
     local r = text(col, "GameFontHighlight", "RIGHT"); r:SetPoint("TOPRIGHT", 0, y)
-    r:SetPoint("LEFT", l, "RIGHT", 6, 0) -- (1.0.5: long values cut with "..." instead of covering the label)
+    r:SetPoint("LEFT", l, "RIGHT", 6, 0)
     recL[i], recR[i] = l, r
   end
 
@@ -285,24 +293,24 @@ local function youPage(p, them)
     local b = bar(profBox, 0.35, 0.75, 0.30); b:SetWidth(220); b:SetHeight(14)
     profBars[i] = { lb, b, ic, col, row }
   end
-  local profNone = text(profBox, "GameFontHighlightSmall"); profNone:SetPoint("TOPLEFT", 16, -50); profNone:SetPoint("RIGHT", profBox, "RIGHT", -16, 0)
+  local profNone = text(profBox, "GameFontHighlightSmall"); profNone:SetPoint("TOPLEFT", 16, -50); profNone:SetPoint("TOPRIGHT", -16, -50)
 
-  -- 1.0.5: sizes follow the page (the page itself scales with the window)
+
   local function relayout()
     local W, H = p:GetWidth() or C.PANEL_W, p:GetHeight() or C.PANEL_H
     local iw = math.floor(math.max(300, math.min(W * 0.4, 560))); idBox:SetWidth(iw)
-    -- 2.0 (Taylor: "everything is stepping on everything else"): the portrait is sized so
-    -- the whole column fits: ring and laurels, then name, class, gold plate, rank, Kina
-    -- level and title (about 200 high) above the bottom edge
+
+
+
     local ps = math.max(0.6, math.min(1.5, (iw - 30) / 320, (H - 96 - 200) / 262))
     portraitBox:SetScale(ps); portraitBox:ClearAllPoints(); portraitBox:SetPoint("TOP", idBox, "TOP", 0, -96 / ps)
-    -- below the laurels, which grow with the ring
+
     if namePlate then
       namePlate:ClearAllPoints(); namePlate:SetPoint("TOP", portraitBox, "BOTTOM", 0, -40 * ps)
       namePlate:SetWidth(math.min(iw - 40, 260))
     else
       name:ClearAllPoints(); name:SetPoint("TOP", portraitBox, "BOTTOM", 0, -62 * ps)
-      name:SetPoint("LEFT", idBox, "LEFT", 10, 0); name:SetPoint("RIGHT", idBox, "RIGHT", -10, 0)
+      name:SetWidth(iw - 20)
     end
   end
   local function setRows(rows)
@@ -314,10 +322,10 @@ local function youPage(p, them)
       l:SetText(x and (GREY .. x[1] .. "|r") or "")
       l:SetWidth(math.min((l:GetStringWidth() or 60) + 2, colW * 0.55))
       r:SetText(x and x[2] or "")
-      -- a shorter form when the full one doesn't fit
+
       if x and x[3] and (r:GetStringWidth() or 0) > colW - l:GetWidth() - 8 then r:SetText(x[3]) end
-      -- 2.0.19 (Taylor: "I want to see the bonuses listed out in tooltip fashion when I hover"):
-      -- a row can carry a tooltip (x.tip: a title and lines)
+
+
       recTip[i] = recTip[i] or (function()
         local b = CreateFrame("Frame", nil, l:GetParent())
         b:SetPoint("TOPLEFT", l, "TOPLEFT", -4, 3); b:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 4, -3)
@@ -351,7 +359,7 @@ local function youPage(p, them)
       pb[3]:ClearAllPoints(); pb[3]:SetPoint("TOPLEFT", x0, y0)
       pb[1]:ClearAllPoints(); pb[1]:SetPoint("TOPLEFT", x0 + 32, y0 - 2); pb[1]:SetWidth(half - 32)
       pb[2]:ClearAllPoints(); pb[2]:SetPoint("TOPLEFT", pb[1], "BOTTOMLEFT", 0, -3); pb[2]:SetWidth(half - 32)
-      -- 2.0.19 (Taylor): hover a profession for what it has earned (your own profile only)
+
       pb.hover = pb.hover or (function()
         local h = CreateFrame("Frame", nil, profBox)
         h:SetScript("OnEnter", function(self)
@@ -392,7 +400,7 @@ local function youPage(p, them)
     cos.xpF = C.Cos.BarFrame(xpBar, "xp_bar"); cos.stF = C.Cos.BarFrame(stBar, "standing_bar")
     local pv = C.Cos.preview
     local function redo() if p.refresh then p.refresh() end end
-    -- 2.0.15b (Taylor: "the try menu still has all the old tracks"): the three season tracks
+
     local PG = C.Progress
     local opts = { { "Ring: (my real rank)", { "ring", false } } }
     for i, rk in ipairs(C.Season.ranks) do
@@ -400,15 +408,19 @@ local function youPage(p, them)
     end
     opts[#opts + 1] = { "Banner: (real)", { "banner", false } }
     for _, b in ipairs({ 1, 3, 4, 6, 8 }) do opts[#opts + 1] = { "Banner: level " .. b, { "banner", b } } end
-    -- (2.0.19: no hoard art for now, so nothing to try)
+    opts[#opts + 1] = { "Hoard: (real)", { "hoard", false } }
+    for _, b in ipairs({ 1, 3, 5, 8, 10 }) do opts[#opts + 1] = { "Hoard: level " .. b, { "hoard", b } } end
     cos.try = C.Cos.Picker(idBox, "Try cosmetics", opts, function(v) pv[v[1]] = v[2] or nil; if v[1] == "ring" and C.Cos.UpdateGlows then C.Cos.UpdateGlows() end; redo() end)
     cos.try:SetPoint("TOPRIGHT", idBox, "TOPRIGHT", -8, -8)
-    -- 2.5.43 (Taylor: "the pet / title / try tabs are overlapping the banner and look super low
-    -- budget"): one Cosmetics button under your plates opens the cosmetics panel (Pets.lua)
+
+
     cos.cosBtn = CreateFrame("Button", nil, idBox, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(cos.cosBtn) end
     cos.cosBtn:SetSize(130, 22); cos.cosBtn:SetText("|cffffd24aCosmetics|r  |TInterface\\Buttons\\Arrow-Down-Up:12:12:0:-3|t")
     cos.cosBtn:SetFrameLevel((idBox:GetFrameLevel() or 1) + 20)
-    cos.cosBtn:SetScript("OnClick", function(self) if C.Pets and C.Pets.OpenCosmetics then C.Pets.OpenCosmetics(self, redo) end end)
+
+    cos.cosBtn:SetScript("OnClick", function(self)
+      if C.CosScreen then C.CosScreen.Open() elseif C.Pets and C.Pets.OpenCosmetics then C.Pets.OpenCosmetics(self, redo) end
+    end)
     cos.title, cos.petBtn = nil, nil
     do
       local ok, m = pcall(CreateFrame, "PlayerModel", nil, idBox)
@@ -417,17 +429,21 @@ local function youPage(p, them)
         m:SetFrameLevel((idBox:GetFrameLevel() or 1) + 5)
         m:Hide(); cos.pet = m
         m.facing, m.want, m.t = -0.35, -0.35, 0
-        -- now and then it turns a little, the way a pet looks around
-        m:SetScript("OnUpdate", function(self, el)
+
+        C.GuardScript(m, "OnUpdate", "Sheets:429", function(self, el)
           self.t = self.t + (el or 0)
           if self.t > 6 + math.random() * 6 then self.t = 0; self.want = -0.35 + (math.random() - 0.5) * 1.2 end
           self.facing = self.facing + (self.want - self.facing) * math.min(1, (el or 0) * 1.5)
           if self.SetFacing then pcall(self.SetFacing, self, self.facing) end
         end)
-        m:SetScript("OnShow", function(self) if self.npc then pcall(self.SetCreature, self, self.npc); if self.SetAnimation then pcall(self.SetAnimation, self, 0) end end end)
+        m:SetScript("OnShow", function(self) local p = self.petNow; if p and C.Pets then C.Pets.SetModel(self, p.npc, p.look) end end)
+
+        cos.petPic = idBox:CreateTexture(nil, "ARTWORK", nil, 6); cos.petPic:SetSize(44, 44); cos.petPic:SetPoint("BOTTOM", idBox, "BOTTOM", 0, 16)
+        cos.petPic:SetTexCoord(0.07, 0.93, 0.07, 0.93); cos.petPic:Hide()
+        m.onPetEmpty = function(self) self:Hide(); if self.petNow then cos.petPic:SetTexture(self.petNow.icon or "Interface\\Icons\\INV_Box_PetCarrier_01"); cos.petPic:Show() end end
       end
     end
-    cos.bars = CreateFrame("Frame", nil, prog); cos.bars:Hide() -- (1.0.5: the bar-frame preview is gone)
+    cos.bars = CreateFrame("Frame", nil, prog); cos.bars:Hide()
   end
   local function standingLine(stName, pts, vn, vbad)
     return C.Cos.StandingColor(stName) .. stName .. "|r" .. GREY .. "  " .. (pts or 0) .. " rep|r"
@@ -437,46 +453,46 @@ local function youPage(p, them)
 
   local function refreshThem(who)
     makeCos()
-    back:Hide(); pb:Hide(); share:Hide(); h4:SetText("You and " .. who) -- (0.9.4: the tab's X closes it)
-    if cos and cos.try then cos.try:Hide(); cos.bars:Hide(); if cos.cosBtn then cos.cosBtn:Hide() end; if cos.pet then cos.pet:Hide() end end
+    back:Hide(); pb:Hide(); share:Hide(); h4:SetText("You and " .. who)
+    if cos and cos.try then cos.try:Hide(); cos.bars:Hide(); if cos.cosBtn then cos.cosBtn:Hide() end; if cos.pet then cos.pet:Hide(); cos.petPic:Hide() end end
     local pr = C.Share and C.Share.ProfileOf and C.Share.ProfileOf(who)
     local ch = pr and pr.char
-    -- their live portrait when they're in sight, else their class crest
+
     if C.Profile and C.Profile.SetPortrait then pcall(C.Profile.SetPortrait, portrait, who) end
     local stand = pr and pr.stand
     local sname, sat, snext = "Unproven", 0, 100
     if type(stand) == "number" and C.Rep then sname, sat, snext = C.Rep.StandingOf(stand) end
     local klv = pr and pr.kinaLv
-    -- 2.0.5: their 2.0 numbers (this season's Kina level and Renown) when their Kina sends them
+
     local PG = C.Progress
     local sea = PG and pr and pr.season
-    if not sea and C.Board then sea = C.Board.SeasonOf(who) end -- 2.0.20: known from the leaderboard
-    -- 2.2.3 (Taylor: "this person's rank and title don't match"): numbers known only from
-    -- the leaderboard have no pr.season, so RingOf gave nothing and the ring said I while
-    -- the title said Prospector. The ring is the rank of the Renown shown, wherever it came from.
+    if not sea and C.Board then sea = C.Board.SeasonOf(who) end
+
+
+
     if sea then klv = (sea.renown and (PG.Rank(sea.renown))) or PG.RingOf(pr) end
-    if cos then C.Cos.UpdatePortrait(cos, C.Cos.TheirRing(pr, sname), (klv and klv > 0) and klv or 1, pr and pr.recruits); if not (klv and klv > 0) then cos.plate:Hide(); cos.num:Hide() else cos.plate:Show(); cos.num:Show() end
+    if cos then C.Cos.UpdatePortrait(cos, C.Cos.TheirRing(pr, sname), (klv and klv > 0) and klv or 1, C.Cos.Stars(pr and pr.recruits, C.Cos.LookOf(who, pr).star)); if not (klv and klv > 0) then cos.plate:Hide(); cos.num:Hide() else cos.plate:Show(); cos.num:Show() end
       if C.Cos.SetFounder then C.Cos.SetFounder(cos, pr and pr.dev) end
-      if C.Cos.SetBond then C.Cos.SetBond(cos, C.Cos.BondFor(who)) end
+      if C.Cos.SetBond then C.Cos.SetBond(cos, C.Cos.BondFor(who), C.Cos.LookOf(who, pr).bond) end
       cos.xpF:Hide(); cos.stF:Hide() end
     name:SetText(C.FullName and C.FullName(who) or who)
     local cls = ch and ch.class and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[ch.class] or ch.class)
     line:SetText(ch and string.format("Level %s %s", tostring(ch.level or "?"), cls or "") or (GREY .. "no Kina heard from them yet|r"))
     local b = C.Profile and C.Profile.Between(who) or {}
-    standT:SetText((pr and stand and standingLine(sname, stand, b.got, b.gotBad) or (GREY .. "standing not shared yet|r"))
+    standT:SetText((pr and stand and standingLine(sname, stand, b.got, b.gotBad) or (GREY .. "Renown not shared yet|r"))
       )
     if C.Rules then
       C.Rules.Cover(portraitBox, type(stand) == "number" and stand <= (C.Rep.BLACKLIST or -1000))
-      -- 2.0.12: measured against the newest build people can download, not this beta
+
       local newest = math.max((C.Share and C.Share.newestBuild) or 0, (not C.BETA) and (C.BUILD or 0) or 0)
       local old = pr and pr.ver and ((pr.build or 0) < newest)
-      -- 2.1.10 (Taylor: "This dialogue box needs to say what version he's on")
+
       local newestV = (C.Rules.Newest and select(2, C.Rules.Newest())) or nil
       if not newestV or ((C.Share and C.Share.newestBuild) or 0) < (C.BUILD or 0) then newestV = C.version end
       C.Rules.Cover(p, old and true or false, string.format("THEIR KINA IS OUT OF DATE\n\n|cffffffffThey're on Kina %s. The newest is %s.\nThey need to update to keep earning Renown and Kina XP.|r",
         tostring(pr and pr.ver or "?"), tostring(newestV or "?")))
     end
-    -- 2.0.15: their season on the card (banner, hoard, plates) and in the three tracks
+
     local SC = C.Showcase
     lvl:SetText((pr and pr.dev) and (C.Cos.FOUNDER or "Kina Founder") or "")
     if badgePlate then if pr and pr.dev then badgePlate:Show() else badgePlate:Hide() end end
@@ -485,26 +501,26 @@ local function youPage(p, them)
       local _, cur = PG.Rank(sea.renown)
       standT:SetText((PG.QCOLOR[cur.q] or "") .. cur.title .. "|r")
       if SC then
+        local lk = C.Cos and C.Cos.LookOf and C.Cos.LookOf(who, pr) or {}
+        if C.Cos and C.Cos.Tier then bl, hl = C.Cos.Tier(bl, lk.banner), C.Cos.Tier(hl, lk.hoard) end
         SC.Banner(idBox, bl, (sea.gph or 0) > 0 and ("BEST " .. C.Money(math.floor(sea.gph * 10000)) .. " AN HOUR") or "")
-        SC.Hoard(idBox, portraitBox, 0) -- (2.0.19: no hoard art for now)
+        SC.Hoard(idBox, hl)
       end
       if cos then cos.plate:Show(); cos.num:Show() end
     else
       seasonRows(0, 0, 0)
       standT:SetText(GREY .. "on an older Kina|r")
       tracks[1].note:SetText(GREY .. "Their Kina is older than 2.0.5, so it doesn't share its season yet.|r")
-      if SC then SC.Banner(idBox, 0); SC.Hoard(idBox, portraitBox, 0) end
+      if SC then SC.Banner(idBox, 0); SC.Hoard(idBox, 0) end
     end
     if titlePlate then titlePlate:Show() end
-    -- 2.0.19 (Taylor): the rank number plate is back on the ring (set above, with their rank)
+
     if cos and not sea then cos.plate:Hide(); cos.num:Hide() end
-    -- 2.0.12 (Taylor: "his version is a little hard to see"): the version in white
+
     stNote:SetText(pr and pr.seen and ("|cffffffffKina " .. (pr.ver or "?") .. "|r" .. GREY .. "  ·  heard " .. math.floor((C.Now() - pr.seen) / 60) .. " min ago|r") or "")
     setProfs(ch and ch.profs or {}, false)
-    local open = ((b.owe or 0) >= 1 and (ORANGE .. "you owe " .. C.Money(math.floor(b.owe)) .. "|r"))
-      or ((b.owed or 0) >= 1 and (GOLD .. "they owe you " .. C.Money(math.floor(b.owed)) .. "|r")) or (GREEN .. "all settled|r")
-    -- 2.1.14 (Taylor: "on their profile I want their characters listed"): every character
-    -- Kina knows on their account, and their guild
+
+
     local Bd = C.Board
     local acct = Bd and Bd.AccountOf and Bd.AccountOf(who)
     local chars = Bd and Bd.CharsOfAccount and Bd.CharsOfAccount(acct, who) or {}
@@ -514,8 +530,12 @@ local function youPage(p, them)
       local nmC = (c2 and c2.colorStr and ("|c" .. c2.colorStr) or "|cffffffff") .. cx.n .. "|r"
       names[#names + 1] = nmC
       local cls2 = cx.c and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cx.c] or cx.c) or nil
-      tipL[#tipL + 1] = nmC .. "  " .. GREY .. table.concat({ cx.l and ("level " .. cx.l) or nil, cls2,
-        (cx.gu and cx.gu ~= "") and ("<" .. cx.gu .. ">") or nil }, " ") .. "|r"
+
+      local about = {}
+      if cx.l then about[#about + 1] = "level " .. cx.l end
+      if cls2 then about[#about + 1] = cls2 end
+      if cx.gu and cx.gu ~= "" then about[#about + 1] = "<" .. cx.gu .. ">" end
+      tipL[#tipL + 1] = nmC .. "  " .. GREY .. table.concat(about, " ") .. "|r"
     end
     local guild = Bd and Bd.GuildOfAccount and Bd.GuildOfAccount(chars)
     local whoLink = Bd and Bd.LinkOf and Bd.LinkOf(who)
@@ -529,7 +549,7 @@ local function youPage(p, them)
       { "Commended you", tostring(b.got or 0) .. ((b.gotBad or 0) > 0 and ("  " .. C.Vouch.RED .. b.gotBad .. " bad|r") or "") },
       { "Partner bond", ((C.Pair and C.Pair.IsPartner(who)) and (GREEN .. "your partner, +" .. math.floor(C.Pair.Bonus(who) * 100 + 0.5) .. "%|r  ") or "")
         .. ((C.Rep.BondOf and C.Rep.BondOf(who) or 0) > 0 and (C.Rep.BondText(C.Rep.BondOf(who)) .. ", " .. math.floor(C.Rep.BondFrac(C.Rep.BondOf(who)) * 100) .. "% full") or (GREY .. "none yet|r")) },
-      -- 1.0.5 (Taylor): their record and Kina high score (click either for more)
+
       { "Kina high score", C.Record and C.Record.HighScoreText(C.Record.Of(who)) or "",
         C.Record and (C.Record.HighScoreText(C.Record.Of(who)):match("^(.-/hr|r)")) or nil },
       { "Record", (C.Record and C.Record.Summary(C.Record.Of(who), who) or "") .. "  |cff78beff>|r" },
@@ -549,12 +569,12 @@ local function youPage(p, them)
         b:Show()
       end
     end
-    -- 0.9.18: Kina Partner
+
     local P = C.Pair
     if P then
       local isP = P.IsPartner(who)
       local b = P.Bonus(who)
-      pairT:SetText(isP and string.format("%sYour Kina Partner|r  |cff33ff66+%d%% XP and standing together|r", GOLD, math.floor(b * 100 + 0.5))
+      pairT:SetText(isP and string.format("%sYour Kina Partner|r  |cff33ff66+%d%% Renown together|r", GOLD, math.floor(b * 100 + 0.5))
         or (GREY .. "Not your partner.|r"))
       local canAsk = C.InGroupName and C.InGroupName(who) and pr and pr.ver
       if isP or canAsk then
@@ -575,7 +595,7 @@ local function youPage(p, them)
   end
 
   p.refresh = function()
-    -- 0.9.4: two separate pages: You (always me) and Profile (someone else, own tab)
+
     if them then local who = C.UI and C.UI.profileWho; if who then return refreshThem(who) end; return end
     back:Hide(); pb:Show(); share:Show(); h4:SetText("Your record"); pairB:Hide()
     pairT:SetText(C.Pair and C.Pair.Line() or "")
@@ -588,75 +608,82 @@ local function youPage(p, them)
     name:SetText(C.FullName and C.FullName(nil) or me.name or "You")
     line:SetText(string.format("Level %s %s", tostring(me.level or "?"), me.className or "?"))
     local m = C.Rep and C.Rep.Mine() or { level = 1, xp = 0, ok = true }
-    -- 1.1.0: Kina level, Renown and the gold plate come from the season (Progress.lua)
+
     local PG = C.Progress
     local st = PG.State()
-    -- 2.0.14: the ring number is your Renown rank; no separate Kina level
+
     m.level = (PG.Rank(st.renown))
     lvl:SetText(C.Cos.IsFounder(nil) and (C.Cos.FOUNDER or "Kina Founder") or "")
     if badgePlate then if C.Cos.IsFounder(nil) then badgePlate:Show() else badgePlate:Hide() end end
     if C.Cos then
       makeCos()
-      -- 0.9.20: the Try previews only when unlocked (admin password in Settings)
+
       if cos.try then if C.Unlocked() then cos.try:Show() else cos.try:Hide(); cos.bars:Hide() end end
       if cos.cosBtn then
         cos.cosBtn:ClearAllPoints()
         local under = (badgePlate and badgePlate:IsShown() and badgePlate) or titlePlate or lvl
-        -- 2.5.44 (Taylor: "They need to be bottom left on that profile box in the corner")
+
         cos.cosBtn:SetPoint("BOTTOMLEFT", idBox, "BOTTOMLEFT", 10, 10)
         cos.cosBtn:Show()
-        C.ui = C.ui or {}; C.ui.cosmeticsButton = cos.cosBtn -- (the tour points at it)
+        C.ui = C.ui or {}; C.ui.cosmeticsButton = cos.cosBtn
         if cos.try then cos.try:ClearAllPoints(); cos.try:SetPoint("BOTTOMLEFT", cos.cosBtn, "TOPLEFT", 0, 4) end
       end
       if cos.pet then
-        local npc = C.Pets and C.Pets.Shown and C.Pets.Shown()
-        if npc then
-          if cos.pet.npc ~= npc then cos.pet.npc = npc; pcall(cos.pet.SetCreature, cos.pet, npc); if cos.pet.SetAnimation then pcall(cos.pet.SetAnimation, cos.pet, 0) end end
-          cos.pet:Show()
-        else cos.pet:Hide() end
+        local p = C.Pets and C.Pets.ShownPet and C.Pets.ShownPet()
+        local was = cos.pet.petNow
+        if not p then cos.pet.petNow = nil; cos.pet:Hide(); cos.petPic:Hide()
+        elseif not was or was.npc ~= p.npc or was.look ~= p.look or was.name ~= p.name or not (cos.pet:IsShown() or cos.petPic:IsShown()) then
+          cos.pet.petNow = p; cos.petPic:Hide()
+          if not C.Pets.SetModel(cos.pet, p.npc, p.look) then cos.pet.onPetEmpty(cos.pet) end
+        end
       end
       local pv = C.Cos.preview
       local rec0 = C.YouRecord and C.YouRecord() or {}
       local starter = (rec0.farms or 0) == 0 or ((rec0.farms or 0) == 1 and ((rec0.oweNow or 0) >= 1 or (rec0.owedNow or 0) >= 1))
       local recruits = C.Mentor and C.Mentor.Count() or 0
       if pv.badge == "leaf" then starter = true elseif pv.badge == "none" then starter = false
-      elseif type(pv.badge) == "number" then starter, recruits = false, pv.badge end
+      elseif type(pv.badge) == "number" then starter, recruits = false, pv.badge
+      elseif pv.star then starter, recruits = false, C.Cos.STARS[pv.star] or recruits
+      else recruits = C.Cos.Stars(recruits, C.Cos.LookOf(true).star) end
       local rankNow = PG.Rank(st.renown)
-      -- 2.5.44: a Scarlet ring you've earned and chosen (Cosmetics)
+
       local myRing = C.db.ring and C.Skin and C.Skin.Earned and C.Skin.Earned(C.db.ring) and (C.db.ring == "rose" and "ScarletRose" or "ScarletObsession") or nil
       C.Cos.UpdatePortrait(cos, pv.ring or myRing or PG.RING_ART[rankNow], pv.level or rankNow, recruits, starter)
-      -- 2.5.43 (Taylor: "The mentor star is overlapping the BEST gold stat"): on your page the
-      -- star is pinned to the ring's upper right, clear of the banner's words
+
+
       if cos.badge and cos.ring then cos.badge:ClearAllPoints(); cos.badge:SetPoint("CENTER", cos.ring, "TOPRIGHT", -(cos.W or 200) * 0.16, -(cos.W or 200) * 0.16) end
-      cos.plate:Show(); cos.num:Show() -- 2.0.19 (Taylor: "I want the number plate back on the frame")
+      cos.plate:Show(); cos.num:Show()
       if C.Cos.SetFounder then C.Cos.SetFounder(cos, C.Cos.IsFounder(nil)) end
+      if C.Cos.SetBond and C.Cos.Mine then C.Cos.SetBond(cos, (select(4, C.Cos.Mine())), pv.bond or C.Cos.LookOf(true).bond, pv.bond ~= nil) end
       local stName = pv.ring or m.standing or "Unproven"
       local vn, _, vbad = 0, nil, 0
       if C.Vouch then vn, _, vbad = C.Vouch.Counts() end
       local _, curR = PG.Rank(st.renown)
       local chosen = C.ChosenTitle and C.ChosenTitle()
       standT:SetText(chosen and ("|cffff6a3c" .. chosen .. "|r") or ((PG.QCOLOR[curR.q] or "") .. curR.title .. "|r"))
-      -- 2.5.43 (Taylor: "The title doesn't fit the frame"): the plate grows to fit
+
       if titlePlate and standT.GetUnboundedStringWidth then
         local w = (standT:GetUnboundedStringWidth() or 0) + 56
         titlePlate:SetWidth(math.max(200, math.min((idBox:GetWidth() or 340) - 24, w)))
       elseif titlePlate and standT.GetStringWidth then
         titlePlate:SetWidth(math.max(200, math.min((idBox:GetWidth() or 340) - 24, (standT:GetStringWidth() or 0) + 56)))
       end
-      plate:Hide(); plate.what:Hide() -- (the gold plate: the banner and hoard show it now)
-      cos.xpF:Hide(); cos.stF:Hide() -- (1.0.5, Taylor: no frames on the level / standing bars)
+      plate:Hide(); plate.what:Hide()
+      cos.xpF:Hide(); cos.stF:Hide()
     end
-    share:SetText(""); share:Hide() -- 2.0.19 (Taylor): not on this screen (it's in Settings)
+    share:SetText(""); share:Hide()
     local R = C.Rep
     local function n(v) v = math.floor(v + 0.5); return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v) end
-    -- 2.0.15: the three season tracks, and the card art they drive
+
     local _, bl, hl = seasonRows(st.renown, PG.BestGph(), st.gold)
     stNote:SetText("")
     if C.Showcase then
       local g = PG.BestGph()
       local pv2 = C.Cos and C.Cos.preview or {}
+      local lk = C.Cos and C.Cos.LookOf and C.Cos.LookOf(true) or {}
+      if C.Cos and C.Cos.Tier then bl, hl = C.Cos.Tier(bl, lk.banner), C.Cos.Tier(hl, lk.hoard) end
       C.Showcase.Banner(idBox, pv2.banner or bl, g > 0 and ("BEST " .. C.Money(math.floor(g * 10000)) .. " AN HOUR") or (pv2.banner and "PREVIEW" or ""))
-      C.Showcase.Hoard(idBox, portraitBox, 0) -- 2.0.19 (Taylor): no hoard art until the new art is in
+      C.Showcase.Hoard(idBox, pv2.hoard or hl)
     end
     setProfs(me.profs, true)
     if C.Rules then
@@ -668,8 +695,8 @@ local function youPage(p, them)
     local vn2 = C.Vouch and select(1, C.Vouch.Counts()) or 0
     local k = st.streak or {}
     local streakB = PG.StreakBonus(st)
-    -- 2.0.19 (Taylor): hours are real farm time (15+ minute farms, clock minus pauses); one
-    -- gold per hour (your share, best farm this season); the bonuses itemized on hover
+
+
     local hAll, hGrp, hSolo = PG.Hours(0)
     local hSea = PG.Hours(PG.SeasonStart())
     local bg, be = PG.BestGph()
@@ -694,12 +721,12 @@ local function youPage(p, them)
     local hsT = C.Record and C.Record.HighScoreText(hsr) or ""
     setRows({
       { "Hours farmed", string.format("%.1f h", hAll) .. GREY .. string.format("  (%.1f h this season)", hSea) .. "|r", string.format("%.1f h", hAll),
-        tip = { "Hours farmed", "Every farm of 15 minutes or more that Kina logged, clock time minus pauses.",
+        tip = { "Hours farmed", "Every farm of 10 minutes or more that Kina logged, clock time minus pauses.",
           { "All time", string.format("%.1f h", hAll) }, { "This season", string.format("%.1f h", hSea) },
           { "In a group", string.format("%.1f h", hGrp) }, { "Solo", string.format("%.1f h", hSolo) } } },
       { "Gold farmed", GOLD .. PG.ShortGold(st.gold) .. "|r" .. GREY .. "  (whole group's loot)|r", GOLD .. PG.ShortGold(st.gold) .. "|r" },
-      { "Gold per hour", GOLD .. C.Money(math.floor(bg * 10000)) .. "/hr|r" .. GREY .. "  (your share, best farm)|r", GOLD .. C.Money(math.floor(bg * 10000)) .. "/hr|r",
-        tip = be and { "Gold per hour", "Your own share (what you looted and were paid) per hour, on your best farm of 15+ minutes this season. This is the banner's number.",
+      { "Gold per hour", GOLD .. C.Money(math.floor(bg * 10000)) .. "/hr|r" .. GREY .. "  (your best farm)|r", GOLD .. C.Money(math.floor(bg * 10000)) .. "/hr|r",
+        tip = be and { "Gold per hour", "What you looted yourself, per hour, on your best farm of 15+ minutes this season. This is the banner's number.",
           { be.label or "farm", date and date("%b %d", be.t) or "" } } or nil },
       { "Best farm", PG.ShortGold((st.best.farm or 0) / 10000) },
       { "Streak", (k.days and k.days > 0 and streakB > 0) and (string.format("%d days  ", k.days) .. GREEN .. "+" .. math.floor(streakB * 100 + 0.5) .. "%|r" .. (k.half and (ORANGE .. " (half)|r") or "")) or (GREY .. "farm today to start one|r"),
@@ -719,7 +746,7 @@ local function youPage(p, them)
       { "Net worth", C.NetWorth and (GOLD .. PG.ShortGold(C.NetWorth.Total() / 10000) .. "|r" .. GREY .. "  " .. C.NetWorth.Breakdown(PG.ShortGold) .. "|r") or "",
         C.NetWorth and (GOLD .. PG.ShortGold(C.NetWorth.Total() / 10000) .. "|r") or "" },
     })
-    -- 1.0.5: your high score opens that farm
+
     if C.Record and not p.hsMine then
       local b = CreateFrame("Button", nil, recR[10]:GetParent()); p.hsMine = b
       b:SetPoint("TOPLEFT", recL[10], "TOPLEFT", -4, 4); b:SetPoint("BOTTOMRIGHT", recR[10], "BOTTOMRIGHT", 4, -4)
@@ -732,9 +759,9 @@ end
 builders.you = function(p) return youPage(p, false) end
 builders.them = function(p) return youPage(p, true) end
 
------------------------------------------------------------------- Debts: people on the left, one card on the right
+
 builders.debts = function(p)
-  -- 1.2.3: keep the page live (due dates, payments and answers arriving while it's open)
+
   local tick = 0
   C.GuardScript(p, "OnUpdate", "Sheets:375", function(_, el)
     tick = tick + el; if tick < 2 then return end; tick = 0
@@ -758,14 +785,14 @@ builders.debts = function(p)
   if empty.SetWordWrap then empty:SetWordWrap(true) end
 
   local card = box(p); card:SetPoint("TOPLEFT", left, "TOPRIGHT", 12, 0); card:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
-  -- 1.4.0: their profile: portrait in a ring, level, class, professions, Kina level
+
   local cPortF = CreateFrame("Frame", nil, card); cPortF:SetSize(40, 40); cPortF:SetPoint("TOPLEFT", 16, -10)
   local cPort = cPortF:CreateTexture(nil, "ARTWORK"); cPort:SetAllPoints()
   local cRing = cPortF:CreateTexture(nil, "OVERLAY"); cRing:SetPoint("CENTER"); cRing:SetSize(52, 52)
   if cPort.SetMask then pcall(cPort.SetMask, cPort, "Interface\\CharacterFrame\\TempPortraitAlphaMask") end
   local cName = text(card, "GameFontNormalLarge"); cName:SetPoint("TOPLEFT", 66, -14)
   local cPick
-  if C.Cos and C.Cos.Picker and not C.PUBLIC then -- (0.9.8: no Try on the Debts page)
+  if C.Cos and C.Cos.Picker and not C.PUBLIC then
     local opts = { { "(their real standing)", false } }
     for _, st in ipairs({ "Unproven", "Vouched", "Reliable", "Trusted", "Honored", "Revered", "Exalted" }) do opts[#opts + 1] = { st, st } end
     cPick = C.Cos.Picker(card, "Their ring", opts, function(v) C.Cos.preview.theirRing = v or nil; if p.refresh then p.refresh() end end)
@@ -788,13 +815,13 @@ builders.debts = function(p)
       b:SetHeight(24)
       l.btns[k] = b
     end
-    -- buttons right to left along the bottom of the line
+
     l.btns[1]:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", -2, 6)
     l.btns[2]:SetPoint("RIGHT", l.btns[1], "LEFT", -6, 0)
     l.btns[3]:SetPoint("RIGHT", l.btns[2], "LEFT", -6, 0)
     lines[i] = l
   end
-  local note = text(card, "GameFontHighlightSmall"); note:SetPoint("BOTTOMLEFT", 18, 14); note:SetPoint("RIGHT", card, "RIGHT", -18, 0)
+  local note = text(card, "GameFontHighlightSmall"); note:SetPoint("BOTTOMLEFT", 18, 14); note:SetPoint("BOTTOMRIGHT", -18, 14)
   if note.SetWordWrap then note:SetWordWrap(true) end
 
   local function setBtn(b, label, act, width)
@@ -803,11 +830,11 @@ builders.debts = function(p)
   end
 
   p.refresh = function()
-    -- every open debt, grouped by person
+
     local byWho, order = {}, {}
     for _, d in ipairs(C.Debts()) do
       local lap = d.s and d.s.split and d.s.split.lapsed and d.s.split.lapsed[d.key]
-      if lap then d = nil end -- (1.5.4: lapsed debts live in Collections)
+      if lap then d = nil end
       if d then
       local who = C.Books.Name(d.who)
       if not byWho[who] then byWho[who] = { who = who, debts = {}, owe = 0, owed = 0 }; order[#order + 1] = who end
@@ -847,7 +874,7 @@ builders.debts = function(p)
     if #order == 0 and searching() then
       empty:SetText(GREY .. "No open debt matches \"" .. searching() .. "\".|r")
     elseif #order == 0 then
-      empty:SetText(GREEN .. "Nothing open.|r\n\nWhen a shared farm's split leaves someone owing, they show up here with Pay, Ask, more time and Forgive.")
+      empty:SetText(GREEN .. "Nothing open.|r")
       empty:Show()
     else empty:Hide() end
 
@@ -890,7 +917,7 @@ builders.debts = function(p)
         local farm = (d.farm or "farm") .. (d.t and (GREY .. "  " .. date("%m/%d", d.t) .. "|r") or "")
         l.what:SetText((d.dir == "owe" and "You owe for " or "Owed to you for ") .. farm)
         local sp = d.s and d.s.split or {}
-        local st = d.topup and (GREY .. "an auction sale paid more than the split counted|r") or (C.DueText and C.DueText(d) or "")
+        local st = d.topup and (GREY .. "an auction sale paid more than counted|r") or (C.DueText and C.DueText(d) or "")
         if d.dir == "owe" and sp.plea and sp.plea[d.key] then st = st .. GREY .. "   (you asked for more time)|r" end
         if d.dir == "owed" and sp.pleaFrom and sp.pleaFrom[d.key] then st = st .. GOLD .. "   asks for more time|r" end
         l.status:SetText(st)
@@ -899,7 +926,7 @@ builders.debts = function(p)
           setBtn(l.btns[1], "Pay " .. C.Money(math.floor(d.amt)), function()
             if C.PayStart then C.PayStart({ to = d.who, amt = math.floor(d.amt), s = d.s }) end end, 150)
           setBtn(l.btns[2], (not d.topup and not (sp.plea and sp.plea[d.key])) and "Ask for more time" or nil, function() C.AskForTime(d); p.refresh() end, 150)
-          -- 1.0.2b: "it was already paid / forgiven": ask them to clear it
+
           setBtn(l.btns[3], (not d.topup) and "Dispute" or nil, function() C.AskDispute(d); p.refresh() end, 100)
         else
           setBtn(l.btns[1], "Forgive", function()
@@ -922,11 +949,11 @@ builders.debts = function(p)
   end
 end
 
------------------------------------------------------------------- You > Commendations and You > Farm stats (1.5.2)
--- Taylor: "which vouches I got and how many, who vouched for me (click a name to see what
--- they gave me), a top 5 of who vouched for me most, and top 5 farm stats: which of my
--- characters farmed and who with, with time". Two pages beside the overview, each a few
--- clean boxes; everything is worked out from the event log and the farm history.
+
+
+
+
+
 local RED = "|cffff4030"
 local function first(n) return n and (tostring(n):match("^([^%-]+)") or tostring(n)) or "?" end
 local function hrs(secs)
@@ -937,7 +964,7 @@ end
 local function icon(bad, size) return "|T" .. (bad and C.Vouch.DOWN_ICON or C.Vouch.UP_ICON) .. ":" .. (size or 14) .. "|t" end
 local function dateOf(t) return (date and date("%b %d", t)) or "" end
 
--- every commendation in the log (the log is kept for good; the vouch list is pruned)
+
 function C.VouchStats()
   local st = { got = 0, gotBad = 0, gave = 0, gaveBad = 0, byKind = {}, from = {}, list = {} }
   local lines = C.db and C.db.log and C.db.log.lines or {}
@@ -970,7 +997,7 @@ function C.VouchStats()
   return st
 end
 
--- farm totals per character of mine and per partner
+
 function C.FarmStats()
   local chars, partners, cl, pl = {}, {}, {}, {}
   local tot = { farms = 0, secs = 0, share = 0 }
@@ -983,7 +1010,7 @@ function C.FarmStats()
       local ok, fr = pcall(C.Books.Farm, s, gains, bySid)
       if ok and fr then share = fr.share or 0 end
       if share <= 0 and not s.sync and s.result then share = s.result.total or 0 end
-      -- which of my characters: recorded since 1.5.2, else the one of mine in the split
+
       local mine = s.char and first(s.char)
       local inc = s.split and s.split.incomes or {}
       if not mine then for n in pairs(inc) do if C.IsMyChar and C.IsMyChar(n) then mine = first(n) end end end
@@ -1011,7 +1038,7 @@ function C.FarmStats()
   return cl, pl, tot
 end
 
--- a ranked row: rank, name, value on the right, and a thin bar under it
+
 local function rankRow(parent, i, w, clickable)
   local r = CreateFrame(clickable and "Button" or "Frame", nil, parent)
   r:SetSize(w, 34)
@@ -1034,12 +1061,12 @@ end
 local RANK = { "|cffffc54a", "|cffd9d9d9", "|cffd08a4a", "|cff9d9d9d", "|cff9d9d9d" }
 
 builders.youVouch = function(p)
-  -- left: totals and every kind
+
   local L = box(p); L:SetPoint("TOPLEFT", 0, 0); L:SetPoint("BOTTOMLEFT", 0, 0); L:SetWidth(300)
   local h = heading(L, "Commendations received"); h:SetPoint("TOPLEFT", 16, -14)
   local big = text(L, "GameFontNormalHuge"); big:SetPoint("TOPLEFT", 16, -50)
   if C.Cos then C.Cos.Font(big, 26, "OUTLINE") end
-  local bigSub = text(L, "GameFontHighlightSmall"); bigSub:SetPoint("TOPLEFT", 16, -104) -- (1.5.3: clear of the big icons)
+  local bigSub = text(L, "GameFontHighlightSmall"); bigSub:SetPoint("TOPLEFT", 16, -104)
   local kindRows = {}
   for i = 1, 8 do
     local y = -130 - (i - 1) * 26 - (i > 4 and 12 or 0)
@@ -1047,9 +1074,9 @@ builders.youVouch = function(p)
     local n = text(L, "GameFontHighlight", "RIGHT"); n:SetPoint("TOPRIGHT", -16, y)
     kindRows[i] = { l, n }
   end
-  local gaveT = text(L, "GameFontHighlightSmall"); gaveT:SetPoint("BOTTOMLEFT", 16, 14); gaveT:SetPoint("RIGHT", L, "RIGHT", -16, 0)
+  local gaveT = text(L, "GameFontHighlightSmall"); gaveT:SetPoint("BOTTOMLEFT", 16, 14); gaveT:SetPoint("BOTTOMRIGHT", -16, 14)
 
-  -- middle: top 5 who commended you (click one)
+
   local M = box(p); M:SetPoint("TOPLEFT", L, "TOPRIGHT", 12, 0); M:SetPoint("BOTTOMLEFT", L, "BOTTOMRIGHT", 12, 0); M:SetWidth(300)
   local h2 = heading(M, "Who commended you most", true); h2:SetPoint("TOPLEFT", 16, -14)
   local h2s = text(M, "GameFontHighlightSmall"); h2s:SetPoint("TOPLEFT", h2, "BOTTOMLEFT", 0, -3); h2s:SetText(GREY .. "click a name to see what they gave you|r")
@@ -1061,7 +1088,7 @@ builders.youVouch = function(p)
   local empty = text(M, "GameFontHighlightSmall"); empty:SetPoint("TOPLEFT", 16, -60); empty:SetWidth(290)
   if empty.SetWordWrap then empty:SetWordWrap(true) end
 
-  -- right: what the selected person gave you
+
   local R = box(p); R:SetPoint("TOPLEFT", M, "TOPRIGHT", 12, 0); R:SetPoint("BOTTOMRIGHT", 0, 0)
   local h3 = heading(R, "", true); h3:SetPoint("TOPLEFT", 16, -14)
   local h3s = text(R, "GameFontHighlightSmall"); h3s:SetPoint("TOPLEFT", h3, "BOTTOMLEFT", 0, -3)
@@ -1094,7 +1121,7 @@ builders.youVouch = function(p)
       kindRows[i][2]:SetText(n > 0 and ((bad and RED or GOLD) .. n .. "|r") or (GREY .. "0|r"))
     end
     gaveT:SetText(GREY .. "You've given " .. st.gave .. " " .. icon(false, 12) .. "  and  " .. st.gaveBad .. " " .. icon(true, 12) .. "|r")
-    -- top 5
+
     local maxN = 1
     for _, x in ipairs(st.list) do maxN = math.max(maxN, x.good) end
     if not p.sel or not st.from[p.sel] then p.sel = st.list[1] and st.list[1].who end
@@ -1113,7 +1140,7 @@ builders.youVouch = function(p)
     end
     more:SetText(#st.list > 5 and (GREY .. "+" .. (#st.list - 5) .. " more players|r") or "")
     empty:SetText((#st.list == 0 and searching()) and (GREY .. "Nobody matches \"" .. searching() .. "\".|r") or #st.list == 0 and (GREY .. "No commendations yet. When a group farm ends, the people you farmed with can commend you.|r") or "")
-    -- the selected person
+
     local x = p.sel and st.from[p.sel]
     if x then
       h3:SetText("From " .. x.who); h3s:SetText(GOLD .. x.good .. "|r " .. icon(false, 12) .. (x.bad > 0 and ("   " .. RED .. x.bad .. "|r " .. icon(true, 12)) or "") .. GREY .. "   newest first|r")
@@ -1151,7 +1178,7 @@ builders.youFarms = function(p)
     local a = rankRow(L, i, 10, false); a:SetPoint("TOPLEFT", 16, -56 - (i - 1) * 44); a:SetPoint("RIGHT", L, "RIGHT", -16, 0); cRows[i] = a
     local b = rankRow(R, i, 10, true); b:SetPoint("TOPLEFT", 16, -56 - (i - 1) * 44); b:SetPoint("RIGHT", R, "RIGHT", -16, 0); pRows[i] = b
   end
-  local note = text(L, "GameFontHighlightSmall"); note:SetPoint("BOTTOMLEFT", 16, 14); note:SetPoint("RIGHT", L, "RIGHT", -16, 0)
+  local note = text(L, "GameFontHighlightSmall"); note:SetPoint("BOTTOMLEFT", 16, 14); note:SetPoint("BOTTOMRIGHT", -16, 14)
   local pnote = text(R, "GameFontHighlightSmall"); pnote:SetPoint("BOTTOMLEFT", 16, 14)
   p.refresh = function()
     local cl, pl, tot = C.FarmStats()
@@ -1161,7 +1188,7 @@ builders.youFarms = function(p)
     end
     local w = (S:GetWidth() or 1000) - 32
     local vals = {
-      { tostring(tot.farms), "farms" }, { hrs(tot.secs), "farmed" }, { money(tot.share), "your share" },
+      { tostring(tot.farms), "farms" }, { hrs(tot.secs), "farmed" }, { money(tot.share), "gold farmed" },
       { tot.best and (C.Money(math.floor(tot.best.perHour)) .. GREY .. "/h|r") or (GREY .. "-|r"), "best farm" .. (tot.best and tot.best.label and (": " .. tot.best.label) or "") },
     }
     for i, s in ipairs(sums) do
@@ -1194,11 +1221,11 @@ builders.youFarms = function(p)
   end
 end
 
------------------------------------------------------------------- Ledger > Collections (1.5.4)
--- Every debt that is no longer simply "open": lapsed (still payable / forgivable),
--- refused, forgiven, settled. Last 60 days, newest first. What you can still do:
--- pay a lapsed debt late (earns standing back), forgive a lapsed debt owed to you,
--- and open the farm.
+
+
+
+
+
 function C.Collections()
   local me = (UnitName and UnitName("player") or ""):match("^[^%-]+")
   local out = {}
@@ -1260,7 +1287,7 @@ builders.collections = function(p)
     for _, c in ipairs(C.Collections()) do
       if (filter == "all" or c.stamp == filter) and hit(C.Books and C.Books.Name(c.who) or c.who, c.farm, c.stamp) then list[#list + 1] = c end
     end
-    -- 0.9.3 (Taylor): say so plainly, so an empty page is clearly working
+
     local EMPTY = { all = "No collections detected yet: debts that are settled, forgiven or lapse will show up here.",
       lapsed = "No lapsed debts detected.", forgiven = "No forgiven debts detected.", settled = "No settled debts detected yet." }
     empty:SetText(#list == 0 and (GREY .. (searching() and ("Nothing matches \"" .. searching() .. "\".") or EMPTY[filter] or EMPTY.all) .. "|r") or "")
@@ -1288,7 +1315,7 @@ builders.collections = function(p)
           end)
         end
         if C.OpenLedgerFarm then
-          -- 1.0.3b: "Farm details" used to take the Dispute button's place
+
           local b = (not r.b1:IsShown() and r.b1) or (not r.b2:IsShown() and r.b2) or r.b3
           b:SetText("Farm details"); b:Show(); b:SetScript("OnClick", function() C.OpenLedgerFarm(c.s) end)
         end

@@ -1,13 +1,13 @@
--- Kina: its own dialog box.
--- 1.0.4 (Taylor's taint log: "Execution tainted by Kina while reading field heightPadding
--- ... StaticPopup1:GetHeightPadding()" -> "An action was blocked because of taint from
--- Kina - SpellStopCasting()" on Escape): showing Kina's questions in the game's own popup
--- (StaticPopup1) left that popup tainted, and the next time the game closed windows on
--- Escape, it blocked its own actions and blamed Kina. Kina now draws every question in
--- its own frame and never calls the game's popup functions.
--- The question definitions keep their old shape (text, button1-3, OnAccept, OnCancel,
--- OnAlt, OnShow, hasEditBox ...) in Kina's own table C.Dialogs (older ones still read from
--- StaticPopupDialogs by name, which only reads it).
+-- Kina
+
+
+
+
+
+
+
+
+
 local _, C = ...
 C.Dialogs = C.Dialogs or {}
 local pool, live = {}, {}
@@ -26,7 +26,7 @@ local function build(i)
     local t = f:CreateTexture(nil, "BORDER"); t:SetColorTexture(0.70, 0.50, 0.16, 1)
     t:SetPoint(p[1]); t:SetPoint(p[2]); if p[3] then t:SetHeight(2) else t:SetWidth(2) end
   end
-  f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  f.text = C.Text(f, "OVERLAY", "GameFontHighlight")
   f.text:SetPoint("TOP", 0, -18); f.text:SetWidth(380); f.text:SetJustifyH("CENTER")
   if f.text.SetWordWrap then f.text:SetWordWrap(true) end
   f.editBox = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
@@ -45,15 +45,15 @@ local function build(i)
     local d = self.def
     live[self.which or ""] = nil
     if self.timer then self.timer = nil end
-    -- closed with Escape: a "No" only for questions that allow it (hideOnEscape); the
-    -- others (a dispute, a payment) just close and will be asked again
+
+
     if d and not self.answered and self.which then
       self.answered = true
       if d.OnCancel and d.hideOnEscape then pcall(d.OnCancel, self, self.data, "override") end
     end
     if d and d.OnHide then pcall(d.OnHide, self, self.data) end
   end)
-  f:SetScript("OnUpdate", function(self, el)
+  C.GuardScript(f, "OnUpdate", "Dialog:56", function(self, el)
     if self.timeout and self.timeout > 0 then
       self.timeout = self.timeout - el
       if self.timeout <= 0 then
@@ -64,7 +64,7 @@ local function build(i)
       end
     end
   end)
-  -- Escape closes it (Kina's own frame in the list of windows Escape closes)
+
   if UISpecialFrames then table.insert(UISpecialFrames, f:GetName()) end
   f:Hide()
   return f
@@ -109,13 +109,13 @@ local function layout(f, d)
 end
 
 function C.ShowPopup(which, text1, text2, data, data2)
-  -- 0.9.8: Kina steps back so its question isn't hidden behind the Kina window
+
   if C.LowerKina then pcall(C.LowerKina) end
-  -- the test world counts popups through the game's stub
+
   if KINA_SIM_POPUPS and StaticPopup_Show then return StaticPopup_Show(which, text1, text2, data) end
   local d = info(which)
   if not d then return nil end
-  -- one at a time per question: showing it again refreshes it
+
   local f = live[which]
   if not f then
     for i = 1, 4 do
@@ -148,4 +148,3 @@ function C.HidePopup(which)
   local f = live[which]
   if f then f.answered = true; f:Hide() end
 end
-function C.PopupShown(which) return live[which] ~= nil end

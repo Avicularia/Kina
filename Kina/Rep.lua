@@ -1,30 +1,28 @@
--- Kina: reputation. Earned only from things two players' Kina both saw:
---   * paying what you owe (the other player's Kina confirmed the same money moved)
---   * shared farms of 15 minutes or more with other Kina users
--- It is worked out fresh from the event log (Log.lua) every time, never stored as a
--- number, so it is exactly as trustworthy as the log: if the log's chain is broken
--- (the saved file was edited), reputation shows as "log damaged" and counts as 0.
--- Until the Kina server checks both players' logs, everyone's level is "unverified".
--- Positive only: nothing is ever shown about debts someone hasn't paid.
--- Reputation only grows while data sharing is on (Settings > Data sharing): the drop
--- data and auction prices players share are what future Kina versions are built on.
+-- Kina
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local R = {}
 C.Rep = R
 
 local DAY = 86400
-local PAY_BASE, PAY_PER_GOLD, PAY_MAX = 40, 10, 200 -- per confirmed payment you made
-local RECV_XP = 10                                   -- per confirmed payment you received
-local FARM_MIN_SECS, FARM_MAX = 900, 120             -- 1 XP per minute of a shared farm
-local PARTNER_DAY_CAP = 300                          -- XP per partner per day
-local FARM_DAY_CAP = 480                             -- farm XP per day
+local PAY_BASE, PAY_PER_GOLD, PAY_MAX = 40, 10, 200
+local RECV_XP = 10
+local FARM_MIN_SECS, FARM_MAX = C.FARM_MIN_SECS or 600, 120
 
--- 1.3.0 (Taylor, Nov 5-6): STANDING, the trust ladder, in points. It rises from paying
--- what you owe (10 + 2 per gold of the debt, max 40, part payments their share; +5 when
--- paid before the due time), from qualifying group farms (+5) and later commendations;
--- it falls when a debt you owe lapses unpaid (-50). Worked out from the log like XP.
--- 2.0 (Taylor: "remove the Oathbreaker stuff"): no tiers below zero; standing never goes
--- below 0 and nobody is ever Blacklisted (the three below-zero rows are gone)
+
+
+
+
+
+
 R.STANDING = {
   { 0, "Unproven" }, { 100, "Vouched" }, { 300, "Reliable" }, { 600, "Trusted" },
   { 1000, "Honored" }, { 1600, "Revered" }, { 2500, "Exalted" },
@@ -45,8 +43,8 @@ end
 R.EARLY_REP, R.FARM_REP, R.LAPSE_REP = 5, 5, -50
 R.FORGIVE_XP, R.EXTEND_XP, R.LEAD_XP = 15, 5, 10
 
--- Kina level (experience): I to XX, shown in Roman numerals. Standing (trust) is a
--- separate, later system; it never changes the level.
+
+
 R.MIN_LEVEL, R.MAX_LEVEL = 1, 20
 local ROMAN = { { 10, "X" }, { 9, "IX" }, { 5, "V" }, { 4, "IV" }, { 1, "I" } }
 function R.Roman(n)
@@ -68,8 +66,8 @@ function C.SetShareData(on)
   if C.RefreshWidget then C.RefreshWidget() end
 end
 
--- total XP needed for a level: I = 0, II = 350, III = 1,400, V = 5,600, X = 28,350, XX = 126,350
--- (XX takes about as long as the old level 50 did)
+
+
 function R.XPFor(level) return 350 * (math.max(1, level) - 1) ^ 2 end
 function R.LevelOf(xp)
   local L = R.MIN_LEVEL
@@ -77,36 +75,35 @@ function R.LevelOf(xp)
   return L
 end
 
-local function day(t) return math.floor((tonumber(t) or 0) / DAY) end
 local function fields(e)
   local f = {}
   for v in (e .. "|"):gmatch("([^|]*)|") do f[#f + 1] = v end
   return f
 end
 
--- Replays log lines on top of a state { xp, share, cap = { [key] = xp } }.
--- gains (optional): every XP gain is added to it as { t, xp, want, kind, who, sid, label, paidOff, cameIn, via, paused }
--- 1.5.4 (Taylor, Nov 7): THE STANDING RULES
---  * no daily caps on anything; a farm's XP is 1 a minute with no ceiling
---  * thumbs down: -10 every time; thumbs up +10 (gains below get the multiplier)
---  * multipliers apply to GAINS only (XP and standing):
---      below 0: x0.5 (x0.25 while Blacklisted); back at 0+ but under your best ever: x3
---  * falling below 0 the first time offers a one-time pardon ("jail" line): back to 1,
---    x3 until your best ever. Every later fall: the rules, x0.5 to 0, then x3 to your best
---  * positive standing with 10 thumbs down in 48 h or 15 in 7 days drops to -99
---  * -1000 or lower: Blacklisted (x0.25 until positive) and a permanent scar
---  * idle weeks ("decay" lines, worked out when you come back): -100/week while
---    positive (not below 0), +50/week while negative (+25 Blacklisted), never above -20
---  * while this Kina is out of date ("frozen" lines) nothing is gained or lost
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 R.BLACKLIST, R.BREAK_REP = -1000, -99
 local STATE_KEYS = { "maxEver", "lowEver", "recoverTo", "black", "everBlack", "jailUsed", "frozen", "negSecs", "posSecs", "lastT", "fell", "lastFall", "lastFarmT", "tourDone", "partner", "bonds", "goldU", "partnerName", "pchars", "track" }
--- 0.9.18 (Taylor): Partners. +10% XP and standing on farms and payments together, and
--- the bond grows +1% for every 5 qualifying farms together, up to +20% (Pair.lua)
+
+
 R.PAIR_BASE, R.PAIR_STEP, R.PAIR_EVERY, R.PAIR_MAX = 0.10, 0.01, 5, 0.20
--- 0.9.19: partners are ACCOUNTS (their Kina ID), never characters. Bonds are kept per
--- Kina ID as "uid=12;uid=3", and the partner's characters as ";uid/name;" (strings, so
--- the rolled-up state's hash covers them)
--- (a bonds string from before 1.0.2b counts farms: 1 farm = 1.6 units)
+
+
+
+
 local function bondV2(s)
   if type(s) ~= "string" or s == "" or s:sub(1, 3) == "v2;" then return s end
   local out = {}
@@ -143,13 +140,13 @@ function R.HasChar(s, uid, name)
   local k = charKey(name)
   return type(s) == "string" and k ~= "" and s:find(";" .. uid .. "/" .. k .. ";", 1, true) ~= nil
 end
--- 1.0.2b (Taylor, Nov 14): the bond grows from GOLD earned together, not farm counts.
--- Each farm with your partner adds "gold units": your share of the farm's gold divided by
--- what a player of that level usually makes in an hour, times 1 + 0.01 per minute of the
--- farm (15 minutes = 1.15x). About 20 hours of ordinary farming together fills it, on a
--- curve (quicker at the start). Level-scaled, so a level 20 pair needs far less gold than
--- a level 60 pair. Bonds are kept in hundredths of a unit ("v2;uid=n;...").
--- (The same gold units, for every farm, feed the future gold cosmetics track: st.goldU.)
+
+
+
+
+
+
+
 R.EXPECT = { { 1, 500 }, { 10, 4000 }, { 20, 10000 }, { 30, 25000 }, { 40, 50000 }, { 50, 80000 }, { 60, 120000 } }
 function R.ExpectedGPH(lvl)
   lvl = tonumber(lvl) or 1
@@ -164,13 +161,13 @@ function R.ExpectedGPH(lvl)
   return E[#E][2]
 end
 function R.GoldUnits(copper, lvl) return math.max(0, copper or 0) / R.ExpectedGPH(lvl) end
-R.BOND_FULL = 32        -- units: ~20 hours at a usual rate in ~1 hour farms (x1.6)
+R.BOND_FULL = 32
 R.BOND_CURVE = 0.8
 function R.BondFrac(cu) return math.min(1, ((cu or 0) / 100) / R.BOND_FULL) ^ R.BOND_CURVE end
--- 20 bond levels (Taylor, Nov 14): 4 tiers of 5, each level +0.5% (+10.5% ... +20%)
+
 function R.BondLevel(cu) return math.max(0, math.min(20, math.floor(R.BondFrac(cu) * 20 + 1e-9))) end
 function R.PairBonus(cu) return R.PAIR_BASE + 0.005 * R.BondLevel(cu) end
--- 2.1.12: the bond units for a bonus (the smallest bond that gives it)
+
 function R.BondForBonus(pct)
   local lvl = math.max(0, math.min(20, math.floor(((pct or 0) / 100 - R.PAIR_BASE) / 0.005 + 0.5)))
   if lvl == 0 then return 0 end
@@ -186,8 +183,8 @@ function R.BondText(cu)
   if l == 0 then return "new bond" end
   return R.BOND_COLORS[R.BondTier(cu)] .. R.BOND_TIERS[R.BondTier(cu)] .. " " .. R.BondGems(cu) .. "|r"
 end
--- one farm's gold units (x100) from its farmend line: your share of the group's gold, at
--- the group's highest level, times the minutes multiplier (older lines: 1.6 units)
+
+
 function R.FarmBondCU(f)
   local secs, net, n = tonumber(f[7]) or 0, tonumber(f[13]), tonumber(f[14])
   local lvl = math.max(tonumber(f[12]) or 0, tonumber(f[11]) or 0)
@@ -195,7 +192,7 @@ function R.FarmBondCU(f)
   local u = R.GoldUnits(net / math.max(1, n), lvl) * (1 + 0.01 * secs / 60)
   return math.floor(u * 100 + 0.5)
 end
-R.TOUR_XP, R.TOUR_REP = 50, 20 -- 0.9.2 (Taylor): finishing the welcome tour, once
+R.TOUR_XP, R.TOUR_REP = 50, 20
 R.STATE_KEYS = STATE_KEYS
 function R.Mult(st)
   if (st.rep or 0) < 0 then return st.black and 0.25 or 0.5 end
@@ -209,11 +206,10 @@ function R.Replay(lines, st, gains)
   st.maxEver = st.maxEver or math.max(0, st.rep); st.lowEver = st.lowEver or math.min(0, st.rep)
   st.negSecs, st.posSecs = st.negSecs or 0, st.posSecs or 0
   st.badTimes = st.badTimes or {}
-  local function capped(_, _, want) return want end -- (1.5.4: no caps)
   local function after(t)
     if st.rep > st.maxEver then st.maxEver = st.rep end
     if st.rep < st.lowEver then st.lowEver = st.rep end
-    if st.rep < 0 then st.rep = 0 end -- 2.0: never below zero
+    if st.rep < 0 then st.rep = 0 end
     st.black = nil; st.everBlack = nil
     if st.recoverTo and st.rep >= st.recoverTo then st.recoverTo = nil end
   end
@@ -224,7 +220,7 @@ function R.Replay(lines, st, gains)
     end
   end
   local lapsedRefs = {}
-  -- 2.1.10: gains while out of date are held, and added when the "frozen off" line comes
+
   local held = { rep = 0, xp = 0 }
   local function gainRep(x, t)
     if st.track or x <= 0 then return 0 end
@@ -252,23 +248,23 @@ function R.Replay(lines, st, gains)
     if not st.lastT or t > st.lastT then st.lastT = t end
     if kind == "share" then st.share = (f[3] ~= "off")
     elseif kind == "track" then
-      -- 0.9.20: tracker only: no Kina XP or standing gained (losses still count)
+
       st.track = (f[3] == "on") or nil
     elseif kind == "partner" then
-      -- partner|on|uid|Name, partner|off|uid (0.9.18's name-only lines don't count)
+
       local uid = f[4] and #f[4] == 12 and f[4]:match("^%x+$")
       if f[3] == "on" and uid then
         st.partner = uid
         if f[5] and f[5] ~= "" then st.partnerName = f[5]; st.pchars = R.AddChar(st.pchars, uid, f[5]) end
       elseif f[3] == "off" and uid and st.partner == uid then st.partner, st.partnerName = nil, nil end
     elseif kind == "bondset" then
-      -- 2.1.12 (Taylor: "set my scarlet bond back up to 14%"): bondset|uid|units, written by
-      -- the developer's repair (a bond filed under the wrong account when partners switched)
+
+
       local uid = f[3] and #f[3] == 12 and f[3]:match("^%x+$")
       local v = tonumber(f[4] or "")
       if uid and v and v >= 0 then st.bonds = bondSet(st.bonds, uid, math.floor(v)) end
     elseif kind == "pairchar" then
-      -- another character of a partner's account: pairchar|uid|Name
+
       local uid = f[3] and #f[3] == 12 and f[3]:match("^%x+$")
       if uid and f[4] and f[4] ~= "" then
         st.pchars = R.AddChar(st.pchars, uid, f[4])
@@ -280,22 +276,22 @@ function R.Replay(lines, st, gains)
         st.rep = st.rep + held.rep; st.xp = st.xp + held.xp; held.rep, held.xp = 0, 0
       end
     elseif kind == "jail" then
-      -- the one-time pardon: back to 1, x3 until the best ever
+
       if not st.jailUsed and st.rep < 0 then
         st.jailUsed = true; st.rep = 1; st.black = nil
         st.recoverTo = math.max(st.recoverTo or 0, st.maxEver); after(t)
         if gains then gains[#gains + 1] = { t = t, xp = 0, want = 0, kind = "jail", rep = 1 } end
       end
     elseif kind == "tour" then
-      -- 0.9.2: the welcome tour finished, the first time only
+
       if not st.tourDone then
         st.tourDone = true
         local gx, gr = gainXP(R.TOUR_XP), gainRep(R.TOUR_REP, t)
         if gains then gains[#gains + 1] = { t = t, xp = gx, want = R.TOUR_XP, kind = "tour", rep = gr } end
       end
     elseif kind == "carry" then
-      -- 0.9.1 (security): this account's Kina file was wiped, but this character
-      -- remembered a negative standing (KinaMark): it carries over, never improves
+
+
       local v = tonumber(f[3]) or 0
       if v < (st.rep or 0) then st.rep = v end
       after(t)
@@ -322,10 +318,10 @@ function R.Replay(lines, st, gains)
       local rp = 0
       if f[12] and f[12] ~= "" then rp = tonumber(f[12]) or 0
       elseif paidOff >= 1 then rp = R.PayRep(paidOff) end
-      -- (only lines from before standing was logged; 0.9.1: a logged 0 stays 0, so many
-      -- 1-copper part payments can't each earn a full payment's standing)
+
+
       if (not f[12] or f[12] == "") and rp <= 0 and paidOff < 1 and cameIn >= 1 then rp = R.PayRep(cameIn) end
-      -- 0.9.18: a payment between partners (0.9.19: any character on their account)
+
       if st.partner and R.HasChar(st.pchars, st.partner, who) then
         local pb = R.PairBonus(bondGet(st.bonds, st.partner))
         want = math.floor(want * (1 + pb) + 0.5); rp = math.floor(rp * (1 + pb) + 0.5)
@@ -335,8 +331,8 @@ function R.Replay(lines, st, gains)
       if want > 0 and gains then gains[#gains + 1] = { t = t, xp = got, want = want, kind = paidOff >= 1 and "pay" or "receipt", who = who, rep = gr,
         paidOff = paidOff, cameIn = cameIn, via = f[3], gave = tonumber(f[5]) or 0, got = tonumber(f[6]) or 0, paused = not st.share or nil } end
     elseif kind == "forgive" and f[3] == "got" and (lapsedRefs[f[6] or ""] or 0) > 0 then
-      -- 1.0.2b (Taylor): a debt that "lapsed" but was forgiven (or cleared by a dispute)
-      -- gives back the standing the lapse took
+
+
       lapsedRefs[f[6]] = lapsedRefs[f[6]] - 1
       if not st.frozen then st.rep = st.rep + math.abs(R.LAPSE_REP); after(t) end
       if gains then gains[#gains + 1] = { t = t, xp = 0, want = 0, kind = "unlapsed", who = f[4] or "?", rep = math.abs(R.LAPSE_REP) } end
@@ -350,12 +346,12 @@ function R.Replay(lines, st, gains)
       local k = tonumber(f[5]) or 1
       local rp
       if k > 4 then
-        -- 2.0 (Taylor: "no penalty on negative commendations"): a thumbs down costs nothing;
-        -- it only shows on the profile
+
+
         rp = 0
         if false then
           local before = st.rep
-          -- the thumbs-down breakpoint (positive standing only)
+
           local keep = {}
           for _, bt in ipairs(st.badTimes) do if t - bt < 7 * DAY then keep[#keep + 1] = bt end end
           keep[#keep + 1] = t; st.badTimes = keep
@@ -371,7 +367,7 @@ function R.Replay(lines, st, gains)
       end
       if gains then gains[#gains + 1] = { t = t, xp = 0, want = 0, kind = "vouched", who = f[4] or "?", rep = rp, vk = k } end
     elseif kind == "vouch" and f[3] == "gave" and (tonumber(f[5]) or 1) > 4 then
-      -- giving a bad commendation earns nothing
+
     elseif kind == "vouch" and f[3] == "gave" then
       local got = gainXP(5)
       if gains and got > 0 then gains[#gains + 1] = { t = t, xp = got, want = 5, kind = "vouchgave", who = f[4] or "?" } end
@@ -386,7 +382,7 @@ function R.Replay(lines, st, gains)
       if gains then gains[#gains + 1] = { t = t, xp = 0, want = 0, kind = "lapsed", who = f[3] or "?", rep = r } end
     elseif kind == "farmend" then
       local sid, secs, mates = f[4] or "", tonumber(f[7]) or 0, tonumber(f[10]) or 0
-      -- 1.0.2b: lifetime gold units (the coming gold cosmetics track): every finished farm
+
       if secs >= FARM_MIN_SECS then st.goldU = (st.goldU or 0) + R.FarmBondCU(f) end
       st.lastFarmT = t
       local why = R.Unqualified(f)
@@ -398,7 +394,7 @@ function R.Replay(lines, st, gains)
       elseif sid ~= "" and mates >= 1 and secs >= FARM_MIN_SECS then
         local want = math.floor(secs / 60)
         local repW, pb = R.FARM_REP, nil
-        -- 0.9.18: your partner was in this farm when it ended
+
         if f[15] == "p" and st.partner then
           local bond = bondGet(st.bonds, st.partner)
           pb = R.PairBonus(bond)
@@ -413,8 +409,8 @@ function R.Replay(lines, st, gains)
         if gains then gains[#gains + 1] = { t = t, xp = 0, want = 0, kind = "short", sid = sid, label = f[3], secs = secs } end
       end
     elseif kind == "farmfix" then
-      -- 0.9.5: a shared farm that stopped itself early by mistake (0.9.4 and older), its
-      -- real length worked out from its log: it counts as the farm it really was
+
+
       local sid, secs = f[3] or "", tonumber(f[4]) or 0
       if st.shortFarm and st.shortFarm[sid] and secs >= FARM_MIN_SECS then
         local label = st.shortFarm[sid]
@@ -430,25 +426,25 @@ function R.Replay(lines, st, gains)
   return st
 end
 
--- 1.0.10: the gold a farm needs for Kina progression, in copper.
--- base(L) = 20 ^ ((L - 10) / 50) gold for the highest level L in the group (L10 1g, L30 3g30s,
--- L60 20g), times (1 + 0.5 x (players - 1)), counting players who don't run Kina.
+
+
+
 function R.FarmNeeds(maxLvl, players)
   local L = math.max(10, tonumber(maxLvl) or 10)
   local base = 10000 * 20 ^ ((L - 10) / 50)
   return math.floor(base * (1 + 0.5 * (math.max(1, tonumber(players) or 1) - 1)) + 0.5)
 end
--- why a finished farm gives no progression ("under10", "gold"), or nil. Farms logged
--- before 1.0.10 (no level fields) keep the old rule.
+
+
 function R.Unqualified(f)
   local minL, maxL, net, players = tonumber(f[11]), tonumber(f[12]), tonumber(f[13]), tonumber(f[14])
   if not minL then return nil end
   if minL > 0 and minL < (C.PROG_MIN_LEVEL or 10) then return "under10" end
-  -- (1.1.1: the gold target is gone, Taylor's call after the first long farm; 15 minutes is the rule)
+
   return nil
 end
 
--- every XP gain still in the log (older ones were rolled up), oldest first
+
 function R.History()
   local log = C.db and C.db.log
   local gains = {}
@@ -463,9 +459,9 @@ function R.History()
   R.Replay(log.lines or {}, st, gains)
   return gains, log.repState and log.repState.xp or 0
 end
--- 1.4.5: XP per hour of farming, honestly: every XP gained in the last `days` days
--- (farms, payments, forgiving...) divided by the hours of shared farming in those days.
--- (The old figure divided ALL XP ever by all hours, and a long farm's XP caps at 120.)
+
+
+
 function R.XPPerHour(days)
   local gains = R.History()
   local since = C.Now() - (days or 7) * DAY
@@ -479,16 +475,16 @@ function R.XPPerHour(days)
   if secs < 600 then return nil end
   return math.floor(xp * 3600 / secs)
 end
--- XP a payment of this size would give (before the daily cap per partner)
+
 function R.PayXP(copper)
   if not copper or copper < 1 then return 0 end
   return math.min(PAY_MAX, PAY_BASE + math.floor(copper / 10000) * PAY_PER_GOLD)
 end
 R.RECV_XP, R.FARM_MIN_SECS, R.FARM_MAX = RECV_XP, FARM_MIN_SECS, FARM_MAX
 
--- Your reputation now: { xp, level, title, next, share, ok }
--- 0.9.1: worked out at most every 30 s, or when the log changes (it replays the whole
--- log, which grows for months)
+
+
+
 local mineCache, mineKey, mineAt
 function R.Invalidate() mineCache = nil end
 function R.Mine()
@@ -518,8 +514,8 @@ function R.MineNow()
   st = R.Replay(log.lines or {}, st)
   local xp = ok and st.xp or 0
   local lv = R.LevelOf(xp)
-  -- 0.9.1 (security): a damaged or edited log shows 0, or the last standing a good log
-  -- had if that was lower (editing a bad record no longer wipes it clean)
+
+
   local mark = C.db.mark
   local rp = ok and (st.rep or 0) or math.min(0, tonumber(mark and mark.rep) or 0)
   if ok then
@@ -528,7 +524,7 @@ function R.MineNow()
     KinaMark.rep, KinaMark.black, KinaMark.t = rp, nil, C.Now()
   end
   local sname, sat, snext, snextName = R.StandingOf(rp)
-  -- 1.5.4: the record numbers (time counted up to now)
+
   local neg, pos = st.negSecs or 0, st.posSecs or 0
   if st.lastT and C.Now() > st.lastT then
     if (st.rep or 0) < 0 then neg = neg + (C.Now() - st.lastT) elseif (st.rep or 0) > 0 then pos = pos + (C.Now() - st.lastT) end
@@ -548,34 +544,20 @@ function R.MineNow()
     pairBonus = st.partner and R.PairBonus(bondGet(st.bonds, st.partner)) or 0, bonds = st.bonds }
 end
 
--- what Kina tells other Kina users (in its hello): level, or -1 if the log is damaged
+
 function R.Announce()
   local m = R.Mine()
   return m.ok and m.level or -1
 end
 
--- for the widget and Settings
+
 function C.RepLine()
   local m = R.Mine()
   if not m.ok then return "|cffff8040Rep -|r" end
   return "|cffffc54aLv " .. R.Roman(m.level) .. "|r"
 end
-function C.RepDetail()
-  local m = R.Mine()
-  local out = {}
-  if not m.ok then
-    out[1] = "|cffff8040Your Kina log doesn't check out (the saved file was changed), so your Renown counts as 0.|r"
-    return out
-  end
-  if m.level >= R.MAX_LEVEL then out[1] = string.format("Kina level %s: %d XP (top level).", R.Roman(m.level), m.xp)
-  else out[1] = string.format("Kina level %s: %d / %d XP to level %s.", R.Roman(m.level), m.xp, m.next, R.Roman(m.level + 1)) end
-  out[2] = "Earn it by paying what you owe and farming with Kina users (15+ min)."
-  out[3] = "Unverified until the Kina server checks both players' logs."
-  if not m.share then out[4] = "|cffff8040Paused: turn data sharing on to keep earning.|r" end
-  return out
-end
 
--- another Kina user's reputation, as their Kina announced it (nil if unknown)
+
 function R.Of(name)
   local S = C.Share and C.Share.DB and C.Share.DB()
   if not (S and S.authors and name) then return nil end
@@ -589,10 +571,10 @@ function R.Of(name)
   return best and best.rep
 end
 
--- player tooltips: "Kina rep 7 (unverified)" for Kina users
--- 1.2.8: in combat the game hands tooltips "secret" unit values that addons may not
--- touch (UnitIsPlayer on one raised an error every tooltip, 264 times). Skip those, and
--- keep the "already added" mark in Kina's own table instead of on Blizzard's tooltip.
+
+
+
+
 local added = setmetatable({}, { __mode = "k" })
 local function onUnitSafe(tip)
   if tip ~= GameTooltip or not tip.GetUnit or added[tip] then return end
@@ -622,7 +604,7 @@ if GameTooltip and GameTooltip.HookScript then
   GameTooltip:HookScript("OnTooltipCleared", function(self) added[self] = nil end)
 end
 
--- level-up message
+
 local lastLevel
 C.On("PLAYER_LOGIN", function() lastLevel = R.Mine().level end)
 function R.Check()
@@ -634,7 +616,7 @@ function R.Check()
   lastLevel = m.level
 end
 
--- first login: say plainly what is collected and offer the switch right there
+
 C.On("PLAYER_LOGIN", function()
   if C.settings.dataNoticeSeen or not C.Dialogs then return end
   C.Dialogs.KINA_DATA_NOTICE = C.Dialogs.KINA_DATA_NOTICE or {
@@ -646,15 +628,17 @@ C.On("PLAYER_LOGIN", function()
     end }
   C.After(8, function() pcall(C.ShowDataNotice) end)
 end)
--- shown after the tour when the tour is running (Tour.lua calls it when it ends)
+
 function C.ShowDataNotice()
   if C.settings.dataNoticeSeen or not (C.Dialogs and C.Dialogs.KINA_DATA_NOTICE) then return end
   if C.Tour and C.Tour.active then return end
+
+  if C.Setup and C.Setup.Busy and C.Setup.Busy() then C.After(10, function() pcall(C.ShowDataNotice) end); return end
   if C.ShowPopup then C.ShowPopup("KINA_DATA_NOTICE") else C.ShowPopup("KINA_DATA_NOTICE") end
 end
 
--- 0.9.18: the bond (farms together) with someone's account, partner or not
--- (0.9.19: by Kina ID; a character name is looked up to its account)
+
+
 function R.BondOf(nameOrUid)
   local m = R.Mine and R.Mine()
   if not m or type(nameOrUid) ~= "string" then return 0 end

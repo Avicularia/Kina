@@ -1,14 +1,14 @@
 local _, C = ...
--- 1.5.4 (Taylor, Nov 7): the standing rules made visible. The numbers live in Rep.lua
--- (worked out from the log); this file shows the windows that explain them, writes the
--- "jail" (one-time pardon), "decay" (idle weeks) and "frozen" (out of date) log lines,
--- and draws the Blacklisted / out-of-date covers.
+
+
+
+
 local U = {}
 C.Rules = U
 local DAY, WEEK = 86400, 7 * 86400
 local RED, GREY, GOLD = "|cffff4030", "|cff9d9d9d", "|cffffc54a"
 
------------------------------------------------------------------- the rules window
+
 local win
 local function window()
   if win then return win end
@@ -20,15 +20,15 @@ local function window()
     win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
     win:SetBackdropColor(0.06, 0.05, 0.04, 0.97); win:SetBackdropBorderColor(0.7, 0.2, 0.15, 1)
   end
-  win.title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); win.title:SetPoint("TOP", 0, -16)
+  win.title = C.Text(win, "OVERLAY", "GameFontNormalLarge"); win.title:SetPoint("TOP", 0, -16)
   if C.Cos then C.Cos.Font(win.title, 20, "OUTLINE") end
-  win.body = win:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); win.body:SetPoint("TOPLEFT", 22, -52); win.body:SetPoint("RIGHT", win, "RIGHT", -22, 0)
+  win.body = C.Text(win, "OVERLAY", "GameFontHighlight"); win.body:SetPoint("TOPLEFT", 22, -52); win.body:SetPoint("TOPRIGHT", -22, -52)
   win.body:SetJustifyH("LEFT"); win.body:SetJustifyV("TOP"); if win.body.SetSpacing then win.body:SetSpacing(3) end
   win.ok = CreateFrame("Button", nil, win, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(win.ok) end; win.ok:SetSize(200, 26); win.ok:SetPoint("BOTTOM", 0, 16)
   win.no = CreateFrame("Button", nil, win, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(win.no) end; win.no:SetSize(120, 26)
   return win
 end
--- (no Escape: these are read and answered)
+
 function U.Show(title, body, okText, onOk, noText, onNo)
   local w = window()
   w.title:SetText(title); w.body:SetText(body)
@@ -68,15 +68,15 @@ local TEXT = {
     .. "Each thumbs down counts toward this for exactly 7 days from when you got it.",
 }
 
------------------------------------------------------------------- watching the numbers
+
 local seen = {}
 function U.Check()
-  do return end -- 2.0: no falls below zero, no Blacklisted, no thumbs-down breakpoint: nothing to warn about
+  do return end
   if not (C.Rep and C.Rep.Mine and C.settings) then return end
   local ok, m = pcall(C.Rep.Mine)
   if not ok or not m or not m.ok then return end
   local st = C.settings
-  -- fell below zero (or the thumbs-down breakpoint did it)
+
   if (m.fell or 0) > (st.rulesFell or 0) then
     st.rulesFell = m.fell
     if m.rep < 0 then
@@ -91,7 +91,7 @@ function U.Check()
   end
   if m.black and not st.rulesBlack then st.rulesBlack = true; U.Show("Blacklisted", TEXT.black, "I understand")
   elseif not m.black then st.rulesBlack = nil end
-  -- thumbs-down warnings (positive standing only, where the breakpoint applies)
+
   if m.rep > 0 then
     if (m.bad48 or 0) >= 5 and (seen.b48 or 0) < 5 and not st.rulesWarn5 then st.rulesWarn5 = C.Now(); U.Show("Warning", TEXT.warn5) end
     if (m.bad7 or 0) >= 10 and (seen.b7 or 0) < 10 and not st.rulesWarn10 then st.rulesWarn10 = C.Now(); U.Show("Final warning", TEXT.warn10) end
@@ -100,7 +100,7 @@ function U.Check()
   if st.rulesWarn10 and C.Now() - st.rulesWarn10 > WEEK and (m.bad7 or 0) < 10 then st.rulesWarn10 = nil end
   seen.b48, seen.b7 = m.bad48, m.bad7
 end
--- a jail card the player put off ("Not now") is still there: /kina pardon
+
 function U.OfferPardon()
   local ok, m = pcall(C.Rep.Mine)
   if ok and m and m.rep < 0 and not m.jailUsed then
@@ -108,11 +108,11 @@ function U.OfferPardon()
   else C.Print("no pardon available.") end
 end
 
------------------------------------------------------------------- idle weeks
--- worked out the next time Kina is used (window opened, farm started) after 7+ days
--- with no farm on any character
+
+
+
 function U.Decay()
-  do return end -- 2.0: standing is retiring for Renown; nothing decays
+  do return end
   if not (C.Rep and C.Rep.Mine and C.Log and C.settings) then return end
   local ok, m = pcall(C.Rep.Mine)
   if not ok or not m or not m.ok or m.frozen or not m.lastFarmT then return end
@@ -128,13 +128,13 @@ function U.Decay()
   if amt ~= 0 then C.Log("decay", amt) end
 end
 
------------------------------------------------------------------- out of date
--- someone's Kina told mine it is a newer version: no XP or standing can be gained or
--- lost here until I update (a /reload checks again). Never during a farm.
--- 2.1.10 (Taylor: "exp and renown need to still be collected but not allocated if the
--- version is out of date, and as soon as it reloads to the newest version, it allocates
--- all that"): nothing is lost any more. Farms finished while out of date are held, and
--- the newest version seen is remembered across reloads, so updating is what releases them.
+
+
+
+
+
+
+
 function U.Newest()
   local b, v = C.Share and C.Share.newestBuild, C.Share and C.Share.newestVer
   local seen = C.db and C.db.newestSeen
@@ -155,18 +155,18 @@ function U.FreezeCheck()
   elseif not out and m.frozen then
     C.Log("frozen", "off")
   end
-  -- 2.1.10: up to date: forget the old "newest", and release any held farms
+
   if not out then
     if C.db and type(C.db.newestSeen) == "table" and (C.db.newestSeen.b or 0) <= (C.BUILD or 0) then C.db.newestSeen = nil end
     if C.Progress and C.Progress.CreditHeld then pcall(C.Progress.CreditHeld) end
   end
 end
 
------------------------------------------------------------------- covers
--- Blacklisted: a dark square with a blood-red X over the portrait.
--- Out of date: the same over the whole profile, with the reason in big red letters.
+
+
+
 local covers = setmetatable({}, { __mode = "k" })
-function U.Cover(parent, on, text)
+function U.Cover(parent, on, text, plain)
   local c = covers[parent]
   if not on then if c then c:Hide() end; return end
   if not c then
@@ -181,10 +181,18 @@ function U.Cover(parent, on, text)
   local s = math.min(parent:GetWidth() or 100, parent:GetHeight() or 100)
   c.x:SetSize(s * 0.95, s * 0.95)
   c.t:SetText(text or ""); c.t:SetWidth(math.max(120, (parent:GetWidth() or 400) - 40))
+  if plain then
+
+    c.x:Hide(); c.t:SetTextColor(1, 0.77, 0.29)
+    if C.Cos then C.Cos.Font(c.t, 12, "OUTLINE") end
+    c.t:SetWidth(math.max(60, (parent:GetWidth() or 200) - 12))
+    if c.t.SetWordWrap then c.t:SetWordWrap(true) end
+    c:EnableMouse(true)
+  end
   c:Show()
 end
 
------------------------------------------------------------------- when
+
 C.On("PLAYER_LOGIN", function()
   if C.After then
     C.After(8, function() pcall(U.FreezeCheck); pcall(U.Check) end)

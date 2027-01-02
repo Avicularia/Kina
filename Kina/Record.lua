@@ -1,14 +1,14 @@
--- Kina: a player's record and Kina high score (1.0.5, Taylor's mock approved Nov 16).
--- Taylor: "When I click on someone's profile, I can't see if they have any derogatory votes
--- or collections... Scarlet lost her proven rank today and I don't know why."
--- Each Kina tells others who open its user's profile (asked for, never broadcast):
---   * standing now, bad votes received (a count; never who gave them), debts that ran
---     out (count and when the last one did), what they owe now and when it's due, open
---     disputes, commends received
---   * the last 5 standing changes, each with its reason
---   * their Kina high score: the best gold-per-hour farm (15 min or longer), with its stats
--- What OTHERS owe them is never shared. All of it is what their Kina reports (unverified).
--- It travels as a hidden debt-note-style message ("T" rqr / rec): group, or the guild.
+-- Kina
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local REC = {}
 C.Record = REC
@@ -23,14 +23,14 @@ local asked = {}
 local function first(n) return C.FirstName and C.FirstName(n) or (n and n:match("^([^%s%-]+)")) end
 local function clean(s, max) s = tostring(s or ""):gsub("[|;:,=#~]", " "); return s:sub(1, max or 24) end
 
------------------------------------------------------------------- mine
--- the farm with the best gold per hour (15 minutes or longer)
+
+
 function REC.MyHighScore()
   local best, bs
   for _, s in ipairs(C.db.sessions or {}) do
-    if s.stop and s.start and (s.stop - s.start) >= 900 then
+    if s.stop and s.start and (s.stop - s.start) >= (C.FARM_MIN_SECS or 600) then
       local ok, sum = pcall(C.SessionSummary, s)
-      if ok and sum and sum.secs and sum.secs >= 900 and (sum.perHour or 0) > 0 and (not best or sum.perHour > best.perHour) then best, bs = sum, s end
+      if ok and sum and sum.secs and sum.secs >= (C.FARM_MIN_SECS or 600) and (sum.perHour or 0) > 0 and (not best or sum.perHour > best.perHour) then best, bs = sum, s end
     end
   end
   if not best then return nil end
@@ -38,10 +38,8 @@ function REC.MyHighScore()
     label = bs.label or bs.zone or "farm", t = bs.start, s = bs, group = (bs.groupN or 1) >= 2 }
 end
 
-local REASON = { lapsed = "a debt ran out", unlapsed = "a lapsed debt was cleared", farm = "group farm", pay = "paid a debt",
-  receipt = "a debt was paid to them", forgive = "forgave a debt", vouched = "commended", decay = "a week with no farms",
-  jail = "a fresh start", extend = "more time on a debt", short = "paid part of a debt", refused = "a payment refused",
-  breakpoint = "too many bad votes", vouchgave = "commended someone", tour = "finished the tour" }
+local REASON = { farm = "group farm", short = "short group farm", vouched = "commended", vouchgave = "commended someone", tour = "finished the tour" }
+local OLDKIND = { lapsed = true, unlapsed = true, pay = true, receipt = true, forgive = true, extend = true, refused = true, decay = true, jail = true, breakpoint = true }
 REC.REASON = REASON
 
 function REC.Mine()
@@ -57,7 +55,8 @@ function REC.Mine()
       if g.kind == "lapsed" then r.lapses = r.lapses + 1; r.lastLapse = g.t end
       if g.kind == "unlapsed" then r.lapses = math.max(0, r.lapses - 1) end
       local rep = math.floor((g.rep or 0) + 0.5)
-      if rep ~= 0 then ev[#ev + 1] = { t = g.t, rep = rep, kind = (g.kind == "vouched" and rep < 0) and "badvote" or g.kind } end
+
+      if rep ~= 0 and not OLDKIND[g.kind] then ev[#ev + 1] = { t = g.t, rep = rep, kind = (g.kind == "vouched" and rep < 0) and "badvote" or g.kind } end
     end
   end
   r.recent = {}
@@ -70,12 +69,12 @@ function REC.Mine()
   for _, p in ipairs(C.db.forgive and C.db.forgive.pending or {}) do if p.kind == "dsp" then r.disputes = r.disputes + 1 end end
   for _ in pairs(C.db.forgive and C.db.forgive.asks or {}) do r.disputes = r.disputes + 1 end
   r.hs = REC.MyHighScore()
-  -- 2.0: Renown (replaces standing)
+
   if C.Progress and C.Progress.State then local ok, st = pcall(C.Progress.State); if ok and st then r.renown = math.floor(st.renown or 0) end end
   return r
 end
 
--- s=stand;g=good;b=bad;l=lapses,last;o=owe,n;d=disputes;h=gph,total,secs,kills,label,t;e=t:rep:kind,...
+
 function REC.Encode(r)
   local p = {}
   p[#p + 1] = "s=" .. (r.stand < 0 and "-" or "") .. b36(r.stand)
@@ -106,7 +105,7 @@ function REC.Decode(s)
     elseif k == "h" then
       local a, b, c, d, lab, t = v:match("^(%w+),(%w+),(%w+),(%w+),([^,]*),(%w+)$")
       if a then r.hs = { gph = n36(a), total = n36(b), secs = n36(c), kills = n36(d), label = lab, t = n36(t) } end
-    elseif k == "q" then r.hsGroup = (v == "1") -- 2.0.19: high score solo / group (one letter: older Kinas skip it)
+    elseif k == "q" then r.hsGroup = (v == "1")
     elseif k == "e" then
       for t, neg, rep, kind in v:gmatch("(%w+):(%-?)(%w+):(%a+)") do
         r.recent[#r.recent + 1] = { t = n36(t), rep = (n36(rep) or 0) * (neg == "-" and -1 or 1), kind = kind }
@@ -117,7 +116,7 @@ function REC.Decode(s)
   return r
 end
 
------------------------------------------------------------------- asking and answering
+
 local function store() C.db.records = C.db.records or {}; return C.db.records end
 function REC.Request(name)
   local who = first(name)
@@ -148,18 +147,18 @@ function REC.Of(name)
   return store()[who or ""]
 end
 
------------------------------------------------------------------- wording
+
 local GOLD, GREY, GREEN, RED, ORANGE = "|cffffc54a", "|cff9d9d9d", "|cff6ee678", "|cffff5a50", "|cffff9646"
 local function day(t) return t and date and date("%b %d", t) or "?" end
 function REC.HighScoreText(r)
   if not (r and r.hs and r.hs.gph) then return GREY .. "no farm yet|r" end
-  -- 2.0.19 (Taylor): say whether it was a solo or a group farm
+
   local kind = r.hs.group == true and " (group)" or (r.hs.group == false and " (solo)" or "")
   return GOLD .. C.Money(r.hs.gph) .. "/hr|r" .. kind .. "  " .. GREY .. clean(r.hs.label, 20) .. "|r"
 end
--- 1.0.5 (Taylor: "asking their Kina" never changed): say why there's no record yet.
--- Kina 1.0.4 and older can't answer, and an answer needs them in your group or online
--- in your guild.
+
+
+
 local function verNum(v) local a, b, c = tostring(v or ""):match("^(%d+)%.(%d+)%.?(%d*)"); return a and (tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0)) or nil end
 function REC.Waiting(name)
   local who = first(name)
@@ -176,7 +175,7 @@ function REC.Summary(r, who)
   return table.concat(bits, GREY .. "  ·  |r")
 end
 
------------------------------------------------------------------- the record window
+
 function REC.Show(name)
   local who = first(name)
   local r = REC.Of(who)
@@ -189,28 +188,28 @@ function REC.Show(name)
       f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
       f:SetBackdropColor(0.07, 0.055, 0.04, 0.97); f:SetBackdropBorderColor(0.6, 0.45, 0.2)
     end
-    -- 2.0: a solid backing whatever the skin draws, so nothing behind shows through
+
     local solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
     solid:SetPoint("TOPLEFT", 4, -4); solid:SetPoint("BOTTOMRIGHT", -4, 4)
     if solid.SetColorTexture then solid:SetColorTexture(0.06, 0.05, 0.035, 1) else solid:SetTexture(0.06, 0.05, 0.035, 1) end
-    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f.title:SetPoint("TOPLEFT", 18, -16)
+    f.title = C.Text(f, "OVERLAY", "GameFontNormalLarge"); f.title:SetPoint("TOPLEFT", 18, -16)
     if C.Cos and C.Cos.Font then C.Cos.Font(f.title, 20, "") end
-    f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.sub:SetPoint("TOPLEFT", 18, -44)
+    f.sub = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); f.sub:SetPoint("TOPLEFT", 18, -44)
     f.L, f.R, f.E = {}, {}, {}
     for i = 1, 7 do
-      local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); l:SetPoint("TOPLEFT", 18, -74 - (i - 1) * 26)
-      local v = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); v:SetPoint("TOPLEFT", 190, -74 - (i - 1) * 26)
+      local l = C.Text(f, "OVERLAY", "GameFontHighlight"); l:SetPoint("TOPLEFT", 18, -74 - (i - 1) * 26)
+      local v = C.Text(f, "OVERLAY", "GameFontHighlight"); v:SetPoint("TOPLEFT", 190, -74 - (i - 1) * 26)
       f.L[i], f.R[i] = l, v
     end
-    f.eh = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); f.eh:SetPoint("TOPLEFT", 360, -74)
+    f.eh = C.Text(f, "OVERLAY", "GameFontNormal"); f.eh:SetPoint("TOPLEFT", 360, -74)
     for i = 1, 5 do
-      local e = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); e:SetPoint("TOPLEFT", 360, -100 - (i - 1) * 24); e:SetWidth(270); e:SetJustifyH("LEFT")
+      local e = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); e:SetPoint("TOPLEFT", 360, -100 - (i - 1) * 24); e:SetWidth(270); e:SetJustifyH("LEFT")
       f.E[i] = e
     end
     f.hsB = CreateFrame("Button", nil, f); f.hsB:SetSize(160, 22); f.hsB:SetPoint("TOPLEFT", f.R[7], "TOPLEFT", 0, 4)
     f.hsB:SetScript("OnClick", function() REC.ShowHighScore(f.who) end)
     f.hsB:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    f.note = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.note:SetPoint("BOTTOMLEFT", 18, 14); f.note:SetWidth(600); f.note:SetJustifyH("LEFT")
+    f.note = C.Text(f, "OVERLAY", "GameFontDisableSmall"); f.note:SetPoint("BOTTOMLEFT", 18, 14); f.note:SetWidth(600); f.note:SetJustifyH("LEFT")
     local x = CreateFrame("Button", nil, f, "UIPanelCloseButton"); x:SetPoint("TOPRIGHT", -4, -4)
     tinsert(UISpecialFrames, "KinaRecordPanel")
     REC.panel = f
@@ -237,16 +236,18 @@ function REC.Show(name)
   end
   f.hsB:SetShown(r and r.hs and true or false)
   if not f.wait then
-    f.wait = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); f.wait:SetPoint("TOPLEFT", 18, -80); f.wait:SetPoint("RIGHT", f, "RIGHT", -18, 0)
+    f.wait = C.Text(f, "OVERLAY", "GameFontHighlight"); f.wait:SetPoint("TOPLEFT", 18, -80); f.wait:SetPoint("TOPRIGHT", -18, -80)
     f.wait:SetJustifyH("LEFT"); if f.wait.SetWordWrap then f.wait:SetWordWrap(true) end
   end
   if not r then
     local head, why = REC.Waiting(who)
     f.wait:SetText(GOLD .. head:gsub("^%l", string.upper) .. "|r\n\n" .. GREY .. why .. "|r"); f.wait:Show()
   else f.wait:Hide() end
-  f.eh:SetText(r and (GOLD .. "Recent standing changes|r") or "")
+  f.eh:SetText(r and (GOLD .. "Recent changes|r") or "")
+  local recent = {}
+  for _, e in ipairs(r and r.recent or {}) do if not OLDKIND[e.kind] then recent[#recent + 1] = e end end
   for i = 1, 5 do
-    local e = r and r.recent and r.recent[i]
+    local e = recent[i]
     f.E[i]:SetText(e and string.format("%s%s|r  %s%s%d|r  %s", GREY, day(e.t), e.rep < 0 and RED or GREEN, e.rep > 0 and "+" or "", e.rep,
       e.kind == "badvote" and "a bad vote" or (REASON[e.kind] or e.kind)) or ((i == 1 and r) and (GREY .. "none yet|r") or ""))
   end
@@ -256,7 +257,7 @@ function REC.Show(name)
   if not r or not r.at or C.Now() - r.at > 60 then REC.Request(who) end
 end
 
--- their best farm, in a small window (yours opens the farm itself)
+
 function REC.ShowHighScore(name)
   local who = first(name)
   if C.IsMyChar and C.IsMyChar(who) then
@@ -275,7 +276,7 @@ function REC.ShowHighScore(name)
     GameTooltip:AddDoubleLine("Total", C.Money(hs.total or 0), 0.7, 0.7, 0.7, 1, 1, 1)
     GameTooltip:AddDoubleLine("Length", math.floor((hs.secs or 0) / 60) .. " min", 0.7, 0.7, 0.7, 1, 1, 1)
     GameTooltip:AddDoubleLine("Kills", tostring(hs.kills or 0), 0.7, 0.7, 0.7, 1, 1, 1)
-    GameTooltip:AddLine("Their best gold-per-hour farm of 15 minutes or longer, as their Kina reports it.", 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine("Their best gold-per-hour farm of 10 minutes or longer, as their Kina reports it.", 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
   else
     C.Print(string.format("%s's Kina high score: %s/hr on %s (%s): %s in %d min, %d kills.", tostring(who), C.Money(hs.gph), clean(hs.label, 20),

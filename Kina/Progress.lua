@@ -1,24 +1,24 @@
--- Kina 1.1.0: progression. Renown and Kina XP from farming: active minutes, the group's
--- gold, and gold per hour for your level. Only farms confirmed by at least one other
--- Kina count (Taylor: "solo farming does not add to your track, it must handshake with
--- at least one other Kina"). Every number comes from Season.lua.
---
---   per farm:  base   = perMinute x active minutes x pace
---              pace   = (group's loot / people) per hour / target for your level, 0.5x-3x
---              bonus  = party + streak + campfire share + track levels (all add up)
---              earned = base x (1 + bonus); each commendation later adds base x 10%
---   Quest gold, quest XP and quest items never count (they're on the widget and Ledger).
+-- Kina
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local P = {}
 C.Progress = P
 local function S() return C.Season end
 local DAY = 86400
 
------------------------------------------------------------------- state
--- per season, so a new season starts every track (and its bonus) at zero
--- 2.0.19 (Taylor: "the streak needs to never die no matter what we do, even when we go into
--- a new season"): the streak lives outside the season, in the profile itself. The first time,
--- it takes the longest streak any season held.
+
+
+
+
+
 function P.Streak()
   local d = C.db
   if type(d.streak) ~= "table" then
@@ -42,25 +42,25 @@ function P.State(id)
     C.db.prog[id] = st
   end
   st.kills = st.kills or {}; st.farms = st.farms or {}; st.best = st.best or {}
-  st.streak = P.Streak() -- (saved as a copy in each season; always rebound to the one streak)
+  st.streak = P.Streak()
   return st
 end
 
------------------------------------------------------------------- farm history
--- 2.0.19 (Taylor: "Hours farmed doesn't even make sense", "I only need one gold per hour
--- stat ... your share on your best farm"): one small line per farm, kept for good (the full
--- farms are trimmed to the last 50). Hours are clock time minus pauses, from farms of 15
--- minutes or more. Gold per hour is your own share: what you looted and were paid, per hour.
-local MINFARM = 900
+
+
+
+
+
+local MINFARM = C.FARM_MIN_SECS or 600
 function P.Hist()
   C.db.farmHist = type(C.db.farmHist) == "table" and C.db.farmHist or {}
   return C.db.farmHist
 end
--- 2.0.19 (Taylor: "On profile, on the Profession tracks I want to scroll over it and see how
--- much money I've made from that profession total. I also want this stat separated in each
--- session and searchable"): what each gathering profession brought in during a farm, from
--- its loot lines (skinned, gathered, fished, picked, opened), at today's prices. Crafting
--- isn't loot, so it has no line here.
+
+
+
+
+
 local CTX_PROF = { skin = "Skinning", fish = "Fishing", pick = "Pick Pocketing", box = "Lockpicking" }
 function P.ProfOf(e, lastNode)
   local ctx = e[5]
@@ -89,7 +89,7 @@ function P.ProfIncome(s)
   end
   return out
 end
--- every farm Kina remembers (the history keeps each farm's split): { [prof] = { total, farms, season, best, bestLabel } }
+
 function P.ProfTotals()
   local out = {}
   local since = P.SeasonStart()
@@ -126,7 +126,7 @@ function P.HistAdd(s)
   h[key] = e
   return e
 end
--- hours of farms 15+ minutes since a time: all, in a group, solo
+
 function P.Hours(since)
   local all, grp, solo = 0, 0, 0
   for _, e in pairs(P.Hist()) do
@@ -139,7 +139,7 @@ function P.Hours(since)
   return all, grp, solo
 end
 function P.SeasonStart() return (S() and S().startAt) or 0 end
--- your best share per hour this season, in gold (the banner); skip = a farm start to leave out
+
 function P.BestGph(skip)
   local best, be = 0, nil
   for _, e in pairs(P.Hist()) do
@@ -150,8 +150,8 @@ function P.BestGph(skip)
   end
   return best, be
 end
--- once: every farm still kept goes into the history, and the streak is rebuilt from the
--- days you farmed (15+ minutes) if that gives a longer one (Taylor wanted it retroactive)
+
+
 function P.HistBackfill()
   local d = C.db
   for _, s in ipairs(d.sessions or {}) do if s ~= C.session then pcall(P.HistAdd, s) end end
@@ -185,7 +185,7 @@ function P.HistBackfill()
   end
 end
 
------------------------------------------------------------------- ladders
+
 function P.Rank(renown)
   local ranks = S().ranks
   local r = 1
@@ -204,7 +204,7 @@ local function tierOf(v, tiers)
 end
 P.TierOf = tierOf
 
--- the season's card mobs (a fixed list; the hot list stands in until it's picked)
+
 function P.CardMobs()
   local s = S()
   if s.cardMobs then return s.cardMobs end
@@ -215,7 +215,7 @@ function P.CardMobs()
   return out
 end
 
--- every track: its level, its tier count, and exactly what's needed for the next tier
+
 function P.Tracks(st)
   st = st or P.State()
   local out = {}
@@ -232,7 +232,7 @@ function P.Tracks(st)
       local nx = tr.tiers[e.level + 1]
       e.next = nx and { need = nx - n, what = (nx - n == 1) and "recruit" or "recruits" } or nil
     elseif tr.id == "bond" then
-      -- the Bond system as it is (Rep.lua), with your current partner
+
       local lvl = 0
       local n = C.SeasonGuide and C.SeasonGuide.Numbers and select(2, pcall(C.SeasonGuide.Numbers))
       if type(n) == "table" and C.Rep and C.Rep.BondLevel then lvl = C.Rep.BondLevel(n.bondCU or 0) end
@@ -273,31 +273,31 @@ function P.TrackLevels(st)
   for _, e in ipairs(P.Tracks(st)) do n = n + (e.level or 0) end
   return n
 end
--- Master of Coin: every track at its top this season
+
 function P.Complete(st)
   for _, e in ipairs(P.Tracks(st)) do if not e.noMaster and ((e.of or 0) == 0 or (e.level or 0) < e.of) then return false end end
   return true
 end
 
------------------------------------------------------------------- streak
--- 2.4.2 (Taylor: "farm streak should be logins, so we can count that by the date data was
--- saved and streaks should only discontinue when data is older than 24 hours where it cuts
--- in half, and 48 hours where it resets completely"):
--- - every day you log in (on either PC) adds a day; +2% a day, max +20%
--- - k.seen = the last time this profile was saved or online
--- - away more than 24 hours: half; more than 48 hours: gone
--- - two days in a row while at half: full again
+
+
+
+
+
+
+
+
 local HALF_AFTER, GONE_AFTER = 24 * 3600, 48 * 3600
 local function dayOf(t) return math.floor((t - (C.DayOffset or 0)) / DAY) end
 local function today() return dayOf(C.Now()) end
 P.Today = today
--- older saves only kept the day: treat them as last seen at the end of that day
+
 local function seenOf(k)
   if tonumber(k.seen) then return k.seen end
   if tonumber(k.last) then return (k.last + 1) * DAY + (C.DayOffset or 0) - 1 end
 end
 P.StreakSeen = seenOf
--- one login (or a minute online) at time t
+
 function P.StreakStep(k, t)
   local seen = seenOf(k)
   if not seen then k.days, k.half, k.halfRun = 1, false, 0
@@ -327,9 +327,9 @@ function P.StreakBonus(st)
   return (k.half or away > HALF_AFTER) and b / 2 or b
 end
 function P.NoteLogin() pcall(P.StreakStep, P.Streak(), C.Now()) end
-P.NoteDay = function() end -- (farms no longer drive the streak: logins do)
--- once: rebuild the streak from every farm you've saved (any length), as logins, and keep it
--- if that's longer than what you have now (Taylor: "restore it please")
+P.NoteDay = function() end
+
+
 function P.StreakRebuild()
   local d = C.db
   if d.streakLogins then return end
@@ -351,8 +351,8 @@ function P.StreakRebuild()
   end
 end
 
------------------------------------------------------------------- during a farm
--- every minute: active (a kill, loot or gather in the last 3 minutes)? campfire on?
+
+
 local lastAct = 0
 function P.NoteActivity() lastAct = C.Now() end
 function P.HasCampfire()
@@ -382,6 +382,8 @@ function P.Tick()
   s.prog = s.prog or { act = 0, camp = 0 }
   if C.Now() - lastAct <= S().activeWindow then
     s.prog.act = s.prog.act + 1
+
+    if s.nowTogether ~= false then s.prog.tog = (s.prog.tog or 0) + 1 end
     if P.HasCampfire() then s.prog.camp = s.prog.camp + 1 end
   end
 end
@@ -392,12 +394,12 @@ for _, ev in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "LOOT_OPENED" }) do
   if C.On then C.On(ev, function() P.NoteActivity() end) end
 end
 
------------------------------------------------------------------- at the end of a farm
--- the farm's other Kinas (from its shared log); none = it doesn't count
+
+
 local function lower(s) return ((tostring(s or "")):match("^([^%-]+)") or tostring(s)):lower() end
 function P.Members(s)
   local out, seen = {}, {}
-  if not (s and s.sync and s.sync.chain) then return out, 0 end -- (2.0: was nil, which broke scoring)
+  if not (s and s.sync and s.sync.chain) then return out, 0 end
   local others = {}
   for _, ev in ipairs(s.sync.chain) do
     local o = ev.origin and lower(ev.origin)
@@ -406,14 +408,14 @@ function P.Members(s)
       others[o] = (others[o] or 0) + 1
     end
   end
-  -- handshake: another member's own Kina wrote to the log (not just a join)
+
   local me = lower(UnitName and UnitName("player") or "")
   local confirmed = 0
   for o, n in pairs(others) do if o ~= me and n >= 2 then confirmed = confirmed + 1 end end
   return out, confirmed
 end
--- 2.0.15 (Taylor: Renown is "Gold x Time x Commendations x Bond"): your Kina Partner in
--- the farm adds the bond bonus (+10%, growing to +20% with the bond)
+
+
 function P.BondBonus(members)
   local Pa = C.Pair
   if not (Pa and Pa.IsPartner and Pa.Bonus) then return 0 end
@@ -425,28 +427,37 @@ end
 function P.Score(s, level)
   local cfg = S()
   local members, confirmed = P.Members(s)
-  -- 2.0.6 (Taylor: "recheck all farms for progress enabling parameters and re-grant missed
-  -- exp/renown"): farms from the 2.0 betas, when the Kina network wasn't reaching anyone and
-  -- no shared log could form, count if you farmed them in a group and were together with
-  -- the group for at least a third of the time (Kina's own together/apart tracking).
+
+
+
+
   if confirmed < 1 and s.rescore and (s.groupN or 0) >= 2 then
     local tog, apart = s.togetherTicks or 0, s.apartTicks or 0
     if tog > 0 and tog >= (tog + apart) / 3 then confirmed = 1 end
   end
   if confirmed < 1 then return nil, "solo" end
-  -- 2.0.15 (Taylor: "we just got exp and commendations for a 13:41 farm, it shouldn't award
-  -- anything until 15 minutes"): a farm earns nothing under 15 minutes on the clock (pauses
-  -- don't count), the same line commendations use
-  if s.stop and s.start and (s.stop - s.start - (s.pausedSecs or 0)) < 900 then return nil, "short" end
+
+
+
+  if s.stop and s.start and (s.stop - s.start - (s.pausedSecs or 0)) < MINFARM then return nil, "short" end
   local mins = (s.prog and s.prog.act) or 0
   if mins < 1 then return nil, "idle" end
+
+
+
+  local togMins = s.prog and s.prog.tog
+  local paceMins = mins
+  if togMins then
+    mins = math.min(mins, togMins)
+    if mins < 1 then return nil, "apart" end
+  end
   local people = math.max(2, #members)
-  -- the whole group's loot (never quest rewards); everyone gets credit for all of it
+
   local groupLoot = (s.split and s.split.total) or (s.gview and s.gview.net) or 0
-  local perHour = groupLoot / people / (mins / 60)
-  -- 2.0 (approved Nov 21): pace compares the whole group's gold per hour with the target, the
-  -- same way everyone gets credit for every drop
-  local groupPerHour = groupLoot / (mins / 60)
+  local perHour = groupLoot / people / (paceMins / 60)
+
+
+  local groupPerHour = groupLoot / (paceMins / 60)
   local pace = groupPerHour / cfg.Target(level or (UnitLevel and UnitLevel("player")) or 1)
   pace = math.max(cfg.pace.min, math.min(cfg.pace.max, pace))
   local base = cfg.perMinute * mins * pace
@@ -462,17 +473,18 @@ function P.Score(s, level)
   local bonus = 0
   for _, v in pairs(parts) do bonus = bonus + v end
   return { base = base, bonus = bonus, parts = parts, earned = math.floor(base * (1 + bonus) + 0.5),
-    mins = mins, pace = pace, perHour = perHour, groupLoot = groupLoot, people = people,
+    mins = mins, allMins = paceMins, pace = pace, perHour = perHour, groupLoot = groupLoot, people = people,
     kills = (s.gview and s.gview.kills) or s.kills or 0 }
 end
 
--- credit one finished farm (once). Returns the score, or nil and why it didn't count.
+
+local applyPending
 function P.Credit(s, quiet)
-  -- 2.1.14: a farm just changed your numbers: tell the leaderboard soon
+
   if C.Board and C.Board.SendMine and C.After then C.After(10, function() pcall(C.Board.SendMine) end) end
   if not s or s.progCredited then return nil, "done" end
-  -- 2.1.10 (Taylor): out of date: the farm's Renown and Kina XP are kept, not added, and
-  -- added as soon as this Kina is the newest version (P.CreditHeld)
+
+
   if C.Rules and C.Rules.Outdated and C.Rules.Outdated() and not s.rescore then
     if not s.progHeld then
       s.progHeld = true
@@ -481,7 +493,7 @@ function P.Credit(s, quiet)
     end
     return nil, "held"
   end
-  -- scored at the level you farmed it (2.0.6), not the level you are now
+
   local sc, why = P.Score(s, s.maxLvl or s.lvl)
   s.progCredited = true
   if not sc then s.progWhy = why; return nil, why end
@@ -491,44 +503,44 @@ function P.Credit(s, quiet)
   st.xp = st.xp + sc.earned
   st.hours = st.hours + sc.mins / 60
   st.gold = st.gold + sc.groupLoot / 10000
-  -- card kills: the group's kills of each card mob in this farm
+
   for id, n in pairs(s.groupKills or {}) do st.kills[id] = (st.kills[id] or 0) + n end
   local ref = (s.sync and s.sync.sid) or ("t" .. tostring(s.start))
   st.farms[ref] = { base = sc.base, t = C.Now(), commends = 0 }
   pcall(applyPending, st, ref)
-  -- bests for the leaderboards
+
   st.best.perHour = math.max(st.best.perHour or 0, sc.perHour)
-  -- 2.0.19: the banner is your own share per hour on your best farm this season (in gold);
-  -- (groupGph keeps its old name in the recap: it is this farm's share per hour now)
+
+
   sc.bannerBefore = P.BestGph(s.start and math.floor(s.start))
   local he = P.HistAdd(s)
   local gph = he and (he.gph or 0) / 10000 or 0
   st.best.groupGph = math.max(sc.bannerBefore, gph)
   sc.groupGph = gph
   st.best.farm = math.max(st.best.farm or 0, sc.groupLoot)
-  -- old farm records go after 3 days (commendations come within 2)
+
   for k, f in pairs(st.farms) do if C.Now() - (f.t or 0) > 3 * DAY then st.farms[k] = nil end end
   sc.rankUp = P.Rank(st.renown) > before.rank and P.Rank(st.renown) or nil
-  sc.levelUp = nil -- 2.0.14: one ladder (Renown); the rank-up is the level-up
+  sc.levelUp = nil
   s.prog = s.prog or {}; s.prog.score = sc
-  -- 2.0.5 (Taylor: XP came in but the recap never showed): a failure is said, not hidden,
-  -- and /kina recap opens it again
+
+
   if C.FarmRecap and not quiet then
     local function show()
       local ok, e = pcall(C.FarmRecap, s, sc)
       if not ok then
         if C.LogError then C.LogError("farm recap", e) end
-        C.Print("|cffff8060the farm recap couldn't open (" .. tostring(e) .. "). /kina recap tries again; tell Claude what it says.|r")
+        C.Print("|cffff8060the farm recap couldn't open (" .. tostring(e) .. "). /kina recap tries again; if it keeps failing, please report it on the Feedback page.|r")
       end
     end
-    -- 2.5.0: a farm that ended while you were logged off is scored as you log back on: the
-    -- summary waits a few seconds so it opens over the game, not under the loading screen
+
+
     if C.loginAt and C.Now() - C.loginAt < 20 and C.After then C.After(12, show) else show() end
   end
   return sc
 end
 
--- 2.1.10: every farm held while this Kina was out of date, scored now (oldest first)
+
 function P.CreditHeld()
   if C.Rules and C.Rules.Outdated and C.Rules.Outdated() then return 0 end
   local list = {}
@@ -549,17 +561,17 @@ function P.CreditHeld()
   return total, #list
 end
 
--- a commendation for one of your farms: +10% of that farm's base
--- 2.0 (Taylor: "it only gave 10 rep and no multiplier that I can see"): each commendation
--- is +10% of that farm's Renown and Kina XP. One that arrives before your Kina has scored
--- the farm waits for it (st.pending) instead of being lost; a farm that earned nothing
--- (nobody else's Kina joined) gives nothing, and the toast says so.
+
+
+
+
+
 function P.OnCommend(ref)
   local st = P.State()
   if not ref or ref == "" then return nil, "nofarm" end
   local f = st.farms[ref]
   if not f then
-    -- was it scored and earned nothing, or not scored yet?
+
     for _, s in ipairs(C.db.sessions or {}) do
       local r = (s.sync and s.sync.sid) or ("t" .. tostring(s.start))
       if r == ref and s.progCredited then return nil, "noearn" end
@@ -573,8 +585,8 @@ function P.OnCommend(ref)
   st.renown = st.renown + add; st.xp = st.xp + add
   return add
 end
--- commendations that came before the farm was scored
-local function applyPending(st, ref)
+
+function applyPending(st, ref)
   local n = st.pending and st.pending[ref]
   if not n then return 0 end
   st.pending[ref] = nil
@@ -584,25 +596,26 @@ local function applyPending(st, ref)
   return total
 end
 
--- hooks: farm end, kills of card mobs, commendations
+
 local origEnded = C.FarmEnded
 C.FarmEnded = function(s, ...)
-  -- 2.0: an error in an older farm-end step never stops the season credit
+
   if origEnded then local ok, e = pcall(origEnded, s, ...); if not ok and C.LogError then C.LogError("farm end", e) end end
-  pcall(P.HistAdd, s) -- 2.0.19: every farm, counted or not, goes into the history
+  pcall(P.HistAdd, s)
   local ok, sc, why = pcall(P.Credit, s)
   if not ok and C.LogError then C.LogError("season credit", sc) end
-  -- no credit: say why, once, so a farm never quietly earns nothing
+
   if ok and not sc and C.Print and why ~= "done" then
     local msg = ({
       solo = "no Renown for this farm: nobody else's Kina joined it. Farms count when at least one other Kina joins (they answer the join popup).",
-      short = "no Renown for this farm: farms count from 15 minutes.",
+      short = "no Renown for this farm: farms count from 10 minutes.",
       idle = "no Renown for this farm: Kina saw no farming in it.",
+      apart = "no Renown for this farm: you and your group were never together (same zone, within 1000 yards).",
     })[why]
     if msg then C.Print(msg) end
   end
 end
--- a kill: activity, and (shared farms) the group's card-mob tally
+
 function P.NoteKill(npcId)
   P.NoteActivity()
   local s = C.session
@@ -615,7 +628,7 @@ if C.Vouch and C.Vouch.OnVouch then
   C.Vouch.OnVouch = function(from, kind, ref)
     local d = C.db.vouch and C.db.vouch.got
     local n = d and #d or 0
-    -- the toast is shown here, with what the commendation is worth in 2.0
+
     C.Vouch.quietToast = true
     local r = orig(from, kind, ref)
     C.Vouch.quietToast = nil
@@ -636,8 +649,8 @@ if C.Vouch and C.Vouch.OnVouch then
   end
 end
 
------------------------------------------------------------------- for the screens
--- big numbers stay short, so the plate never needs updating: 842g, 12.4k, 1.25m
+
+
 function P.ShortGold(g)
   g = tonumber(g) or 0
   local a = math.abs(g)
@@ -648,16 +661,16 @@ function P.ShortGold(g)
 end
 P.QCOLOR = { poor = "|cff9d9d9d", common = "|cffffffff", uncommon = "|cff1eff00", rare = "|cff0070dd",
   epic = "|cffa335ee", legendary = "|cffff8000", artifact = "|cffe6cc80" }
--- 2.0.14 (Taylor: "multiple tracks... not really any indication as to what rank is for
--- what"; chose one ladder): Kina level is gone as a separate number. Renown is the one
--- ladder; its rank is the number on the portrait ring and the title after the name.
--- A player's ring number from what their Kina shares (their season Renown), or nil.
+
+
+
+
 function P.RingOf(pr)
   if pr and pr.season and pr.season.renown then return (P.Rank(pr.season.renown)) end
   return nil
 end
--- the one Renown panel line set: bar fill (within this rank), bar label (totals),
--- and the "what it is / what's next" lines
+
+
 function P.RenownView(renown)
   local function nn(v) v = math.floor((v or 0) + 0.5); return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v) end
   local r, cur, nx = P.Rank(renown)
@@ -670,7 +683,7 @@ function P.RenownView(renown)
     or "|cff6ee678Top rank this season.|r"
   return fill, label, what, nextLine, r
 end
--- 2.0.14: hover text for your Renown (widget plate)
+
 function C.RenownTip()
   if not GameTooltip then return end
   local st = P.State()
@@ -689,7 +702,7 @@ function P.PerHour(st)
   st = st or P.State()
   return st.hours > 0.05 and st.gold / st.hours or 0
 end
--- the gold plate: gold farmed or gold per hour (the player picks; click the plate)
+
 function P.PlateText(st)
   st = st or P.State()
   local o = C.db.opts or {}
@@ -701,25 +714,25 @@ function P.TogglePlate()
   C.db.opts.platePerHour = not C.db.opts.platePerHour
   if C.Refresh then C.Refresh() end
 end
--- the bonus a farm would get right now (party counted when it happens)
+
 function P.BonusNow(st)
   st = st or P.State()
   return P.StreakBonus(st) + S().bonus.trackLevel * P.TrackLevels(st)
 end
--- the old standing ring art stands in for each rank until the season art is made
+
 P.RING_ART = { "Unproven", "Unproven", "Vouched", "Vouched", "Reliable", "Trusted", "Honored", "Revered", "Exalted", "Exalted" }
 
------------------------------------------------------------------- the farm-complete recap
--- Taylor: "give it lots of dopamine". The breakdown of what this farm earned, and a
--- fanfare flyout when it crossed a Kina level or a Renown rank.
+
+
+
 local GOLDC, GREYC, GREENC = "|cffffc54a", "|cff9d9d9d", "|cff40ff40"
 local function num(v) v = math.floor((v or 0) + 0.5); return BreakUpLargeNumbers and BreakUpLargeNumbers(v) or tostring(v) end
 local recap
 local function buildRecap()
   if recap then return recap end
-  -- 2.0.15 (Taylor: "a LOT of popups after a farm, I need them to all be in one window"):
-  -- one Farm complete window: what you earned (gold, XP, Renown and the three season
-  -- tracks), who commended you, and the commend cards for your partners, with one Done
+
+
+
   local f = CreateFrame("Frame", "KinaFarmRecap", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
   f:SetSize(640, 340); f:SetPoint("CENTER", 0, 120)
   f:SetFrameStrata("FULLSCREEN_DIALOG"); f:SetFrameLevel(120); f:SetClampedToScreen(true)
@@ -730,13 +743,13 @@ local function buildRecap()
     f:SetBackdropColor(0.05, 0.04, 0.03, 0.97); f:SetBackdropBorderColor(0.86, 0.6, 0.2, 1)
   end
   if C.Skin and C.Skin.Rivets then pcall(C.Skin.Rivets, f) end
-  -- the title on its plate
+
   local SC = C.Showcase
   f.head = SC and SC.Plate(f, "name", 300, 44)
   if f.head then f.head:SetPoint("TOP", 0, 14); f.head:SetFrameLevel(f:GetFrameLevel() + 5) end
-  f.title = (f.head or f):CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f.title:SetPoint("CENTER", f.head or f, f.head and "CENTER" or "TOP", 0, f.head and 1 or -14)
+  f.title = C.Text(f.head or f, "OVERLAY", "GameFontNormalLarge"); f.title:SetPoint("CENTER", f.head or f, f.head and "CENTER" or "TOP", 0, f.head and 1 or -14)
   if C.Cos and C.Cos.Font then C.Cos.Font(f.title, 18, "OUTLINE") end
-  f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.sub:SetPoint("TOP", 0, -36)
+  f.sub = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); f.sub:SetPoint("TOP", 0, -36)
   local function panel(x, y, w, h, title)
     local p = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
     p:SetPoint("TOPLEFT", x, y); p:SetSize(w, h)
@@ -744,50 +757,50 @@ local function buildRecap()
       p:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
       p:SetBackdropColor(0.1, 0.075, 0.045, 0.95); p:SetBackdropBorderColor(0.55, 0.4, 0.15, 1)
     end
-    p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal"); p.title:SetPoint("TOPLEFT", 10, -8); p.title:SetText(GOLDC .. title .. "|r")
+    p.title = C.Text(p, "OVERLAY", "GameFontNormal"); p.title:SetPoint("TOPLEFT", 10, -8); p.title:SetText(GOLDC .. title .. "|r")
     return p
   end
-  -- what you earned
+
   f.earn = panel(14, -54, 384, 272, "What you earned")
   f.rows = {}
   for i = 1, 4 do
     local y = -28 - (i - 1) * 24
     local ic = f.earn:CreateTexture(nil, "ARTWORK"); ic:SetSize(18, 18); ic:SetPoint("TOPLEFT", 10, y + 2)
-    local l = f.earn:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); l:SetPoint("TOPLEFT", 34, y); l:SetJustifyH("LEFT")
-    local r = f.earn:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); r:SetPoint("TOPRIGHT", -10, y); r:SetJustifyH("RIGHT")
+    local l = C.Text(f.earn, "OVERLAY", "GameFontHighlight"); l:SetPoint("TOPLEFT", 34, y); l:SetJustifyH("LEFT")
+    local r = C.Text(f.earn, "OVERLAY", "GameFontHighlight"); r:SetPoint("TOPRIGHT", -10, y); r:SetJustifyH("RIGHT")
     f.rows[i] = { l, r, ic }
   end
-  f.why = f.earn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.why:SetPoint("TOPLEFT", 34, -122); f.why:SetPoint("RIGHT", -10, 0); f.why:SetJustifyH("LEFT")
-  -- 2.1.5: two lines at most (a third ran into the Renown bar)
+  f.why = C.Text(f.earn, "OVERLAY", "GameFontDisableSmall"); f.why:SetPoint("TOPLEFT", 34, -122); f.why:SetPoint("TOPRIGHT", -10, -122); f.why:SetJustifyH("LEFT")
+
   if f.why.SetMaxLines then f.why:SetMaxLines(2) end
   local sep = f.earn:CreateTexture(nil, "ARTWORK"); sep:SetColorTexture(0.55, 0.4, 0.15, 0.6); sep:SetHeight(1); sep:SetPoint("TOPLEFT", 10, -150); sep:SetPoint("TOPRIGHT", -10, -150)
   f.tracks = {}
   for i = 1, 3 do
     local y = -158 - (i - 1) * 37
-    local l = f.earn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); l:SetPoint("TOPLEFT", 10, y); l:SetJustifyH("LEFT")
-    local r = f.earn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r:SetPoint("TOPRIGHT", -10, y); r:SetJustifyH("RIGHT")
+    local l = C.Text(f.earn, "OVERLAY", "GameFontHighlightSmall"); l:SetPoint("TOPLEFT", 10, y); l:SetJustifyH("LEFT")
+    local r = C.Text(f.earn, "OVERLAY", "GameFontHighlightSmall"); r:SetPoint("TOPRIGHT", -10, y); r:SetJustifyH("RIGHT")
     local bg = f.earn:CreateTexture(nil, "ARTWORK"); bg:SetColorTexture(0, 0, 0, 0.9); bg:SetPoint("TOPLEFT", 10, y - 15); bg:SetPoint("TOPRIGHT", -10, y - 15); bg:SetHeight(8)
     local fill = f.earn:CreateTexture(nil, "ARTWORK", nil, 1); fill:SetPoint("TOPLEFT", bg, "TOPLEFT"); fill:SetHeight(8)
-    local n = f.earn:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); n:SetPoint("TOPLEFT", bg, "BOTTOMLEFT", 0, -2); n:SetJustifyH("LEFT")
+    local n = C.Text(f.earn, "OVERLAY", "GameFontDisableSmall"); n:SetPoint("TOPLEFT", bg, "BOTTOMLEFT", 0, -2); n:SetJustifyH("LEFT")
     f.tracks[i] = { l = l, r = r, bg = bg, fill = fill, n = n }
   end
-  -- who commended you
+
   f.got = panel(410, -54, 216, 272, "You were commended")
-  f.gotText = f.got:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.gotText:SetPoint("TOPLEFT", 10, -30); f.gotText:SetPoint("RIGHT", -10, 0)
+  f.gotText = C.Text(f.got, "OVERLAY", "GameFontHighlightSmall"); f.gotText:SetPoint("TOPLEFT", 10, -30); f.gotText:SetPoint("TOPRIGHT", -10, -30)
   f.gotText:SetJustifyH("LEFT"); f.gotText:SetJustifyV("TOP"); f.gotText:SetSpacing(4)
   f.gotLines = {}
-  -- the commend cards dock under both panels (Vouch.lua)
+
   f.slot = CreateFrame("Frame", nil, f); f.slot:SetPoint("TOPLEFT", 14, -332); f.slot:SetPoint("TOPRIGHT", -14, -332); f.slot:SetHeight(1)
-  f.banner = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f.banner:SetPoint("TOP", f.sub, "BOTTOM", 0, -2)
+  f.banner = C.Text(f, "OVERLAY", "GameFontNormalLarge"); f.banner:SetPoint("TOP", f.sub, "BOTTOM", 0, -2)
   local ok = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); ok:SetSize(130, 26); ok:SetPoint("BOTTOM", 0, 12); ok:SetText("Done")
   if C.Skin then C.Skin.Button(ok) end
-  f.doneNote = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.doneNote:SetPoint("BOTTOM", ok, "TOP", 0, 3)
+  f.doneNote = C.Text(f, "OVERLAY", "GameFontDisableSmall"); f.doneNote:SetPoint("BOTTOM", ok, "TOP", 0, 3)
   ok:SetScript("OnClick", function() f:Hide() end)
   f:SetScript("OnHide", function(self)
     if self.docked then local d = self.docked; self.docked = nil; d:Hide() end
     self.gotLines = {}
   end)
-  -- (no Escape: when commend cards are in it, Done is what closes them)
+
   f:Hide()
   recap = f
   return f
@@ -797,7 +810,7 @@ local function relayoutRecap(f)
   f:SetHeight(340 + extra + (f.docked and 18 or 22))
   f.doneNote:SetText(f.docked and "Done locks your commendations for this farm." or "")
 end
--- a commendation for you, while the window is open: listed in it instead of a toast
+
 function C.RecapCommended(from, kindName, bad, add, why)
   local f = recap
   if not (f and f:IsShown()) then return false end
@@ -807,7 +820,7 @@ function C.RecapCommended(from, kindName, bad, add, why)
   f.gotText:SetText(table.concat(f.gotLines, "\n"))
   return true
 end
--- the commend window (Vouch.lua) docks inside this one when it's open
+
 function C.RecapDock(pop)
   local f = recap
   if not (f and f:IsShown() and pop) then return false end
@@ -824,7 +837,7 @@ function C.RecapDock(pop)
   relayoutRecap(f)
   return true
 end
--- the last scored farm's recap again
+
 function P.ShowLastRecap()
   for _, s in ipairs(C.db.sessions or {}) do
     if s.prog and s.prog.score then return C.FarmRecap(s, s.prog.score) end
@@ -839,7 +852,7 @@ function C.FarmRecap(s, sc)
     local n = (tostring(who):match("^([^%-%s]+)")) or who
     if n ~= (UnitName and UnitName("player")) then mates[#mates + 1] = n end
   end
-  f.sub:SetText((s and s.label or "Farm") .. "  ·  " .. string.format("%d h %02d m", math.floor(sc.mins / 60), sc.mins % 60)
+  f.sub:SetText((s and s.label or "Farm") .. "  ·  " .. string.format("%d h %02d m", math.floor((sc.allMins or sc.mins) / 60), (sc.allMins or sc.mins) % 60)
     .. (#mates > 0 and ("  ·  with " .. table.concat(mates, ", ")) or ""))
   local quest = s and s.money and s.money.quest or 0
   local p = sc.parts
@@ -849,20 +862,20 @@ function C.FarmRecap(s, sc)
   local xph = C.GameXPPerHour and C.GameXPPerHour(s)
   local ICON = { "Interface\\Icons\\INV_Misc_Coin_02", "Interface\\Icons\\Spell_Holy_SurgeOfLight", "Interface\\Icons\\INV_Misc_Note_02", "Interface\\Icons\\INV_Misc_Coin_17" }
   local rows = {
-    { "Gold  |cff9d9d9dthe whole group|r", GREENC .. "+" .. money(sc.groupLoot) .. "|r  |cff9d9d9d" .. money(sc.groupLoot / math.max(sc.mins / 60, 0.25)) .. "/h|r" },
+    { "Gold  |cff9d9d9dthe whole group|r", GREENC .. "+" .. money(sc.groupLoot) .. "|r  |cff9d9d9d" .. money(sc.groupLoot / math.max((sc.allMins or sc.mins) / 60, 0.25)) .. "/h|r" },
     { "Character XP", GREENC .. "+" .. num(xp) .. "|r" .. (xph and ("  |cff9d9d9d" .. num(xph) .. "/h|r") or "") },
-    { GOLDC .. "Renown|r", GREENC .. "+" .. num(sc.earned) .. "|r" },
+    { GOLDC .. "Renown|r", GREENC .. "+" .. num(sc.earned) .. "|r" .. ((sc.allMins and sc.allMins > sc.mins) and string.format("  |cff9d9d9dtogether %d of %d min|r", sc.mins, sc.allMins) or "") },
     { GREYC .. "Quest gold (not counted)|r", GREYC .. (quest > 0 and money(quest) or "-") .. "|r" },
   }
   for i, row in ipairs(f.rows) do row[1]:SetText(rows[i][1]); row[2]:SetText(rows[i][2]); row[3]:SetTexture(ICON[i]) end
-  -- 2.1.5: only the bonuses you got, so it fits in two lines
+
   local got = {}
   for _, b in ipairs({ { "party", p.party }, { "streak", p.streak }, { "campfire", p.campfire }, { "bond", p.bond }, { "tracks", p.tracks } }) do
     if (b[2] or 0) > 0 then got[#got + 1] = b[1] .. " " .. pct(b[2]) end
   end
   f.why:SetText(string.format("%d active min x pace %.1f · bonuses %s%s · +10%% per commendation",
     sc.mins, sc.pace, pct(sc.bonus), #got > 0 and (" (" .. table.concat(got, ", ") .. ")") or ""))
-  -- the three tracks, after this farm
+
   local st = P.State()
   local function setTrack(i, label, fillFrac, right, note, r, g, b)
     local t = f.tracks[i]
@@ -897,8 +910,7 @@ function C.FarmRecap(s, sc)
   C.Print(string.format("farm complete: +%s Renown (%d min, pace x%.1f, bonus +%d%%).", num(sc.earned), sc.mins, sc.pace, math.floor(sc.bonus * 100 + 0.5)))
 end
 
--- 1.1.0 (Taylor: no debts): once, clear anything still queued about debts. Splits stay in
--- the farm logs as information; nobody owes anybody.
+
 if C.On then C.On("PLAYER_LOGIN", function()
   local d = C.db
   if not d or d.debtsRetired then return end
@@ -907,9 +919,9 @@ if C.On then C.On("PLAYER_LOGIN", function()
   if d.share then d.share.courier = {} end
 end) end
 
--- 2.0 (Taylor: "it reset all of us back to level 1"): the Kina level you earned before 2.0
--- carries into Season 1. Once per profile: your season XP starts at the start of the level
--- you had (Kina level I to XX maps to 1 to 20). Never lowers anything.
+
+
+
 function P.CarryOldLevel()
   local d = C.db
   if not d or d.levelCarried or not (C.Rep and C.Rep.Mine) then return end
@@ -922,12 +934,12 @@ function P.CarryOldLevel()
   if (st.xp or 0) < at then st.xp = at end
   if lv > 1 then C.Print(string.format("|cffffc54aKina 2.0:|r your Kina level %d carries into Season 1.", lv)) end
 end
--- 2.0.6: once per profile, every 2.0 farm that never got its Kina XP and Renown (the
--- network wasn't reaching anyone, or a crash said "solo") is scored again under the rules
--- above and paid, with any commendations waiting for it. A farm that already earned is
--- never paid twice (it has a score). 2.0 farms are the ones with season activity (prog).
--- 2.0.15b (Taylor: "The banner didn't update from my past farms"): the banner's best gold
--- per hour is worked out once from every farm this season already scored
+
+
+
+
+
+
 function P.BackfillBanner()
   local d = C.db
   if not d or d.bannerFilled then return end
@@ -936,8 +948,8 @@ function P.BackfillBanner()
   local best = st.best.groupGph or 0
   for _, s in ipairs(d.sessions or {}) do
     local sc = type(s.prog) == "table" and s.prog.score
-    if type(sc) == "table" and sc.groupLoot and sc.mins and sc.mins >= 15 and (s.start or 0) >= since then
-      best = math.max(best, (sc.groupLoot / 10000) / math.max(sc.mins / 60, 0.25))
+    if type(sc) == "table" and sc.groupLoot and sc.mins and sc.mins >= MINFARM / 60 and (s.start or 0) >= since then
+      best = math.max(best, (sc.groupLoot / 10000) / math.max((sc.allMins or sc.mins) / 60, 0.25))
     end
   end
   st.best.groupGph = best
@@ -968,11 +980,11 @@ end
 if C.On then C.On("PLAYER_LOGIN", function()
   local function go() pcall(P.CarryOldLevel); pcall(P.Rescore); pcall(P.BackfillBanner); pcall(P.HistBackfill); pcall(P.CreditHeld) end
   if C.After then C.After(3, go) else go() end
-  -- the login counts after the other PC's save is read in (Sync reads at 3 seconds), so a
-  -- PC swap continues the streak instead of seeing this PC's old save
+
+
   local function login() pcall(P.StreakRebuild); P.NoteLogin() end
   if C.After then C.After(6, login) else login() end
-  -- every minute online keeps it fresh (and a session past midnight counts the new day)
+
   if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60, function() P.NoteLogin() end) end
 end) end
 if C.On then C.On("PLAYER_LOGOUT", function() P.NoteLogin() end) end

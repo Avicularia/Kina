@@ -1,34 +1,34 @@
--- Kina: deal economics. One model ranks every opportunity on every page:
--- not ROI alone, but what a trade puts in your pocket for the cash, time and risk.
---
--- Deposits: a listing's deposit is a share of the item's VENDOR price. Forever's
--- deposits measured 4.7% / 18.8% / 56.4% for 2h / 8h / 24h; at your request Kina
--- caps the share at 5% for every duration. An item with no
--- vendor price costs nothing to list (0%): the only risk is waiting.
---
--- Sell-through: every full scan is compared with the one before. Cheap listings
--- that vanished between scans were (mostly) bought: units per hour = demand.
---
--- Confidence: the chance that ALL the units of a deal (or all the materials a
--- disenchant flip produces) sell before relisting deposits (or a falling price)
--- eat the profit. You get about half the demand while you're the cheapest.
---
--- Expected profit = units x profit - deposits lost on relists - one trade overhead
--- (what ~2 minutes of your time is worth). Score = expected x confidence, faster
--- sales first. Everything is calculated at every scan; filters only hide rows.
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local E = {}
 C.Econ = E
 local floor, max, min, exp, log, sqrt = math.floor, math.max, math.min, math.exp, math.log, math.sqrt
 
-local DUR_HOURS = { 2, 8, 24 } -- Forever auction durations (confirmed in game, Oct 16)
-local DEFAULT_RATIO = { 0.047, 0.05, 0.05 }    -- 2h measured 4.7%; 8h/24h capped (see above)
-local MAX_RATIO = 0.05                          -- deposits never counted above 5% of vendor price
--- longest you're willing to wait for everything to sell (Settings, default 3 days)
-local function HORIZON() return math.max(0.5, C.settings.maxWaitDays or 3) * 24 end
-local SHARE = 0.5                               -- your share of the buyers while cheapest
+local DUR_HOURS = { 2, 8, 24 }
+local DEFAULT_RATIO = { 0.047, 0.05, 0.05 }
+local MAX_RATIO = 0.05
 
------------------------------------------------------------------- inputs
+local function HORIZON() return math.max(0.5, C.settings.maxWaitDays or 3) * 24 end
+local SHARE = 0.5
+
+
 function E.GoldPerHour()
   local sum, n = 0, 0
   for i = 1, min(10, #C.db.sessions) do
@@ -40,7 +40,7 @@ function E.GoldPerHour()
   return 40 * L * L, false
 end
 
--- Copper a single trade must clear to be worth doing (Settings: Min profit per trade).
+
 function E.Overhead()
   local fixed = C.settings.minProfit
   if fixed and fixed >= 0 then return fixed end
@@ -50,18 +50,15 @@ end
 function E.Duration() return C.settings.postDuration or 1 end
 function E.DurationHours() return DUR_HOURS[E.Duration()] or 2 end
 
--- Deposit share of the vendor price for a posting duration (never above 5%).
+
 function E.DepositRatio(dur)
   dur = dur or E.Duration()
   local mine = C.db.depositRatio and C.db.depositRatio[dur]
   if mine then return math.min(mine, MAX_RATIO), "measured, max 5%" end
-  local ff = rawget(_G, "ForeverForgeAuctionDB")
-  local r = type(ff) == "table" and type(ff.depositRatio) == "table" and ff.depositRatio[dur]
-  if type(r) == "number" and r > 0 then return math.min(r, MAX_RATIO), "ForeverForge, max 5%" end
   return math.min(DEFAULT_RATIO[dur] or MAX_RATIO, MAX_RATIO), "default, max 5%"
 end
 
--- Deposit (copper) to list `qty` of an item once, at your posting duration.
+
 function E.DepositFor(id, qty)
   local r = C.Item(id)
   local vend = r and r.vend or 0
@@ -69,8 +66,8 @@ function E.DepositFor(id, qty)
   return floor(vend * E.DepositRatio() * (qty or 1) + 0.5)
 end
 
--- Measure the deposit share at the AH from something in your bags (same method as
--- ForeverForge): CalculateItemDeposit / vendor price, for each duration.
+
+
 local function measure()
   local AH = C_AuctionHouse
   if not (AH and AH.CalculateItemDeposit and ItemLocation and C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerNumSlots) then return end
@@ -94,28 +91,28 @@ local function measure()
 end
 C.On("AUCTION_HOUSE_SHOW", function() C.After(1, function() pcall(measure) end) end)
 
--- Units per hour the market buys (from scan-to-scan sell-through), or an estimate.
+
 function E.Velocity(id)
   local v = C.market.vel and C.market.vel[id]
   if v and (v.n or 0) >= 2 then return max(v.v, 0.002), true end
-  -- estimate from the book: gear sells about one piece a day per few listed,
-  -- stackables faster. Labelled "~" wherever it is used.
+
+
   local mi = C.MarketItem(id)
   local r = C.Item(id)
   local gear = C.IsGear(r)
   local q = (mi and mi.q) or 0
-  -- (conservative: ~6% of listed gear and ~12% of listed stackables sell per day)
+
   if gear then return max(0.01, min(0.25, q * 0.06 / 24)), false end
   return max(0.02, min(10, q * 0.12 / 24)), false
 end
 
------------------------------------------------------------------- probability
--- P(Poisson(mean) >= n)
+
+
 local function atLeast(n, mean)
   if n <= 0 then return 1 end
   if mean <= 0 then return 0 end
   if mean > 200 or n > 400 then
-    -- normal approximation with continuity correction
+
     local z = (n - 0.5 - mean) / sqrt(mean)
     local t = 1 / (1 + 0.2316419 * math.abs(z))
     local d = 0.3989423 * exp(-z * z / 2)
@@ -129,8 +126,8 @@ local function atLeast(n, mean)
 end
 E._atLeast = atLeast
 
--- How long profit survives while you wait: with a deposit, each expired listing
--- costs that deposit per unsold unit; with none, only a falling price hurts.
+
+
 local function horizon(id, margin, depUnit, price)
   local hrs = E.DurationHours()
   local h
@@ -148,10 +145,10 @@ local function horizon(id, margin, depUnit, price)
   return min(h, HORIZON())
 end
 
--- Price volatility from the last scans of the item (Market.lua keeps up to 10 scan
--- prices per item): per-hour drift and spread of the log price, plus the swing
--- (high - low) / average over those scans. Falls back to daily history, then to a
--- cautious 15%-a-day guess.
+
+
+
+
 function E.Volatility(id)
   local pts = {}
   local ticks = C.market.ticks and C.market.ticks[id]
@@ -160,7 +157,7 @@ function E.Volatility(id)
   else
     local h = C.market.history and C.market.history[id]
     if h then
-      for d, p in pairs(h) do local v = p[2] or p[1]; if v and v > 0 then pts[#pts + 1] = { d * 86400, v } end end
+      for d, p in pairs(h) do local v = p[1]; if v and v > 0 then pts[#pts + 1] = { d * 86400, v } end end
       table.sort(pts, function(a, b) return a[1] < b[1] end)
     end
   end
@@ -174,12 +171,12 @@ function E.Volatility(id)
   for _, p in ipairs(pts) do hi = max(hi, p[2]); lo = min(lo, p[2]); avg = avg + p[2] / #pts end
   local mu = sum / hrs
   local sigma = sqrt(max(0, sq / hrs - mu * mu * (hrs / (#pts - 1))))
-  -- a short history understates risk: never trust less than 3%/day
+
   sigma = max(sigma, 0.03 / sqrt(24))
   return sigma, mu, #pts, (hi - lo) / avg, true
 end
 
--- Standard normal CDF
+
 local function phi(z)
   local t = 1 / (1 + 0.2316419 * math.abs(z))
   local d = 0.3989423 * exp(-z * z / 2)
@@ -187,8 +184,8 @@ local function phi(z)
   return z > 0 and 1 - p or p
 end
 
--- Chance the AVERAGE price you get while selling over `hours` stays above break-even
--- (price - margin), given the item's volatility and drift.
+
+
 function E.PriceRisk(id, margin, price, hours)
   if not price or price <= 0 then return 1 end
   if margin <= 0 then return 0 end
@@ -196,13 +193,13 @@ function E.PriceRisk(id, margin, price, hours)
   local sigma, mu = E.Volatility(id)
   local T = max(0.5, hours or 1)
   local cushion = log(price / (price - margin))
-  local spread = sigma * sqrt(T / 3) -- average of a random walk over T
+  local spread = sigma * sqrt(T / 3)
   return phi((cushion + mu * T / 2) / max(1e-6, spread))
 end
 
--- Confidence that `n` units of `id` sell AND stay profitable: enough buyers within
--- the time the profit lasts, times the chance the price doesn't fall through your
--- break-even while you sell them. Also: hours to sell out, demand measured?, deposit.
+
+
+
 function E.Confidence(id, n, margin, price)
   if n <= 0 then return 1, 0, true, 0, 1, 1 end
   local v, measured = E.Velocity(id)
@@ -215,18 +212,18 @@ function E.Confidence(id, n, margin, price)
   return demand * priceOK, sellOut, measured, depUnit, demand, priceOK
 end
 
--- Confidence you require before Kina recommends a quantity (Settings).
+
 function E.Target() return (C.settings.minConfidence or 75) / 100 end
 
------------------------------------------------------------------- resale
--- Where a unit bought now can be relisted, and why (one rule for the Deals tab,
--- the detail panel and the tooltip):
---   1. ignore asking prices: anything above 3x the third-cheapest price tier
---   2. the next real competitor = the first tier above the cheapest that has
---      depth (2+ units for gear, 10% of the book for stackables), not a lone ask
---   3. list just under it, never above the 7-day median, and for gear never more
---      than 2x the cheapest listing (a bigger gap is usually a fantasy price)
--- Returns net (after the 5% cut), target, explanation; nil when there is no market.
+
+
+
+
+
+
+
+
+
 function E.ResaleTarget(id)
   local mi = C.MarketItem(id)
   if not (mi and mi.m and mi.l and #mi.l >= 2) then return nil, nil, "fewer than two price tiers listed" end
@@ -243,23 +240,23 @@ function E.ResaleTarget(id)
     if depth >= need then target = p - 1; why = string.format("next real price %s (%d listed)", C.Money(p), depth); break end
   end
   if not target then return nil, nil, "no second price with real depth (only lone asking prices)" end
-  local wk = C.WeekMedian(id)
-  if wk and wk < target then target = wk; why = why .. ", capped at the 7-day median" end
+  local wk = C.WeekAvg(id)
+  if wk and wk < target then target = wk; why = why .. ", capped at the week's average" end
   if gear and target > mi.m * 2 then target = mi.m * 2; why = why .. string.format(", capped at 2x the cheapest (%s)", C.Money(mi.m)) end
   if target <= mi.m then return nil, nil, "no gap between the cheapest and the next price" end
   return floor(target * (1 - C.settings.ahCut)), target, why
 end
 function E.ResaleNet(id) local net, target = E.ResaleTarget(id); return net, target end
 
--- Rough hours to sell one unit (used by Vendor and Crafts tabs).
+
 function E.SellTime(id, price)
   local v = E.Velocity(id)
   local hours = min(72, 1 / max(0.01, v * SHARE))
   return hours, max(0.25, min(0.95, 1 - hours / 96))
 end
 
------------------------------------------------------------------- evaluation
--- Simple form used by the Vendor and Crafts tabs.
+
+
 function E.Evaluate(e)
   local units = max(1, e.units or 1)
   local cost, sell = e.cost or 0, e.sell or 0
@@ -275,10 +272,10 @@ function E.Evaluate(e)
   return e
 end
 
------------------------------------------------------------------- deals
--- Gear sells as whole auctions: a price step of q items in n auctions is bought in lots
--- of q/n, so a cap never splits one. Trade goods on Forever's AH are commodities, bought
--- by quantity (cheapest units first), so those can be split.
+
+
+
+
 local wholeLots = false
 local function lotsFor(id) local r = id and C.Item(id); wholeLots = (r and C.IsGear(r)) and true or false end
 local function stepsUnder(ladder, limit, cap)
@@ -302,24 +299,24 @@ local function sortedCopy(...)
   return out
 end
 
--- Finish a deal: confidence, deposits, cash needed, expected profit, score.
--- d.outputs = list of { id, qty, unitPrice } that must sell on the AH (nil = vendor)
+
+
 local function finish(d)
   local units, profit = d.units, d.sell - d.cost
   d.profit = profit
   d.roi = d.cost > 0 and profit / d.cost or nil
   d.capital = floor(d.cost * units + 0.5)
   local conf, hours, measured, depUp, depLost = 1, 0, true, 0, 0
-  local frac = d.sell > 0 and max(0, profit) / d.sell or 0 -- share of each sale that is profit
+  local frac = d.sell > 0 and max(0, profit) / d.sell or 0
   for _, o in ipairs(d.outputs or {}) do
     local qty = max(1, floor(o.qty + 0.5))
     local margin = o.price * frac
     local c, h, m, depUnit, dem, pr = E.Confidence(o.id, qty, margin, o.price)
     conf = conf * c; hours = max(hours, h); measured = measured and m
     d.demand = (d.demand or 1) * dem; d.priceOK = (d.priceOK or 1) * pr
-    local depAll = E.DepositFor(o.id, qty) -- stacks: the deposit is on the whole quantity
+    local depAll = E.DepositFor(o.id, qty)
     depUp = depUp + depAll
-    -- the average unit waits half the sell-out time: listings that expire meanwhile
+
     local relists = max(0, floor((h / 2) / E.DurationHours()))
     depLost = depLost + depAll * relists
   end
@@ -331,22 +328,22 @@ local function finish(d)
   d.overhead = E.Overhead()
   d.expected = floor(profit * units - depLost - d.overhead)
   d.worth = d.expected > 0 and conf >= E.Target() * 0.999
-  -- passive = nothing (or next to nothing: under 1% of the profit) lost if it sits unsold
+
   d.passive = profit > 0 and (depUp == 0 or depUp < 0.01 * profit * units)
   d.score = d.expected * conf / (1 + hours / 48)
-  -- passive: no deposit risk, so only profit and the chance it sells within your wait count
+
   d.passiveScore = d.expected * conf
   d.short = d.cash > ((GetMoney and GetMoney()) or math.huge)
   return d
 end
 
--- Each deal = buy EVERY listing up to its "max price each" (still >= 10% profit per
--- item after the cut): Max each / Units / Buy cost are exactly the sniper settings.
--- passiveMode: only no-deposit deals, as many units as your gold pays for.
------------------------------------------------------------------- fake prices
--- Listings far above an item's real market (RMT / bot gold transfers, "just in
--- case" asks) are ignored everywhere: above 10x the third-cheapest price tier, or
--- above 20x what a vendor pays. Returns the cap (copper) or nil.
+
+
+
+
+
+
+
 function E.PriceCap(id, ladder)
   local mi = ladder and { l = ladder } or C.MarketItem(id)
   local L = mi and mi.l
@@ -364,9 +361,9 @@ function E.CleanLadder(id, ladder)
   return out
 end
 
------------------------------------------------------------------- "now" prices
--- What a material sells for right now: just under its cheapest real listing, after
--- the 5% cut. Only for materials with a real book (3+ listings); otherwise nil.
+
+
+
 function E.MatNow(id)
   local mi = C.MarketItem(id)
   if not (mi and mi.m and (mi.n or 0) >= 3) then return nil end
@@ -375,7 +372,7 @@ function E.MatNow(id)
   return math.floor(math.max(1, L[1][1] - 1) * (1 - C.settings.ahCut))
 end
 
--- Disenchant value at today's material prices (no history, no forecasts).
+
 function E.DEValueNow(id)
   local outs = C.DEOutcomes(id)
   if not outs then return nil end
@@ -393,12 +390,12 @@ function E.DEValueNow(id)
   return math.floor(ev), mats
 end
 
------------------------------------------------------------------- deals (now)
--- Deals = trades you can check against prices on screen right now:
---   AH->Vendor  buy listings a merchant pays more for (sold the moment you visit one)
---   Disenchant  buy gear, disenchant, sell the materials just under their cheapest
---               listing today
--- No forecasts, no "sells in", no confidence: those need history (Investments tab).
+
+
+
+
+
+
 local function finishNow(d)
   d.profit = d.sell - d.cost
   d.roi = d.cost > 0 and d.profit / d.cost or nil
@@ -415,11 +412,11 @@ local function finishNow(d)
   return d
 end
 
------------------------------------------------------------------- guardian
--- Small samples: a disenchant deal can be profitable on AVERAGE only because of a
--- rare drop (a 5% shard). Buy 20 and you may never see it. Guardian = the chance
--- you end up with less gold than you paid, for a given number bought, from the
--- disenchant odds and the material amounts at today's prices.
+
+
+
+
+
 local function deValues(id)
   local outs = C.DEOutcomes(id, true)
   if not outs then return nil end
@@ -443,7 +440,7 @@ local function deValues(id)
   return list
 end
 
--- { [n] = chance of losing money when you buy the cheapest n } for each n in ns
+
 function E.LossChance(id, ladder, maxEach, ns)
   local vals = deValues(id)
   if not vals or #ns == 0 then return nil end
@@ -452,7 +449,7 @@ function E.LossChance(id, ladder, maxEach, ns)
   for _, x in ipairs(vals) do mu = mu + x.p * x.v; m2 = m2 + x.p * x.v * x.v; if x.v > vmax then vmax = x.v end end
   if vmax <= 0 then return nil end
   local var = max(0, m2 - mu * mu)
-  -- (the odds for n bought use the average price of the cheapest n, lots or not)
+
   local function costOf(n)
     local u, c = 0, 0
     for _, step in ipairs(ladder or {}) do
@@ -464,10 +461,10 @@ function E.LossChance(id, ladder, maxEach, ns)
   end
   local res, need = {}, {}
   for _, n in ipairs(ns) do need[n] = true end
-  -- exact (value buckets) up to 60 items, normal approximation beyond
+
   local exactTo = min(ns[#ns], 60)
-  -- buckets of w copper; each result is split between the two nearest buckets so
-  -- the average stays exact (rounding a common 6s dust to 0 made the odds look awful)
+
+
   local w = max(1, exactTo * vmax / 400)
   local steps = {}
   for _, x in ipairs(vals) do
@@ -505,13 +502,13 @@ function E.LossChance(id, ladder, maxEach, ns)
   return res
 end
 
--- How many you can pay for with the gold on you (cheapest first, up to maxEach)
+
 local function affordable(ladder, maxEach, gold)
   local n, spent = 0, 0
   for _, step in ipairs(ladder or {}) do
     if step[1] > maxEach then break end
     local take = min(step[2], floor((gold - spent) / step[1]))
-    if take < step[2] and wholeLots then -- whole auctions only (gear)
+    if take < step[2] and wholeLots then
       local lot = math.max(1, math.ceil(step[2] / math.max(1, step[3] or 1)))
       take = floor(take / lot) * lot
     end
@@ -542,10 +539,7 @@ function E.NowDealsUncached(passiveMode)
   local out = {}
   local canDE = C.CanDisenchantAny and C.CanDisenchantAny()
   local gold = (GetMoney and GetMoney()) or math.huge
-  -- a finished Quick scan newer than the full scan: listings it no longer sees were
-  -- bought; anything cheaper than the full scan saw is new
-  local Q = C.market.quick
-  local fresh = Q and Q.complete and (Q.t or 0) > (C.market.scanTime or 0) and Q.items or nil
+  local fresh = nil
   local vendorDone = {}
   local function add(d, ladder, maxEach, cap)
     lotsFor(d.id)
@@ -570,9 +564,9 @@ function E.NowDealsUncached(passiveMode)
     d.ladder = ladder
     out[#out + 1] = finishNow(d)
   end
-  for id, own in pairs(C.market.items) do
+  for id, own in C.Listed() do
     local mi = C.MarketItem(id) or own
-    -- a partner's newer scan from an older Kina has no listings: use your own for those
+
     if not (mi.l and mi.l[1]) and not mi.sl and own.l and own.l[1] then mi = own end
     local r = C.Item(id)
     local v, how = C.VendorPrice(id, true)
@@ -584,8 +578,8 @@ function E.NowDealsUncached(passiveMode)
       local ev, mats = E.DEValueNow(id)
       if ev and ev > 0 then
         local maxEach = floor(ev / 1.1)
-        -- today's prices only hold for about as many materials as are listed today:
-        -- never more disenchants than would double any material's listed quantity
+
+
         local cap, limiting = math.huge, nil
         for mat, per in pairs(mats) do
           local listed = (C.MarketItem(mat) or {}).q or 0
@@ -607,7 +601,7 @@ function E.NowDealsUncached(passiveMode)
       end
     end
   end
-  -- new listings under vendor price that only the Quick scan has seen
+
   for id, e in pairs(fresh or {}) do
     if not vendorDone[id] and e.m then
       local v, how = C.VendorPrice(id, true)
@@ -621,7 +615,7 @@ function E.NowDealsUncached(passiveMode)
   local kept = {}
   local skill = C.DisenchantSkill and C.DisenchantSkill() or 0
   for _, d in ipairs(out) do
-    -- your enchanter can't disenchant it yet: listed greyed at the bottom, not advised
+
     guard(d, gold)
     if d.loss then
       d.score = d.expected * (1 - d.loss)
@@ -631,7 +625,6 @@ function E.NowDealsUncached(passiveMode)
       d.tooHigh = true; d.worth = false; d.score = d.expected - 1e12
     end
     local _, who, t = C.MarketItem(d.id)
-    if d.quick and C.market.quick then t, who = C.market.quick.t, nil end
     d.priceAge = t and floor((now - t) / 60) or nil
     d.priceFrom = who
     d.stale = d.priceAge and d.priceAge > 20
@@ -641,9 +634,9 @@ function E.NowDealsUncached(passiveMode)
   return kept
 end
 
------------------------------------------------------------------- investments
--- Investments need history: an item qualifies only after Kina has seen it on
--- enough days and scans AND has seen listings actually sell (vanish) between scans.
+
+
+
 function E.DataStatus(id)
   local days = 0
   for _ in pairs(C.market.history[id] or {}) do days = days + 1 end
@@ -659,7 +652,7 @@ local function cached(name, fn, passiveMode)
   local key = table.concat({ name, tostring(passiveMode), tostring(C.market.scanTime), tostring(C.settings.minConfidence),
     tostring(C.settings.maxWaitDays), tostring(C.settings.postDuration), tostring(C.settings.deFriend),
     tostring(C.settings.minProfit), tostring(C.settings.investDays), tostring(C.settings.investScans),
-    tostring(GetMoney and floor(GetMoney() / 10000)), tostring(C.market.quick and C.market.quick.t), tostring(C.settings.dealAfford), tostring(C.settings.matLowest), tostring(C.settings.deMine) }, "|")
+    tostring(GetMoney and floor(GetMoney() / 10000)), tostring(C.settings.dealAfford), tostring(C.settings.deMine) }, "|")
   local now = GetTime and GetTime() or 0
   local c = cache[name .. tostring(passiveMode)]
   if c and c.key == key and now - c.t < 20 then return c.rows end
@@ -678,7 +671,7 @@ function E.InvestUncached(passiveMode)
   local function add(d, ladder, maxEach, cap)
     lotsFor(d.id)
     if passiveMode or C.settings.dealAfford then
-      -- spend what you have: units capped by gold
+
       local all, allCost = stepsUnder(ladder, maxEach, cap)
       if allCost > gold and all > 0 then cap = max(1, floor(all * gold / allCost)) end
     end
@@ -693,8 +686,8 @@ function E.InvestUncached(passiveMode)
       if outputsFor then e.outputs = outputsFor(units) end
       return finish(e)
     end
-    -- the most units that still reach the confidence you require (binary search;
-    -- confidence only falls as the quantity grows)
+
+
     local best = at(all)
     if best.confidence < E.Target() and all > 1 then
       local lo, hi = 1, all
@@ -707,18 +700,18 @@ function E.InvestUncached(passiveMode)
           if e.confidence >= E.Target() then lo, best = mid, e else hi = mid end
         end
       else
-        best = first -- not even one meets the target: shown greyed, as not worth it
+        best = first
       end
     end
     best.available = all
     best.availableCost = select(2, stepsUnder(ladder, maxEach, all))
     out[#out + 1] = best
   end
-  for id, own in pairs(C.market.items) do
+  for id, own in C.Listed() do
     local mi = C.MarketItem(id) or own
     local r = C.Item(id)
     local gear = C.IsGear(r)
-    -- resale under the going rate: only items with enough history and seen sales
+
     if mi.m and (mi.n or 0) >= 5 and mi.l and #mi.l >= 2 and E.DataStatus(id) then
       local net, target, why = E.ResaleTarget(id)
       if net and target then
@@ -728,7 +721,7 @@ function E.InvestUncached(passiveMode)
       end
     end
   end
-  -- merchant -> AH (merchant stock; sell into ~10% of what is listed)
+
   if C.VendorFlips then
     for _, f in ipairs(C.VendorFlips()) do
       if E.DataStatus(f.id) then
@@ -745,7 +738,7 @@ function E.InvestUncached(passiveMode)
   end
   local kept = {}
   for _, d in ipairs(out) do
-    -- "old" = the prices this row uses (yours or a party member's scan) are 20+ min old
+
     local _, who, t = C.MarketItem(d.id)
     d.priceAge = t and math.floor((C.Now() - t) / 60) or age
     d.priceFrom = who
@@ -757,7 +750,7 @@ function E.InvestUncached(passiveMode)
   return kept
 end
 
--- "now", "40m", "6h", "3d"
+
 function E.Hours(h)
   if not h or h <= 0.05 then return "now" end
   if h < 1 then return floor(h * 60) .. "m" end
@@ -765,5 +758,5 @@ function E.Hours(h)
   return floor(h / 24 + 0.5) .. "d"
 end
 
--- old name, kept for any caller: deposit per unit of a generic listing
+
 function E.Deposit() return 0 end

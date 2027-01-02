@@ -1,17 +1,17 @@
--- Kina feedback (1.0.6, Taylor): players write to the developer from Help > Feedback (or
--- /kina feedback); the developer answers in their own Feedback inbox. Conversations are
--- threads kept on both sides.
---  * a message waits on the writer's PC until the other side is online, then goes as
---    invisible addon messages (Net.lua), never chat; it's marked delivered when the other
---    side's Kina confirms it
---  * the player's Kina says "I'm here" to the developer when it hears they're online, so
---    the developer's Kina can deliver replies (it only ever sends to someone just heard)
---  * an answer gives a toast and a red dot on Help until it's read
--- Messages (prefix KinaNet, to one character):
---   F|tid|seq|part|total|text   a player's message (in pieces)
---   R|tid|seq|part|total|text   the developer's reply
---   K|tid|seq|who               "got it" (who: F or R, whose message)
---   H|n                         a player with threads says hello to the developer
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local FB = {}
 C.Feedback = FB
@@ -30,7 +30,7 @@ local function newId()
   for _ = 1, 6 do s = s .. string.char(96 + math.random(1, 26)) end
   return s
 end
--- a thread: { id, with (the other side), msgs = { {mine, t, text, sent, got} }, unread, done }
+
 local function thread(id, with)
   local d = db()
   local key = (with and (with:lower() .. ":") or "") .. id
@@ -43,7 +43,7 @@ function FB.Threads()
   local out = {}
   for _, t in pairs(db().threads) do out[#out + 1] = t end
   table.sort(out, function(a, b)
-    -- 2.5.21: resolved threads sink below the open ones
+
     if (a.done and true or false) ~= (b.done and true or false) then return not a.done end
     if ((a.unread or 0) > 0) ~= ((b.unread or 0) > 0) then return (a.unread or 0) > 0 end
     local la, lb = a.msgs[#a.msgs], b.msgs[#b.msgs]
@@ -51,8 +51,8 @@ function FB.Threads()
   end)
   return out
 end
--- 2.5.21 (Taylor: "a way to mark feedback / requests as resolved"): resolved or reopened,
--- with the time, so Kina Sync keeps whichever happened last on either PC
+
+
 function FB.SetResolved(t, on)
   if not t then return end
   t.done = on and true or nil
@@ -70,14 +70,14 @@ function FB.Unread()
   return n
 end
 
------------------------------------------------------------------- sending
+
 local function pieces(text)
   local out = {}
   for i = 1, #text, PART do out[#out + 1] = text:sub(i, i + PART - 1) end
   if #out == 0 then out[1] = "" end
   return out
 end
--- send a message's pieces to `to` (who must have been heard from just now)
+
 local function deliver(kind, t, seq, m, to)
   local ps = pieces(m.text)
   for i, p in ipairs(ps) do
@@ -86,12 +86,12 @@ local function deliver(kind, t, seq, m, to)
   m.tries = (m.tries or 0) + 1; m.lastTry = C.Now()
   return true
 end
--- 2.1.14 (Taylor: "The people I need this to work for will never meet me or be in a
--- group"): a player's message is also posted to the network (Net.lua N.Post): every Kina
--- keeps a copy and hands it to the developer when it next hears them, so it arrives even
--- if the writer and the developer are never online together. The developer's answer goes
--- out on the network channel, addressed to the player, every 15 minutes until their Kina
--- says it got it.
+
+
+
+
+
+
 local function post(t, seq, m)
   local Nt = N()
   if not (Nt and Nt.Post) or m.posted then return end
@@ -114,7 +114,7 @@ function FB.PostDelivered(id)
   local t = d.threads[x.tid] or (x.with and d.threads[tostring(x.with):lower() .. ":" .. x.tid])
   local m = t and t.msgs[x.seq]
   if m and m.mine then
-    -- every piece delivered?
+
     for _, pid in ipairs(m.posted or {}) do if d.postOf[pid] then return end end
     m.got = true
     if C.Refresh then C.Refresh() end
@@ -132,7 +132,7 @@ local function answerOnChannel(t, seq, m)
     local msg = string.format("RT|%s|R|%s|%d|%d|%d|%s", Nt.Short(t.with), t.id, seq, i, #ps, p)
     if #msg <= 255 then Nt.BroadcastBulk(msg) end
   end
-  -- and carried by the network, for when they're offline now (once)
+
   if not m.posted and Nt.Post then
     m.posted = {}
     for i, p in ipairs(ps) do
@@ -142,7 +142,7 @@ local function answerOnChannel(t, seq, m)
   end
   m.tries = (m.tries or 0) + 1; m.lastTry = m.lastTry or C.Now()
 end
--- anything waiting that can go now
+
 function FB.Flush()
   local Nt = N()
   if not Nt then return end
@@ -164,8 +164,8 @@ function FB.Flush()
     end
   end
 end
--- 2.1.14 (Taylor: "Feedback never came though"): say where a message of yours is, not just
--- "waiting": what it's waiting for, so a screenshot tells us what went wrong
+
+
 function FB.Status(m, t)
   if not m.mine then return "" end
   if m.got then return "|cff3fd03fdelivered|r" end
@@ -183,7 +183,7 @@ function FB.Status(m, t)
   if tries == 0 then return "|cffffc54asending...|r" end
   return string.format("|cffffc54asent %d time%s, waiting for their Kina to confirm|r", tries, tries == 1 and "" or "s")
 end
--- /kina feedback check: where feedback stands, for a screenshot
+
 function FB.Check()
   local Nt = N()
   local P = function(s) C.Print(s, true) end
@@ -208,7 +208,7 @@ function FB.Check()
   if waiting == 0 then P("  nothing waiting to send") end
   FB.Flush()
 end
--- a new message: a player starts or continues a thread; the developer answers one
+
 function FB.Write(text, t)
   text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
   if text == "" then return nil, "write something first" end
@@ -219,30 +219,30 @@ function FB.Write(text, t)
     t = thread(newId(), nil)
   end
   table.insert(t.msgs, { mine = true, t = C.Now(), text = text })
-  if t.done then t.done = nil; t.doneT = C.Now() end -- 2.5.21: writing again reopens it
+  if t.done then t.done = nil; t.doneT = C.Now() end
   FB.Flush()
-  -- 2.1.10 (Taylor: "when the send button is pressed, the network needs to immediately
-  -- send out the message to me if it can find me on the network"): not heard from the
-  -- developer lately: ask the network now (Q). The developer's Kina answers at once with
-  -- "online" (O), and the message goes the moment that arrives (OnDevOnline -> Flush).
+
+
+
+
   local Nt = N()
   if Nt and not Nt.IAmDeveloper() and not Nt.DevOnline() and Nt.Broadcast then
     Nt.Broadcast("Q|1")
-    if Nt.ToGroup then Nt.ToGroup("Q|1") end -- 2.1.13: and your group, in case the channel can't reach
+    if Nt.ToGroup then Nt.ToGroup("Q|1") end
   end
   return t
 end
--- 2.1.10: a message arriving plays the whisper sound
+
 local function ding()
   if C.Volume and C.Volume() == 0 then return end
   if PlaySound and SOUNDKIT then pcall(PlaySound, SOUNDKIT.TELL_MESSAGE or 3081, "Master") end
 end
 FB.Ding = ding
 
------------------------------------------------------------------- muting
--- 1.0.7 (Taylor): the developer can mute someone misusing feedback for 7 or 30 days, or
--- ban them. The developer's Kina drops their messages (and tells their Kina, so it stops
--- trying and their window says so). The developer's Kina is what enforces it.
+
+
+
+
 function FB.MuteOf(name)
   local m = db().mutes and db().mutes[tostring(name):lower()]
   if not m then return nil end
@@ -273,7 +273,7 @@ function FB.Unmute(name)
   C.Print(tostring(name) .. " can send feedback again.")
   if C.Refresh then C.Refresh() end
 end
--- you (a player): muted by the developer?
+
 function FB.MyMute()
   local u = db().mutedUntil
   if u == nil then return nil end
@@ -281,10 +281,10 @@ function FB.MyMute()
   return u
 end
 
------------------------------------------------------------------- receiving
+
 local partial = {}
 local function assemble(from, f)
-  -- f: kind, tid, seq, part, total, text...
+
   local tid, seq, part, total = f[2], tonumber(f[3]), tonumber(f[4]), tonumber(f[5])
   if not (tid and seq and part and total) or total > 10 then return nil end
   local text = table.concat(f, "|", 6)
@@ -297,45 +297,45 @@ local function assemble(from, f)
   return tid, seq, full
 end
 local receive
-function FB._Receive(...) return receive(...) end -- (tests)
+function FB._Receive(...) return receive(...) end
 receive = function(from, f, kind)
   local tid, seq, text = assemble(from, f)
   if not tid then return end
   local Nt = N()
-  -- the developer files a thread under the player; a player under its own id
+
   local t
   if kind == "F" then
     if not Nt.IAmDeveloper() then return end
     if FB.MuteOf(from) then
-      -- muted or banned: dropped; their Kina is told, and stops sending it
+
       Nt.TellAny(from, string.format("K|%s|%d|%s", tid, seq, kind)); tellMuted(from)
       return
     end
-    -- (2.1.14: a message can come straight from them or carried by the network, under
-    -- "Name" or "Name Surname": one thread either way)
+
+
     local first = tostring(from):lower():match("^(%S+)")
     for _, x in pairs(db().threads) do
       if x.id == tid and x.with and tostring(x.with):lower():match("^(%S+)") == first then t = x; break end
     end
     t = t or thread(tid, from)
   else
-    if not Nt.IsDeveloper(from) then return end -- only the developer answers
+    if not Nt.IsDeveloper(from) then return end
     t = db().threads[tid] or thread(tid, nil)
   end
   t.got = t.got or {}
   local mark = kind .. seq
   if not t.got[mark] then
     t.got[mark] = true
-    -- 2.2.2 (Taylor, Dec 4: messages arriving out of order is "a big problem"): carried messages
-    -- and their confirmations can arrive in any order, and a thread is shown by arrival time. A
-    -- message that turns up after a later one from the same side now sits before it.
+
+
+
     local m = { mine = false, t = C.Now(), text = text, from = from, seq = seq }
     for _, o in ipairs(t.msgs) do
       if not o.mine and o.seq and o.seq > seq and (o.t or 0) <= m.t then m.t = (o.t or 0) - 0.001 end
     end
     table.insert(t.msgs, m)
     t.unread = (t.unread or 0) + 1
-    if t.done then t.done = nil; t.doneT = C.Now() end -- a new message reopens a resolved thread
+    if t.done then t.done = nil; t.doneT = C.Now() end
     ding()
     if C.Toast and C.Toast.Notice then
       if kind == "R" then C.Toast.Notice("The developer answered your feedback", "Help > Feedback")
@@ -345,7 +345,7 @@ receive = function(from, f, kind)
       or ("|cffffc54anew feedback from " .. from .. ".|r Help > Feedback."))
   end
   Nt.TellAny(from, string.format("K|%s|%d|%s", tid, seq, kind))
-  -- 2.1.14: and carried by the network, for when they're not reachable now
+
   if Nt.Post and not Nt.Heard(from) then Nt.Post(kind == "F" and from or "@dev", string.format("K|%s|%d|%s", tid, seq, kind)) end
   if C.Refresh then C.Refresh() end
 end
@@ -353,7 +353,7 @@ local function got(from, f)
   local tid, seq, whose = f[2], tonumber(f[3]), f[4]
   local d = db()
   local t = d.threads[tid] or d.threads[from:lower() .. ":" .. tostring(tid)]
-  if not t then -- (2.1.14: "Name" or "Name Surname")
+  if not t then
     local first = tostring(from):lower():match("^(%S+)")
     for _, x in pairs(d.threads) do
       if x.id == tid and x.with and tostring(x.with):lower():match("^(%S+)") == first then t = x; break end
@@ -366,17 +366,17 @@ local function hello(from)
   if N().IAmDeveloper() then FB.Flush() end
 end
 function FB.OnDevOnline(name)
-  -- tell the developer we're here, so replies can come; then send what's waiting
+
   local any = next(db().threads) ~= nil
   if any then N().TellAny(name, "H|1") end
   FB.Flush()
 end
 function FB.MarkRead(t) if t then t.unread = 0; if C.Refresh then C.Refresh() end end end
 
--- 1.0.6 (Taylor): the feedback lives in the shared Drive folder (it's in Kina's saved file
--- there), so Claude can read it and write reply drafts into FeedbackDrafts.lua. A draft
--- shows in your reply box, marked as Claude's; nothing goes out until you press Reply.
--- Drafts are keyed by thread ("player:threadid") and by the message count they answer.
+
+
+
+
 local function threadKey(t) return ((t.with and (t.with:lower() .. ":")) or "") .. t.id end
 FB.ThreadKey = threadKey
 function FB.Draft(t)
@@ -385,7 +385,7 @@ function FB.Draft(t)
   if not (d and d.text) then return nil end
   local used = db().draftsUsed or {}
   if used[threadKey(t)] == (d.at or #t.msgs) then return nil end
-  if d.at and d.at ~= #t.msgs then return nil end -- written for an older state of the thread
+  if d.at and d.at ~= #t.msgs then return nil end
   return d.text
 end
 function FB.DraftUsed(t)
@@ -401,7 +401,7 @@ C.After(0, function()
   if not Nt then return end
   Nt.On("F", function(from, f) receive(from, f, "F") end)
   Nt.On("R", function(from, f) receive(from, f, "R") end)
-  -- 2.1.14: the developer's answer, on the network channel, addressed to one player
+
   Nt.On("RT", function(from, f, raw)
     local to = f[2]
     if not (to and Nt.IsDeveloper(from)) then return end
@@ -413,7 +413,7 @@ C.After(0, function()
   Nt.On("K", got)
   Nt.On("H", hello)
   Nt.On("M", function(from, f)
-    if not Nt.IsDeveloper(from) then return end -- only the developer mutes
+    if not Nt.IsDeveloper(from) then return end
     local u = tonumber(f[2])
     if not u then return end
     db().mutedUntil = (u >= 0) and u or nil
@@ -423,7 +423,7 @@ C.After(0, function()
 end)
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60, function() pcall(FB.Flush) end) end
 
------------------------------------------------------------------- the page (Help > Feedback)
+
 local page
 local sel
 local function fmtTime(t) return date and date("%b %d %H:%M", t) or tostring(t) end
@@ -436,7 +436,7 @@ local function build(parent)
   for i = 1, 8 do
     local b = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(b) end
     b:SetSize(170, 22); b:SetPoint("TOPLEFT", 0, -30 - (i - 1) * 26)
-    -- 2.2.2: the label stays inside the button (it spilled out both sides), the full first line on hover
+
     local fs = b.GetFontString and b:GetFontString()
     if fs then fs:ClearAllPoints(); fs:SetPoint("LEFT", b, "LEFT", 8, 0); fs:SetPoint("RIGHT", b, "RIGHT", -8, 0); fs:SetJustifyH("LEFT")
       if fs.SetWordWrap then fs:SetWordWrap(false) end end
@@ -455,8 +455,8 @@ local function build(parent)
   page.new = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(page.new) end
   page.new:SetSize(170, 24); page.new:SetPoint("TOPLEFT", 0, -30 - 8 * 26 - 6); page.new:SetText("New message")
   page.new:SetScript("OnClick", function() sel = nil; FB.Draw() end)
-  -- 2.2.2 (Taylor: "feature breaking"): the conversation ran down under the reply box and buttons.
-  -- Now it scrolls in its own area above the reply box, opening at the newest message.
+
+
   local sf = CreateFrame("ScrollFrame", "KinaFeedbackScroll", page, "UIPanelScrollFrameTemplate")
   sf:SetPoint("TOPLEFT", page, "TOPLEFT", 190, -30); sf:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -28, 148)
   local content = CreateFrame("Frame", nil, sf); content:SetSize(1, 1); sf:SetScrollChild(content)
@@ -495,12 +495,12 @@ local function build(parent)
     GameTooltip:Show()
   end)
   page.done:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-  -- 2.5.21: resolved threads stay out of the list until you ask for them
+
   page.showDone = CreateFrame("Button", nil, page, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(page.showDone) end
   page.showDone:SetSize(170, 22)
   page.showDone:SetScript("OnClick", function() page.withDone = not page.withDone; FB.Draw() end)
   page.count = C.Text(page, "OVERLAY", "GameFontDisableSmall"); page.count:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 190, 14)
-  -- 1.0.7: mute / ban the player in this thread
+
   page.mute = {}
   local opts = { { "Mute 7 days", 7 }, { "Mute 30 days", 30 }, { "Ban", false }, { "Unmute", "un" } }
   for i, o in ipairs(opts) do
@@ -552,9 +552,9 @@ function FB.Draw()
   end
   if sel then
     for _, m in ipairs(sel.msgs) do
-      -- 2.2.3 (Taylor: "it's marking Grey as the developer"): a message is only labelled
-      -- "The developer" when it really came from a developer; anyone else shows by name
-      -- (a developer's threads, read on a character that isn't on the developer list)
+
+
+
       local fromDev = not m.from or (Nt.IsDeveloper and Nt.IsDeveloper(m.from))
       local who = m.mine and "|cffffc54aYou|r" or ((dev or not fromDev) and ("|cff78beff" .. (m.from or sel.with or "?") .. "|r") or "|cffff9933The developer|r")
       local state = m.mine and (" " .. FB.Status(m, sel)) or ""
@@ -573,9 +573,9 @@ function FB.Draw()
   page.content:SetHeight(math.max(1, (page.view:GetStringHeight() or 0) + 8))
   local sf = page.scroll
   local function toEnd() if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end; sf:SetVerticalScroll(sf:GetVerticalScrollRange() or 0) end
-  -- 2.2.3 (Taylor: "the scroll wheel keeps resetting ... it randomly moves the chat back
-  -- up"): the page redraws every few seconds (statuses, the online check); only a new
-  -- thread or a new message jumps to the newest. Otherwise it stays where you scrolled.
+
+
+
   local n = sel and #sel.msgs or 0
   if sel ~= page.shownSel or n ~= page.shownN then
     page.shownSel, page.shownN = sel, n
@@ -585,13 +585,13 @@ function FB.Draw()
     if sf.UpdateScrollChildRect then pcall(sf.UpdateScrollChildRect, sf) end
     pcall(sf.SetVerticalScroll, sf, math.min(keep, sf:GetVerticalScrollRange() or keep))
   end
-  -- Claude's draft for this thread, into the reply box once (you edit or send it)
+
   local draft = dev and sel and FB.Draft(sel)
   if draft and page.draftFor ~= sel then
     page.draftFor = sel; page.fromDraft = true
     page.edit:SetText(draft)
   elseif not draft then page.fromDraft = page.fromDraft and page.draftFor == sel or nil end
-  page.draftNote:SetText(page.fromDraft and "|cff78beffDraft from Claude: edit it, then Reply.|r" or "")
+  page.draftNote:SetText(page.fromDraft and "|cff78beffA drafted reply: edit it, then Reply.|r" or "")
   page.discard:SetShown(page.fromDraft and true or false)
   page.edit:SetShown(not (dev and not sel)); page.send:SetShown(not (dev and not sel))
   local muted = dev and sel and sel.with and FB.MuteOf(sel.with)
@@ -602,7 +602,7 @@ function FB.Draw()
   if muted then page.status:SetText("|cffff5050" .. sel.with .. " is " .. muteText(muted.untilT) .. ".|r Their messages are dropped.") end
   if not dev and FB.MyMute() then page.status:SetText("|cffff5050You're " .. muteText(FB.MyMute()) .. ".|r") end
 end
--- Help shows it as a page (returns the height it uses)
+
 function FB.Show(child, w)
   if not page then build(child) end
   page:SetParent(child); page:ClearAllPoints(); page:SetPoint("TOPLEFT", child, "TOPLEFT", 0, 0); page:SetSize(w, 420)
@@ -612,7 +612,7 @@ function FB.Show(child, w)
 end
 function FB.Hide() if page then page:Hide() end end
 
------------------------------------------------------------------- the red dot on Help
+
 local dot
 local function badge()
   local u = C.ui
@@ -621,12 +621,12 @@ local function badge()
   if not dot then
     dot = CreateFrame("Frame", nil, b); dot:SetSize(14, 14); dot:SetPoint("TOPRIGHT", b, "TOPRIGHT", 4, 4)
     local t = dot:CreateTexture(nil, "OVERLAY"); t:SetAllPoints(); t:SetColorTexture(0.9, 0.12, 0.1, 1)
-    dot.n = dot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); dot.n:SetPoint("CENTER")
+    dot.n = C.Text(dot, "OVERLAY", "GameFontHighlightSmall"); dot.n:SetPoint("CENTER")
   end
   local n = FB.Unread()
   dot.n:SetText(n > 9 and "9+" or tostring(n))
   dot:SetShown(n > 0)
-  -- 1.0.7 (Taylor): the widget's Kina button pulses green while a message waits
+
   local w = rawget(_G, "KinaWidget")
   local kb = w and w.kinaBtn
   if kb then
@@ -644,7 +644,7 @@ local function badge()
     kb.fbGlow:SetShown(n > 0)
     if kb.fbAnim then if n > 0 then if not kb.fbAnim:IsPlaying() then kb.fbAnim:Play() end else kb.fbAnim:Stop() end end
   end
-  -- 1.0.7: the bottom-bar Feedback button
+
   local fb = u.feedbackButton
   if fb then
     local dev = C.Net and C.Net.IAmDeveloper()
@@ -657,15 +657,15 @@ end
 FB.Badge = badge
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(2, function() pcall(badge); pcall(FB.Draw); pcall(FB.DrawPop) end) end
 
------------------------------------------------------------------- the feedback window
--- 1.0.6 (Taylor, approved mock): a player clicks the developer's badge (top of the Kina
--- window) and this opens: the developer's portrait with their cosmetics, "Online now",
--- the conversation as bubbles, and a box to write in with Bug / Idea / Request / Other.
--- The developer's own click opens their inbox (Help > Feedback) instead.
+
+
+
+
+
 local pop
 local TAGS = { "Bug", "Idea", "Request", "Other" }
 local GOLD, BLUE, GREEN, MUTED = "|cffffc54a", "|cff78b4ff", "|cff3fd03f", "|cff9d9d9d"
--- every message between you and the developer, oldest first
+
 local function conversation()
   local out = {}
   for _, t in pairs(db().threads) do
@@ -674,7 +674,7 @@ local function conversation()
   table.sort(out, function(a, b) return (a.t or 0) < (b.t or 0) end)
   return out
 end
--- the thread new messages go to: your latest, unless it's over a week old
+
 local function currentThread()
   local best
   for _, t in pairs(db().threads) do
@@ -689,9 +689,9 @@ end
 local function bubbleFrame(parent)
   local b = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
   if b.SetBackdrop then b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 }) end
-  b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); b.text:SetPoint("TOPLEFT", 10, -8); b.text:SetJustifyH("LEFT")
+  b.text = C.Text(b, "OVERLAY", "GameFontHighlight"); b.text:SetPoint("TOPLEFT", 10, -8); b.text:SetJustifyH("LEFT")
   if b.text.SetWordWrap then b.text:SetWordWrap(true) end
-  b.meta = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); b.meta:SetPoint("BOTTOMRIGHT", -8, 5)
+  b.meta = C.Text(b, "OVERLAY", "GameFontDisableSmall"); b.meta:SetPoint("BOTTOMRIGHT", -8, 5)
   b.face = CreateFrame("Frame", nil, parent); b.face:SetSize(30, 30)
   b.faceTex = b.face:CreateTexture(nil, "ARTWORK"); b.faceTex:SetAllPoints()
   b.faceTex:SetTexture("Interface\\AddOns\\Kina\\Media\\KinaLogo")
@@ -706,40 +706,41 @@ local function buildPop()
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     f:SetBackdropColor(0.08, 0.06, 0.045, 0.98); f:SetBackdropBorderColor(0.85, 0.63, 0.24)
   end
-  -- header glow behind the portrait
+
   local glow = f:CreateTexture(nil, "BACKGROUND", nil, 2); glow:SetSize(260, 260); glow:SetPoint("CENTER", f, "TOPLEFT", 78, -78)
   glow:SetTexture("Interface\\AddOns\\Kina\\Media\\Cos\\fx_rays"); glow:SetBlendMode("ADD"); glow:SetVertexColor(1, 0.75, 0.35, 0.28)
-  -- the developer's portrait, with their cosmetics
+
   f.pbox = CreateFrame("Frame", nil, f); f.pbox:SetSize(84, 84); f.pbox:SetPoint("TOPLEFT", 36, -36)
   f.ptex = f.pbox:CreateTexture(nil, "ARTWORK")
   if C.Cos and C.Cos.Portrait then local ok, o = pcall(C.Cos.Portrait, f.pbox, f.ptex, { model = true }); if ok then f.cos = o end end
-  f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f.name:SetPoint("TOPLEFT", f.pbox, "TOPRIGHT", 34, 4)
+  f.name = C.Text(f, "OVERLAY", "GameFontNormalLarge"); f.name:SetPoint("TOPLEFT", f.pbox, "TOPRIGHT", 34, 4)
   if C.Cos and C.Cos.Font then C.Cos.Font(f.name, 24, "OUTLINE") end
-  f.titles = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.titles:SetPoint("TOPLEFT", f.name, "BOTTOMLEFT", 0, -4)
+  f.titles = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); f.titles:SetPoint("TOPLEFT", f.name, "BOTTOMLEFT", 0, -4)
   f.pill = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil); f.pill:SetSize(112, 22); f.pill:SetPoint("TOPLEFT", f.titles, "BOTTOMLEFT", 0, -8)
   if f.pill.SetBackdrop then f.pill:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
     f.pill:SetBackdropColor(0.08, 0.24, 0.11, 1); f.pill:SetBackdropBorderColor(0.31, 0.86, 0.39, 1) end
   local dot = f.pill:CreateTexture(nil, "OVERLAY"); dot:SetSize(10, 10); dot:SetPoint("LEFT", 8, 0); dot:SetTexture("Interface\\COMMON\\Indicator-Green")
-  f.pillText = f.pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.pillText:SetPoint("LEFT", dot, "RIGHT", 5, 0)
-  f.invite = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); f.invite:SetPoint("TOPLEFT", f.pill, "BOTTOMLEFT", 0, -8); f.invite:SetPoint("RIGHT", f, "RIGHT", -20, 0)
+  f.pillText = C.Text(f.pill, "OVERLAY", "GameFontHighlightSmall"); f.pillText:SetPoint("LEFT", dot, "RIGHT", 5, 0)
+  f.invite = C.Text(f, "OVERLAY", "GameFontHighlightSmall"); f.invite:SetPoint("TOPLEFT", f.pill, "BOTTOMLEFT", 0, -8); f.invite:SetWidth(f:GetWidth() - 176)
   f.invite:SetJustifyH("LEFT"); f.invite:SetText("|cffe8d6a0Bugs, ideas, requests: I read every one and answer here.|r")
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", -4, -4)
+    if C.Skin and C.Skin.CornerX then C.Skin.CornerX(f, close) end
   local line1 = f:CreateTexture(nil, "ARTWORK"); line1:SetHeight(1); line1:SetPoint("TOPLEFT", 16, -152); line1:SetPoint("TOPRIGHT", -16, -152); line1:SetColorTexture(0.55, 0.41, 0.18, 1)
-  -- the conversation
-  f.head = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); f.head:SetPoint("TOPLEFT", 20, -162)
+
+  f.head = C.Text(f, "OVERLAY", "GameFontNormal"); f.head:SetPoint("TOPLEFT", 20, -162)
   if C.Cos and C.Cos.Font then C.Cos.Font(f.head, 15, "") end
   f.head:SetText(GOLD .. "Your messages|r")
-  f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.sub:SetPoint("TOPRIGHT", -22, -166)
+  f.sub = C.Text(f, "OVERLAY", "GameFontDisableSmall"); f.sub:SetPoint("TOPRIGHT", -22, -166)
   local sf = CreateFrame("ScrollFrame", "KinaFeedbackPopScroll", f, "UIPanelScrollFrameTemplate")
   sf:SetPoint("TOPLEFT", 16, -184); sf:SetPoint("BOTTOMRIGHT", -36, 214)
   if C.Skin and C.Skin.HideTemplate then pcall(C.Skin.HideTemplate, sf) end
   f.child = CreateFrame("Frame", nil, sf); f.child:SetSize(440, 10); sf:SetScrollChild(f.child)
   f.sf = sf; f.bubbles = {}
-  f.empty = f.child:CreateFontString(nil, "OVERLAY", "GameFontDisable"); f.empty:SetPoint("TOP", 0, -30)
+  f.empty = C.Text(f.child, "OVERLAY", "GameFontDisable"); f.empty:SetPoint("TOP", 0, -30)
   f.empty:SetText("No messages yet. Write the first one below.")
-  -- writing
+
   local line2 = f:CreateTexture(nil, "ARTWORK"); line2:SetHeight(1); line2:SetPoint("BOTTOMLEFT", 16, 204); line2:SetPoint("BOTTOMRIGHT", -16, 204); line2:SetColorTexture(0.55, 0.41, 0.18, 1)
-  f.newHead = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); f.newHead:SetPoint("BOTTOMLEFT", 20, 176)
+  f.newHead = C.Text(f, "OVERLAY", "GameFontNormal"); f.newHead:SetPoint("BOTTOMLEFT", 20, 176)
   if C.Cos and C.Cos.Font then C.Cos.Font(f.newHead, 15, "") end
   f.newHead:SetText(GOLD .. "New message|r")
   f.tag = "Bug"; f.tagB = {}
@@ -755,10 +756,10 @@ local function buildPop()
   if eb.SetBackdrop then eb:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
     eb:SetBackdropColor(0.03, 0.025, 0.02, 0.92); eb:SetBackdropBorderColor(0.78, 0.57, 0.2, 1) end
   eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  f.count = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.count:SetPoint("BOTTOMRIGHT", eb, "BOTTOMRIGHT", -8, 6)
+  f.count = C.Text(f, "OVERLAY", "GameFontDisableSmall"); f.count:SetPoint("BOTTOMRIGHT", eb, "BOTTOMRIGHT", -8, 6)
   eb:SetScript("OnTextChanged", function(self) f.count:SetText(#(self:GetText() or "") .. " / " .. FB.MAX) end)
   f.edit = eb
-  f.note = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"); f.note:SetPoint("BOTTOMLEFT", 20, 26)
+  f.note = C.Text(f, "OVERLAY", "GameFontDisableSmall"); f.note:SetPoint("BOTTOMLEFT", 20, 26)
   f.send = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); if C.Skin then C.Skin.Button(f.send) end
   f.send:SetSize(120, 30); f.send:SetPoint("BOTTOMRIGHT", -20, 18); f.send:SetText("Send")
   f.send:SetScript("OnClick", function()
@@ -790,7 +791,7 @@ function FB.DrawPop()
   end
   if look.class and C.Profile and C.Profile.ClassIcon then pcall(C.Profile.ClassIcon, pop.ptex, look.class) end
   for t, b in pairs(pop.tagB) do if t == pop.tag then b:LockHighlight() else b:UnlockHighlight() end end
-  -- the bubbles
+
   local msgs = conversation()
   local w = (pop.sf:GetWidth() or 440) - 4
   pop.child:SetWidth(w)
@@ -827,11 +828,11 @@ function FB.DrawPop()
   pop.send:SetEnabled(not mm)
   if pop.sf.SetVerticalScroll and pop.sf.GetVerticalScrollRange then pop.sf:SetVerticalScroll(pop.sf:GetVerticalScrollRange() or 0) end
 end
-function FB._Select(t) sel = t end -- (tests)
+function FB._Select(t) sel = t end
 function FB.OpenPopup()
   if N().IAmDeveloper() then
     C.Toggle("Help"); if C.ShowHelpTopic then C.ShowHelpTopic("Feedback") end
-    -- a message waiting: open that thread
+
     for _, t in ipairs(FB.Threads()) do if (t.unread or 0) > 0 then sel = t; FB.MarkRead(t); break end end
     pcall(FB.Draw)
     return

@@ -1,29 +1,53 @@
--- Kina: AH prices from every Kina on the realm (1.0.7, Taylor). Over the Kina network
--- (Net.lua), not only the guild or group:
---  * after your AH scan, your Kina posts one short line: "I have prices from <time>"
---  * a Kina whose prices are older asks one Kina with newer ones, and gets the scan as
---    invisible addon messages (only prices: no gold, no debts, no loot)
---  * a price from the network only counts when several Kinas agree on it: at least two
---    different players, within 35% of each other, weighted by their standing (a negative
---    standing counts for nothing, Unproven for half). One made-up scan can't move a price.
---  * your own scan and your guild's still count as before; the 3x check against your own
---    scan still applies; the freshest agreed price wins
--- Messages (prefix KinaNet): PS|time|count|standing (channel), PQ|time (to one),
---   PZB|time|parts|standing, PZ|time|packed items, PZE|time|parts (in the Kina room)
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local NP = {}
-C.NetPrices = NP
-NP.MAX_AGE = 3 * 86400      -- network scans older than this aren't used
-NP.MAX_SOURCES = 8          -- the newest few players' scans are kept
-NP.AGREE = 0.35             -- within 35% of the middle price
-NP.NEED_WEIGHT = 1          -- 2.2.3: one fresh scan is enough (the freshest price wins)
-NP.ASK_EVERY = 20 * 60      -- ask someone for prices at most this often
-NP.ANSWER_MAX = 3           -- answer at most this many askers...
-NP.ANSWER_WINDOW = 10 * 60  -- ...per 10 minutes
-NP.NEWER_BY = 10 * 60       -- only ask for a scan at least this much newer than what you have
 
--- 2.5.0 (from Advanced Market Tool's network monitor): what the network has done for you this
--- session, for the dashboard on the network log. Counts only: never who.
+
+
+function NP.Rows(l, q)
+  local n = type(l) == "table" and #l or 0
+  if n == 0 and (tonumber(q) or 0) > 0 then n = 1 end
+  return n
+end
+
+
+
+
+
+
+function NP.Depth(l, q)
+  local units, lists = 0, 0
+  if type(l) == "table" then
+    for _, st in ipairs(l) do
+      if type(st) == "table" then units = units + (tonumber(st[2]) or 1); lists = lists + (tonumber(st[3]) or 1) end
+    end
+  end
+  return math.max(units, tonumber(q) or 0), math.max(lists, NP.Rows(l, q))
+end
+C.NetPrices = NP
+NP.MAX_AGE = 3 * 86400
+NP.MAX_SOURCES = 8
+NP.AGREE = 0.35
+NP.NEED_WEIGHT = 1
+NP.ASK_EVERY = 20 * 60
+NP.ANSWER_MAX = 3
+NP.ANSWER_WINDOW = 10 * 60
+NP.NEEDY_GAP = 3 * 60
+NP.NEWER_BY = 10 * 60
+
+
+
 NP.stats = { got = 0, answered = 0, answerSecs = 0, given = 0, perMin = {}, sharers = {}, asked = 0, itemAnswers = 0 }
 local function minute() return math.floor((GetTime and GetTime() or 0) / 60) end
 local function countGot(n)
@@ -34,7 +58,7 @@ local function countGot(n)
 end
 NP._countGot = countGot
 local function sharer(from) NP.stats.sharers[tostring(from):lower()] = C.Now() end
--- of the prices you'd use right now that are under an hour old, how many came from other Kinas
+
 local freshCache, freshAt = nil, -999
 function NP.FreshShare()
   local now = GetTime and GetTime() or 0
@@ -53,7 +77,7 @@ function NP.FreshShare()
   freshCache = fresh > 0 and math.floor(theirs * 100 / fresh + 0.5) or nil
   return freshCache
 end
--- Kinas that offered or sent prices in the last 15 minutes
+
 function NP.Sharers()
   local n = 0
   for _, t in pairs(NP.stats.sharers) do if C.Now() - t < 900 then n = n + 1 end end
@@ -68,11 +92,11 @@ local function store()
   C.db.netPrices = type(C.db.netPrices) == "table" and C.db.netPrices or {}
   return C.db.netPrices
 end
--- 1.0.9: standing is gone with debts, so every Kina counts the same; the protection is
--- that at least two different Kinas (your own scan included) must agree within 35%
+
+
 function NP.Weight(standing) return 1 end
 
------------------------------------------------------------------- announcing your scan
+
 local function myStanding()
   local m = C.Rep and C.Rep.Mine and C.Rep.Mine()
   return m and m.standing or "Unproven"
@@ -83,59 +107,170 @@ function NP.Announce()
   if not (m and m.scanTime and m.items) then return end
   if C.Now() - m.scanTime > NP.MAX_AGE then return end
   local n = 0
-  for _, mi in pairs(m.items) do if mi.m and mi.m > 0 then n = n + 1 end end
+  for _, mi in pairs(m.items) do if mi.m and mi.m > 0 and not mi.t then n = n + 1 end end
   if n == 0 then return end
   Net().Broadcast(string.format("PS|%s|%s|%s", b36(m.scanTime), b36(n), myStanding()))
 end
 if C.OnMarket then C.OnMarket(function() if C.After then C.After(5, NP.Announce) end end) end
 C.On("PLAYER_LOGIN", function() if C.After then C.After(40, NP.Announce) end end)
 
------------------------------------------------------------------- asking
--- the newest prices you already have (your scan, your guild's, or the network's)
+
+
 function NP.NewestHave()
   local t = (C.market and C.market.scanTime) or 0
   if C.Share and C.Share.NewestScan then local g = C.Share.NewestScan(); if g and g > t then t = g end end
   for _, s in pairs(store()) do if (s.t or 0) > t then t = s.t end end
   return t
 end
-local asks = {}       -- when we asked, this window (up to 3 different players)
+
+
+function NP.Empty() return NP.NewestHave() == 0 end
+local asks = {}
+
+
+
+
+
+
+NP._askFull = {}
+local netNewest, askedFor, heardAsk, holdUntil = 0, {}, {}, 0
+local pqHeard, began = {}, {}
+local disc = { bag = { n = 0, next = 0 }, prof = { n = 0, next = 0 } }
+local function gtime() return GetTime and GetTime() or 0 end
+local function noteScan(t) if t and t > netNewest and t <= C.Now() + 3600 then netNewest = t end end
+local function hold(secs) holdUntil = math.max(holdUntil, gtime() + (secs or 240)) end
+NP._net = function() return netNewest, holdUntil end
+
+local function gate(ids, kind)
+  local now = gtime()
+  if now < holdUntil then return {} end
+  if netNewest == 0 then
+    if now < disc[kind].next then return {} end
+    return ids, true
+  end
+  local out = {}
+  for _, id in ipairs(ids) do
+    local _, _, t = C.MarketItem(id)
+    if (t or 0) < netNewest - 300 and askedFor[id] ~= netNewest and not (heardAsk[id] and now - heardAsk[id] < 20) then out[#out + 1] = id end
+  end
+  return out
+end
+local function markAsked(ids, kind, discovering)
+  if discovering then
+    local d = disc[kind]
+    d.n = d.n + 1; d.next = gtime() + math.min(1800, 180 * 2 ^ (d.n - 1))
+  else
+    for _, id in ipairs(ids) do askedFor[id] = netNewest end
+  end
+end
 local function onScanOffer(from, f)
   if not NP.Enabled() then return end
   sharer(from)
   local t, n, st = n36(f[2]), n36(f[3], 100000), f[4]
   if not (t and n and n > 0) then return end
   if C.Now() - t > NP.MAX_AGE or t > C.Now() + 3600 then return end
-  if NP.Weight(st) <= 0 then return end -- a negative standing: not worth asking
-  -- newer than your own scan (agreement needs a few players, so other network scans
-  -- don't stop it), and not someone already asked
-  local own = math.max((C.market and C.market.scanTime) or 0, (C.Share and C.Share.NewestScan and C.Share.NewestScan()) or 0)
+  noteScan(t)
+  NP._heard(from, t, f)
+  if NP.Weight(st) <= 0 then return end
+
+
+
+
+  local own = NP.NewestHave()
   if t < own + NP.NEWER_BY then return end
   local have = store()[from:lower()]
   if have and (have.t or 0) >= t then return end
-  local now = C.Now()
-  for i = #asks, 1, -1 do if now - asks[i] > NP.ASK_EVERY then table.remove(asks, i) end end
-  if #asks >= 3 then return end
-  asks[#asks + 1] = now
-  -- 1.0.9: asked on the channel, addressed by name (a direct message can't reach someone on
-  -- a connected realm when the game doesn't say which realm they're on)
-  Net().Broadcast("PQ|" .. b36(t) .. "|" .. ((from:match("^(%S+)") or from):lower()))
+
+
+
+  local function go()
+    local mine = have and have.whole and have.t or nil
+    local heard = pqHeard[t]
+
+    if began[t] or heard == true or (heard and heard == mine) then return end
+    local now = C.Now()
+    local empty = NP.Empty()
+    for i = #asks, 1, -1 do if now - asks[i] > NP.ASK_EVERY then table.remove(asks, i) end end
+    if #asks >= 3 and not empty then return end
+    asks[#asks + 1] = now
+    hold()
+
+
+    Net().Broadcast("PQ|" .. b36(t) .. "|" .. ((from:match("^(%S+)") or from):lower()) .. (mine and ("|d|" .. b36(mine)) or (empty and "|f|n" or "|f")))
+  end
+  NP._askFull[from:lower()] = function() have = nil; pqHeard[t] = nil; go() end
+
+  if C.After then C.After(NP.Empty() and (0.2 + math.random() * 0.3) or (0.5 + math.random() * 5.5), go) else go() end
 end
 NP._offer = onScanOffer
 
------------------------------------------------------------------- packing a scan small
--- 1.0.7 (Taylor: "much smaller packages"): about 4 letters an item instead of ~15.
---  * 92 safe letters (printable, no "|" or "\\")
---  * items in number order; each item is the gap from the one before (1 letter; letter 0
---    then 3 letters is a jump to an exact number)
---  * the price as a step on a scale accurate to 0.3% (2 letters), the number listed
---    roughly (1 letter)
--- Every message starts fresh, so a lost message only loses its own ~60 items.
+
+local seekN = 0
+function NP.Seek()
+  if not NP.Enabled() or not NP.Empty() then seekN = 0; return false end
+  local sent = false
+  if not (NP.Incoming and NP.Incoming()) then
+    for i = #asks, 1, -1 do asks[i] = nil end
+    Net().Broadcast("PW|" .. b36(0) .. "|n")
+    sent = true
+  end
+  seekN = seekN + 1
+  if C.After then C.After(math.min(900, 60 * 2 ^ (seekN - 1)), NP.Seek) end
+  return sent
+end
+C.On("PLAYER_LOGIN", function() if C.After then C.After(45, NP.Seek) end end)
+
+
+
+
+local offers = {}
+function NP._heard(from, t, f) offers[from] = { t = t, f = f } end
+local wantAt, lastTold = -999, -999
+NP.WANT_EVERY = 30
+function NP.FetchNewest()
+  if not NP.Enabled() then return "off" end
+  local own, best = NP.NewestHave(), nil
+  for from, o in pairs(offers) do if o.t >= own + NP.NEWER_BY and C.Now() - o.t < NP.MAX_AGE and (not best or o.t > best.o.t) then best = { from = from, o = o } end end
+  if gtime() - wantAt < NP.WANT_EVERY then return "asking" end
+  wantAt = gtime()
+  for i = #asks, 1, -1 do asks[i] = nil end
+  if best then onScanOffer(best.from, best.o.f) end
+  Net().Broadcast("PW|" .. b36(own))
+  return "asking"
+end
+local function onWant(_, f)
+  if not NP.Enabled() then return end
+  local t, m = n36(f[2]), C.market
+  local needy = f[3] == "n"
+  if not (t and m and m.scanTime and m.scanTime >= t + NP.NEWER_BY) or gtime() - lastTold < (needy and 15 or 60) then return end
+  lastTold = gtime()
+  local newest = netNewest
+  local function tell() if netNewest <= math.max(newest, m.scanTime) then NP.Announce() end end
+  if C.After then C.After(0.3 + math.random() * 2.5, tell) else tell() end
+end
+NP._onWant = onWant
+
+function NP.FetchState()
+  if gtime() - wantAt > 90 then return nil end
+  local pct = NP.Incoming and NP.Incoming()
+  if pct then return pct end
+  return gtime() - wantAt < 12 and "asking" or (NP.NewestHave() + 15 * 60 < C.Now() and "none" or nil)
+end
+
+
+
+
+
+
+
+
+
 local ALPHA = {}
 for c = 33, 126 do if c ~= 124 and c ~= 92 then ALPHA[#ALPHA + 1] = string.char(c) end end
-local B = #ALPHA -- 92
+local B = #ALPHA
 local VAL = {}
 for i, ch in ipairs(ALPHA) do VAL[ch] = i - 1 end
-local LNMAX = math.log(1e11)        -- prices up to 10 million gold
+local LNMAX = math.log(1e11)
 local PSTEPS = B * B - 1
 local QMAX = math.log(100000)
 NP.Codec = {}
@@ -163,7 +298,7 @@ function NP.Codec.Qty(q)
   return math.min(B - 1, 1 + math.floor(math.log(q) / QMAX * (B - 2) + 0.5))
 end
 function NP.Codec.UnQty(c) if c == 0 then return 0 end; return math.floor(math.exp((c - 1) / (B - 2) * QMAX) + 0.5) end
--- rows: sorted { {id, price, qty} } -> list of payload strings (each <= maxLen)
+
 function NP.Codec.Pack(rows, maxLen)
   local out, cur, prev = {}, {}, nil
   local len = 0
@@ -174,7 +309,7 @@ function NP.Codec.Pack(rows, maxLen)
     local piece = head .. enc(NP.Codec.Price(r[2]), 2) .. ALPHA[NP.Codec.Qty(r[3]) + 1]
     if len + #piece > maxLen then
       out[#out + 1] = table.concat(cur); cur, len = {}, 0
-      head = ALPHA[1] .. enc(r[1], 3) -- every message starts fresh
+      head = ALPHA[1] .. enc(r[1], 3)
       piece = head .. enc(NP.Codec.Price(r[2]), 2) .. ALPHA[NP.Codec.Qty(r[3]) + 1]
     end
     cur[#cur + 1] = piece; len = len + #piece; prev = r[1]
@@ -182,8 +317,8 @@ function NP.Codec.Pack(rows, maxLen)
   if #cur > 0 then out[#out + 1] = table.concat(cur) end
   return out
 end
--- price levels 2 and 3 (the cheapest is in the scan itself): per item the id (gap or jump), then
--- up to two levels of price (2 letters) and how many (1 letter); "!" (letter 0) ends an item early
+
+
 function NP.Codec.PackLevels(rows, items, maxLen)
   local out, cur, prev, len = {}, {}, nil, 0
   for _, r in ipairs(rows) do
@@ -194,7 +329,7 @@ function NP.Codec.PackLevels(rows, items, maxLen)
         local st = l[k]
         if st and st[1] then body = body .. enc(NP.Codec.Price(st[1]), 2) .. ALPHA[NP.Codec.Qty(st[2] or 1) + 1] end
       end
-      if not l[3] then body = body .. ALPHA[1] .. ALPHA[1] .. ALPHA[1] end -- (one level only: padded)
+      if not l[3] then body = body .. ALPHA[1] .. ALPHA[1] .. ALPHA[1] end
       local gap = prev and (r[1] - prev) or nil
       local head = (gap and gap >= 1 and gap < B) and ALPHA[gap + 1] or (ALPHA[1] .. enc(r[1], 3))
       local piece = head .. body
@@ -208,7 +343,7 @@ function NP.Codec.PackLevels(rows, items, maxLen)
   if #cur > 0 then out[#out + 1] = table.concat(cur) end
   return out
 end
--- into[id].l = { {price, qty} x up to 3 } (level 1 from the row the scan already gave)
+
 function NP.Codec.UnpackLevels(s, into)
   local pos, prev, n = 1, nil, 0
   while pos <= #s do
@@ -253,39 +388,86 @@ function NP.Codec.Unpack(s, into)
   return n
 end
 
------------------------------------------------------------------- sending: once, to everyone
--- An ask makes the holder send its scan once in the Kina room (not to each asker): every
--- Kina that wants newer prices takes it from the same messages. At most once per 30
--- minutes per scan. Items that sell go first, then the rest of the scan.
+
+
+
+
 NP.RESEND_GAP = 30 * 60
 local lastSent = { t = 0, at = 0 }
-local MAXP = 255 - 50 -- 2.0: room for a relay to wrap it (W|who|...)
-function NP.SendScan()
+local MAXP = 255 - 50
+
+
+
+
+
+local lastCast
+local lastDelta = { t = 0 }
+local function levelsBody(mi)
+  local l = mi and mi.l
+  if type(l) ~= "table" or not l[2] then return "" end
+  local body = ""
+  for k = 2, 3 do
+    local st = l[k]
+    if st and st[1] then body = body .. enc(NP.Codec.Price(st[1]), 2) .. ALPHA[NP.Codec.Qty(st[2] or 1) + 1] end
+  end
+  return body
+end
+function NP.SendScan(base, needy)
   local m = C.market
   if not (NP.Enabled() and m and m.scanTime and m.items) then return false end
-  if lastSent.t == m.scanTime and C.Now() - lastSent.at < NP.RESEND_GAP then return false end
-  lastSent.t, lastSent.at = m.scanTime, C.Now()
   local vel = m.vel or {}
-  local selling, rest = {}, {}
+  local selling, rest, codes, older = {}, {}, {}, {}
   for id, mi in pairs(m.items) do
-    if mi.m and mi.m > 0 then
+    if mi.t then older[id] = true
+    elseif mi.m and mi.m > 0 then
       local row = { id, mi.m, mi.q or 0 }
-      if vel[id] and (vel[id].v or 0) > 0 then selling[#selling + 1] = row else rest[#rest + 1] = row end
+      local sells = vel[id] and (vel[id].v or 0) > 0
+      if sells then selling[#selling + 1] = row else rest[#rest + 1] = row end
+      codes[id] = enc(NP.Codec.Price(mi.m), 2) .. ALPHA[NP.Codec.Qty(mi.q or 0) + 1] .. (sells and levelsBody(mi) or "")
     end
   end
   local function byId(a, b) return a[1] < b[1] end
+  local tt = b36(m.scanTime)
+
+  if base and lastDelta.t == m.scanTime and lastDelta.base == base then return false end
+
+  if base and lastCast and lastCast.t == base and base ~= m.scanTime and (lastCast.n or 0) < 8 then
+    if lastDelta.t == m.scanTime then return false end
+    local cs, cr, gone, total = {}, {}, {}, 0
+    for id in pairs(older) do codes[id] = lastCast.codes[id] end
+    for _, row in ipairs(selling) do total = total + 1; if lastCast.codes[row[1]] ~= codes[row[1]] then cs[#cs + 1] = row end end
+    for _, row in ipairs(rest) do total = total + 1; if lastCast.codes[row[1]] ~= codes[row[1]] then cr[#cr + 1] = row end end
+    for id in pairs(lastCast.codes) do if not codes[id] then gone[#gone + 1] = { id, 1, 0 } end end
+    if #cs + #cr + #gone <= total * 0.5 then
+      table.sort(cs, byId); table.sort(cr, byId); table.sort(gone, byId)
+      local parts = NP.Codec.Pack(cs, MAXP)
+      for _, p in ipairs(NP.Codec.Pack(cr, MAXP)) do parts[#parts + 1] = p end
+      local px = NP.Codec.Pack(gone, MAXP)
+      local count = b36(#parts + #px)
+      Net().Broadcast(string.format("PDB|%s|%s|%s|%s", tt, b36(base), count, myStanding()))
+      for _, p in ipairs(parts) do Net().BroadcastBulk("PD|" .. tt .. "|" .. p) end
+      for _, p in ipairs(px) do Net().BroadcastBulk("PX|" .. tt .. "|" .. p) end
+      for _, p in ipairs(NP.Codec.PackLevels(cs, m.items, MAXP)) do Net().BroadcastBulk("PL|" .. tt .. "|" .. p) end
+      Net().BroadcastBulk("PDE|" .. tt .. "|" .. count)
+      lastDelta.t, lastDelta.base = m.scanTime, base
+      lastCast = { t = m.scanTime, codes = codes, n = (lastCast.n or 0) + 1 }
+      if C.NetNote then pcall(C.NetNote, string.format("sent what changed in your AH scan to every Kina: %d of %d items in %d messages", #cs + #cr + #gone, total, #parts + #px + 2)) end
+      return true
+    end
+  end
+  if lastSent.t == m.scanTime and C.Now() - lastSent.at < (needy and NP.NEEDY_GAP or NP.RESEND_GAP) then return false end
+  lastSent.t, lastSent.at = m.scanTime, C.Now()
   table.sort(selling, byId); table.sort(rest, byId)
   local parts = NP.Codec.Pack(selling, MAXP)
   for _, p in ipairs(NP.Codec.Pack(rest, MAXP)) do parts[#parts + 1] = p end
-  local tt = b36(m.scanTime)
   Net().Broadcast(string.format("PZB|%s|%s|%s", tt, b36(#parts), myStanding()))
-  for k, p in ipairs(parts) do Net().BroadcastBulk("PZ|" .. tt .. "|" .. p) end
-  -- 2.5.0 (from Advanced Market Tool, which sends each item's cheapest 10-15 price levels): the
-  -- next two price levels of every item that sells, in their own messages ("PL"). Older Kinas
-  -- skip them; the cheapest price still arrives in the parts above.
+  for k, p in ipairs(parts) do Net().BroadcastBulk("PZ|" .. tt .. "|" .. p, needy) end
+
+
   local lv = NP.Codec.PackLevels(selling, m.items, MAXP)
-  for _, p in ipairs(lv) do Net().BroadcastBulk("PL|" .. tt .. "|" .. p) end
-  Net().BroadcastBulk("PZE|" .. tt .. "|" .. b36(#parts))
+  for _, p in ipairs(lv) do Net().BroadcastBulk("PL|" .. tt .. "|" .. p, needy) end
+  Net().BroadcastBulk("PZE|" .. tt .. "|" .. b36(#parts), needy)
+  lastCast = { t = m.scanTime, codes = codes, n = 0 }
   if C.NetNote then pcall(C.NetNote, string.format("sent your AH scan to every Kina: %d items in %d messages (about %d s)", #selling + #rest, #parts + 2, #parts + 2)) end
   return true
 end
@@ -294,7 +476,10 @@ local function onAsk(from, f)
   if not NP.Enabled() then return end
   local m = C.market
   local t = n36(f[2])
-  -- an ask on the channel names who it's for (first name); a direct ask (older Kinas) doesn't
+
+  local askBase = (f[4] == "d") and n36(f[5]) or nil
+  if t then pqHeard[t] = askBase or true; if not (m and m.scanTime == t) then hold() end end
+
   local to = f[3]
   if to and to ~= "" then
     local me = ((UnitName and UnitName("player") or ""):match("^(%S+)") or ""):lower()
@@ -303,13 +488,23 @@ local function onAsk(from, f)
   if not (m and m.scanTime and t == m.scanTime) then return end
   local now = C.Now()
   for i = #answered, 1, -1 do if now - answered[i] >= NP.ANSWER_WINDOW then table.remove(answered, i) end end
-  if #answered >= NP.ANSWER_MAX then return end
-  answered[#answered + 1] = now
-  if NP.SendScan() then NP.stats.answered = NP.stats.answered + 1 end
+  local needy = f[4] == "f" and f[5] == "n"
+  if #answered >= NP.ANSWER_MAX and not needy then return end
+
+
+  if NP.SendScan(askBase, needy) then answered[#answered + 1] = now; NP.stats.answered = NP.stats.answered + 1 end
 end
 
------------------------------------------------------------------- receiving (anyone listening)
+
 local incoming = {}
+
+function NP.Incoming()
+  local best
+  for _, p in pairs(incoming) do
+    if (p.want or 0) > 0 and gtime() - (p.at or 0) < 60 then best = math.max(best or 0, math.min(99, math.floor((p.parts or 0) * 100 / p.want))) end
+  end
+  return best
+end
 local function wantsFrom(from, t)
   if not NP.Enabled() then return false end
   if C.Now() - t > NP.MAX_AGE or t > C.Now() + 3600 then return false end
@@ -321,17 +516,18 @@ end
 local function onBegin(from, f)
   sharer(from)
   local t, n, st = n36(f[2]), n36(f[3], 5000), f[4]
+  if t and C.Now() - t <= NP.MAX_AGE and t <= C.Now() + 3600 then noteScan(t); began[t] = true; hold() end
   if not (t and n) or NP.Weight(st) <= 0 or not wantsFrom(from, t) then return end
-  incoming[from:lower()] = { t = t, st = st, rows = {}, parts = 0, want = n }
+  incoming[from:lower()] = { t = t, st = st, rows = {}, parts = 0, want = n, at = gtime() }
 end
 local function onPart(from, f, raw)
   local p = incoming[from:lower()]
   local t = n36(f[2])
-  if not (p and t == p.t) then return end
-  -- the payload is everything after the second "|" (its letters never include "|")
+  if not (p and t == p.t) or p.delta then return end
+
   local payload = raw:match("^PZ|[^|]*|(.*)$") or ""
   NP.Codec.Unpack(payload, p.rows)
-  p.parts = p.parts + 1
+  p.parts = p.parts + 1; p.at = gtime()
 end
 local function onLevels(from, f, raw)
   local p = incoming[from:lower()]
@@ -339,32 +535,83 @@ local function onLevels(from, f, raw)
   if not (p and t == p.t) then return end
   NP.Codec.UnpackLevels(raw:match("^PL|[^|]*|(.*)$") or "", p.rows)
 end
-local function onFinish(from, f)
-  local key = from:lower()
-  local p = incoming[key]
-  local t = n36(f[2])
-  if not (p and t == p.t) then return end
-  incoming[key] = nil
+local function keep(key, from, p, items, whole)
   local count = 0
   for _ in pairs(p.rows) do count = count + 1 end
-  if count == 0 then return end
   countGot(count)
   local s = store()
-  s[key] = { name = from, t = p.t, st = p.st, items = p.rows, got = C.Now(), mkey = C.MarketKey and C.MarketKey() }
+  s[key] = { name = from, t = p.t, st = p.st, items = items, got = C.Now(), mkey = C.MarketKey and C.MarketKey(), whole = whole or nil }
   local list = {}
   for k, v in pairs(s) do list[#list + 1] = { k = k, t = v.t or 0 } end
   table.sort(list, function(a, b) return a.t > b.t end)
   for i = NP.MAX_SOURCES + 1, #list do s[list[i].k] = nil end
   NP.Invalidate()
   if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end
+  return count
+end
+local function onFinish(from, f)
+  local key = from:lower()
+  local p = incoming[key]
+  local t = n36(f[2])
+  holdUntil = 0
+  if not (p and t == p.t) or p.delta then return end
+  incoming[key] = nil
+  if not next(p.rows) then return end
+  local count = keep(key, from, p, p.rows, p.parts >= p.want)
   if C.NetNote then pcall(C.NetNote, string.format("got an AH scan on the Kina network: %d items from a Kina user", count)) end
-  -- 2.5.0 (Taylor: "their name should not be included"): never who sent it
+
   C.Print(string.format("got AH prices from the Kina network (%d items from a Kina user). The freshest prices win.", count))
 end
 
------------------------------------------------------------------- agreeing
--- One snapshot built from every network scan: per item, the middle price of the scans,
--- kept only where scans from at least two players (weighted by standing) agree within 35%.
+local function wholeInstead(from)
+  local fn = NP._askFull[from:lower()]
+  if fn and C.After then C.After(0.5 + math.random() * 3.5, function() pcall(fn) end) end
+end
+local function onDeltaBegin(from, f)
+  sharer(from)
+  local t, base, n, st = n36(f[2]), n36(f[3]), n36(f[4], 5000), f[5]
+  if not (t and base and n) then return end
+  if C.Now() - t <= NP.MAX_AGE and t <= C.Now() + 3600 then noteScan(t); hold() end
+  if NP.Weight(st) <= 0 or not wantsFrom(from, t) then return end
+  local src = store()[from:lower()]
+  if not (src and src.whole and src.t == base and type(src.items) == "table") then wholeInstead(from); return end
+  incoming[from:lower()] = { t = t, st = st, rows = {}, gone = {}, parts = 0, want = n, delta = true, base = base, at = gtime() }
+end
+local function onDeltaPart(from, f, raw)
+  local p = incoming[from:lower()]
+  local t = n36(f[2])
+  if not (p and p.delta and t == p.t) then return end
+  if f[1] == "PX" then
+    local ids = {}
+    NP.Codec.Unpack(raw:match("^PX|[^|]*|(.*)$") or "", ids)
+    for id in pairs(ids) do p.gone[id] = true end
+  else
+    NP.Codec.Unpack(raw:match("^PD|[^|]*|(.*)$") or "", p.rows)
+  end
+  p.parts = p.parts + 1; p.at = gtime()
+end
+local function onDeltaFinish(from, f)
+  local key = from:lower()
+  local p = incoming[key]
+  local t = n36(f[2])
+  holdUntil = 0
+  if not (p and p.delta and t == p.t) then return end
+  incoming[key] = nil
+  local src = store()[key]
+
+  if p.parts ~= p.want or not (src and src.t == p.base and type(src.items) == "table") then wholeInstead(from); return end
+  local items = {}
+  for id, row in pairs(src.items) do if not p.gone[id] then items[id] = row end end
+  for id, row in pairs(p.rows) do items[id] = row end
+  keep(key, from, p, items, true)
+  local changed = 0
+  for _ in pairs(p.rows) do changed = changed + 1 end
+  if C.NetNote then pcall(C.NetNote, string.format("got what changed in an AH scan on the Kina network: %d items from a Kina user", changed)) end
+end
+
+
+
+
 local cons
 function NP.Invalidate() cons = nil end
 function NP.Snapshot()
@@ -373,13 +620,13 @@ function NP.Snapshot()
   local now, mk = C.Now(), C.MarketKey and C.MarketKey()
   local by = {}
   local newest = 0
-  -- 1.0.9: your own scan is one of the voices (with one other Kina, two can agree)
+
   local m = C.market
   if m and m.items and m.scanTime and now - m.scanTime < NP.MAX_AGE then
     for id, mi in pairs(m.items) do
       if mi.m and mi.m > 0 then
         by[id] = by[id] or {}
-        table.insert(by[id], { m = mi.m, row = mi, w = 1, t = m.scanTime, who = "(you)" })
+        table.insert(by[id], { m = mi.m, row = mi, w = 1, t = mi.t or m.scanTime, who = "(you)" })
       end
     end
   end
@@ -394,10 +641,10 @@ function NP.Snapshot()
       end
     end
   end
-  -- 2.2.3 (Taylor, Dec 5: "open up the scans to no double confirmation"): the freshest scan of an
-  -- item wins, even from one Kina. Two had to agree within 35% before, so a real price move over
-  -- 35% was thrown out and an old price stayed. One guard stays: a price over 10x away from what
-  -- two or more other scans say is ignored (a made-up scan can't move a price that far).
+
+
+
+
   local items = {}
   local count = 0
   for id, list in pairs(by) do
@@ -414,10 +661,9 @@ function NP.Snapshot()
       end
       if ok then pick = e; break end
     end
-    -- 2.5.0 (from Advanced Market Tool: a shared price over 3x off "is ignored until another
-    -- player sends a similar price"): a new price over 3x away from the last one Kina had, from
-    -- another Kina, waits as "unconfirmed" until a second Kina's scan backs it up (within 35%).
-    -- Real swings still come through, one confirming scan later; one edited Kina can't set them.
+
+
+
     local pending
     if pick and pick.who ~= "(you)" then
       local prevE
@@ -441,12 +687,13 @@ function NP.Snapshot()
       count = count + 1
     end
   end
-  -- 2.5.0: single items other Kinas answered for you (NP.Want) are the freshest of all
+
   for id, r in pairs(NP.ItemStore()) do
     if type(r) == "table" and r.m and (r.t or 0) > 0 and now - (r.t or 0) < NP.MAX_AGE and (not mk or not r.mkey or r.mkey == mk) then
       local have = items[id]
       if not have or (r.t or 0) > (have.t or 0) then
-        items[id] = { m = r.m, d = r.m, q = r.q or 0, n = 0, net = r.net or 1, t = r.t, l = r.l }
+        local units, lists = NP.Depth(r.l, r.q)
+        items[id] = { m = r.m, d = r.m, q = units, n = lists, net = r.net or 1, t = r.t, l = r.l }
         if not have then count = count + 1 end
         if r.t > newest then newest = r.t end
       end
@@ -457,12 +704,11 @@ function NP.Snapshot()
   return cons
 end
 
------------------------------------------------------------------- one item, now
--- 2.5.0 (from Advanced Market Tool: "if you look up a specific item, the addon asks for that one
--- directly and gets an answer in seconds"). Hovering an item whose price is over 30 minutes old
--- (or unknown) asks the network for that one item ("PI|item|the time of the price you have").
--- Any Kina with a newer scan of it answers after a short random wait, unless someone answers
--- first ("PA|item|scan time|levels"): one answer for everyone listening.
+
+
+
+
+
 NP.WANT_OLDER = 10 * 60
 local wantAt, askTimes = {}, {}
 function NP.ItemStore()
@@ -476,9 +722,11 @@ function NP.Want(id)
   local _, _, t = C.MarketItem(id)
   if t and C.Now() - t < NP.WANT_OLDER then return false end
   local now = GetTime and GetTime() or 0
-  if wantAt[id] and now - wantAt[id] < 600 then return false end -- (once per item per 10 min)
+  if wantAt[id] and now - wantAt[id] < 600 then return false end
   for i = #askTimes, 1, -1 do if now - askTimes[i] > 600 then table.remove(askTimes, i) end end
   if #askTimes >= 20 or (askTimes[#askTimes] and now - askTimes[#askTimes] < 3) then return false end
+
+  if netNewest > 0 and (t or 0) >= netNewest - 300 then return false end
   wantAt[id] = now; askTimes[#askTimes + 1] = now
   NP.stats.asked = NP.stats.asked + 1
   Net().Broadcast("PI|" .. b36(id) .. "|" .. b36(t or 0))
@@ -499,13 +747,13 @@ local function onItemAsk(from, f)
   local id, have = n36(f[2], 9999999), n36(f[3]) or 0
   local m = C.market
   local mi = id and m and m.items and m.items[id]
-  if not (mi and mi.m and m.scanTime) then return end
+  if not (mi and mi.m and m.scanTime) or mi.t then return end
   if m.scanTime < have + 300 or C.Now() - m.scanTime > NP.MAX_AGE then return end
   if pendingAnswer[id] then return end
   local asked = GetTime and GetTime() or 0
   pendingAnswer[id] = true
   local function go()
-    if not pendingAnswer[id] then return end -- (someone answered first)
+    if not pendingAnswer[id] then return end
     pendingAnswer[id] = nil
     Net().Broadcast("PA|" .. b36(id) .. "|" .. b36(m.scanTime) .. "|" .. packOne(mi))
     NP.stats.answered = NP.stats.answered + 1
@@ -518,7 +766,8 @@ local function onItemAnswer(from, f, raw)
   sharer(from)
   local id, t = n36(f[2], 9999999), n36(f[3])
   if not (id and t) then return end
-  pendingAnswer[id] = nil -- (answered: nobody else needs to)
+  pendingAnswer[id] = nil
+  if t and C.Now() - t <= NP.MAX_AGE and t <= C.Now() + 3600 then noteScan(t) end
   if not NP.Enabled() or C.Now() - t > NP.MAX_AGE or t > C.Now() + 3600 then return end
   local body = raw:match("^PA|[^|]*|[^|]*|(.*)$") or ""
   local l, pos = {}, 1
@@ -531,21 +780,42 @@ local function onItemAnswer(from, f, raw)
   if not l[1] then return end
   if NP.StoreItem(id, l, t, from) then NP.stats.itemAnswers = NP.stats.itemAnswers + 1 end
 end
--- one item's fresh price into the store, and straight into the prices in use. The agreed prices
--- are patched in place, not rebuilt, so every price lookup (tooltips, Kina prices searches) stays
--- instant however many answers arrive.
+
+
+
 local storeCount = 0
+
+
+function NP.StoreLive(id, l)
+  if not (id and type(l) == "table" and l[1] and tonumber(l[1][1]) and l[1][1] > 0) then return false end
+  local st = NP.ItemStore()
+  local t = C.Now()
+  if not st[id] then storeCount = storeCount + 1 end
+  local units, lists = NP.Depth(l)
+  st[id] = { m = l[1][1], q = units, l = l, t = t, got = t, mkey = C.MarketKey and C.MarketKey(), net = 2, live = true }
+  if C.PriceHist then pcall(C.PriceHist.NoteNet, id, l[1][1], units, t) end
+  if cons and cons.items then
+    cons.items[id] = { m = l[1][1], d = l[1][1], q = units, n = lists, net = 2, t = t, l = l, live = true }
+    if t > (cons.t or 0) then cons.t = t end
+  else
+    cons = nil
+  end
+  if C.Share and C.Share.InvalidateMarket then pcall(C.Share.InvalidateMarket) end
+
+  if C.Prices and C.Prices.Redraw then pcall(C.Prices.Redraw) end
+  return true
+end
 function NP.StoreItem(id, l, t, from)
   local st = NP.ItemStore()
   local have = st[id]
   if have and (have.t or 0) >= t then return false end
-  -- adversarial review: an answer over 3x away from the price Kina already uses waits for a
-  -- second Kina (another answer within 35%), like shared scans do: one tampered Kina answering
-  -- everyone's asks can't set a price
+
+
+
   local cur = C.MarketItem and C.MarketItem(id)
   local m = l[1][1]
-  -- net: how many Kinas stand behind this price (2 = a second one agreed); it carries over
-  -- while the price stays near one that was already backed
+
+
   local net = 1
   if cur and cur.m and cur.m > 0 and (m > cur.m * 3 or m < cur.m / 3) then
     local pend = have and have.pend
@@ -559,10 +829,11 @@ function NP.StoreItem(id, l, t, from)
     net = 2
   elseif cur and (cur.net or 0) >= 2 then net = 2 end
   if not have then storeCount = storeCount + 1 end
-  st[id] = { m = l[1][1], q = l[1][2], l = l, t = t, got = C.Now(), mkey = C.MarketKey and C.MarketKey(), net = net }
-  -- 2.5.5: a network price is a point on the item's price graph too
-  if C.PriceHist then pcall(C.PriceHist.NoteNet, id, l[1][1], l[1][2], t) end
-  -- (at most 800: the oldest go, checked now and then rather than on every answer)
+  local units, lists = NP.Depth(l)
+  st[id] = { m = l[1][1], q = units, l = l, t = t, got = C.Now(), mkey = C.MarketKey and C.MarketKey(), net = net }
+
+  if C.PriceHist then pcall(C.PriceHist.NoteNet, id, l[1][1], units, t) end
+
   if storeCount > 820 then
     local list = {}
     for k, v in pairs(st) do list[#list + 1] = { k = k, g = v.got or 0 } end
@@ -574,32 +845,32 @@ function NP.StoreItem(id, l, t, from)
   if cons and cons.items then
     local cur = cons.items[id]
     if not cur or (cur.t or 0) < t then
-      cons.items[id] = { m = l[1][1], d = l[1][1], q = l[1][2] or 0, n = 0, net = net, t = t, l = l }
+      cons.items[id] = { m = l[1][1], d = l[1][1], q = units, n = lists, net = net, t = t, l = l }
       if t > (cons.t or 0) then cons.t = t end
     end
   elseif cons == false then
-    NP.Invalidate() -- (there were no network prices at all: build them once)
+    NP.Invalidate()
     if C.Share and C.Share.InvalidateMarket then C.Share.InvalidateMarket() end
   end
   return true
 end
 NP._itemAsk, NP._itemAnswer = onItemAsk, onItemAnswer
 
------------------------------------------------------------------- your bags, kept fresh
--- 2.5.0 (Taylor: "Make sure the network is asking for updated prices regularly on any item in
--- the inventory, prioritize these over any other scan price. These should be as close to live
--- prices as possible"; "Prioritize live-tooltip prices above all other scan items"):
---  * every 3 minutes (out of combat, outside instances) Kina asks for the items in your bags
---    whose price is over 10 minutes old: "PB|ask id|time of the newest of those prices|items"
---  * any Kina whose scan is newer answers them all in one go ("PR|scan time|ask id|items with
---    their cheapest three price levels"), after a short random wait, unless someone answers first
---  * what comes back is the freshest price for those items and wins over every older scan
---  * the game allows one full scan every 15 minutes per account, so "live" is the newest scan
---    any Kina on the realm has made: with a handful of Kinas online, minutes old
---  * a tooltip ask (PI) goes out at the front of the queue; bag asks wait their turn behind it
+
+
+
+
+
+
+
+
+
+
+
+
 NP.BAG_EVERY = 180
 NP.BAG_OLDER = 10 * 60
-NP.BAG_MAX = 40          -- items per ask
+NP.BAG_MAX = 40
 local function bagWanted()
   local out = {}
   local items = C.BagItems and C.BagItems() or {}
@@ -629,7 +900,10 @@ function NP.AskBags(force)
   if not force and now - lastBag < NP.BAG_EVERY then return false end
   lastBag = now
   local ids, newest = bagWanted()
+  local discovering
+  ids, discovering = gate(ids, "bag")
   if #ids == 0 then return false end
+  markAsked(ids, "bag", discovering)
   bagAsk = (bagAsk % 1295) + 1
   local tag = b36(bagAsk + math.random(0, 1295) * 1296)
   for i = 1, #ids, NP.BAG_MAX do
@@ -640,7 +914,7 @@ function NP.AskBags(force)
   NP.stats.asked = NP.stats.asked + #ids
   return true
 end
--- items with levels: per item the id (gap or jump), how many levels (1 letter), then each level
+
 function NP.Codec.PackItems(list, maxLen)
   local out, cur, prev, len = {}, {}, nil, 0
   for _, it in ipairs(list) do
@@ -682,15 +956,15 @@ function NP.Codec.UnpackItems(s)
   end
   return out
 end
--- 2.5.48 (Taylor: "I need my professions pages prices to always be up to date, these should be
--- second priority after inventory prices, and both should always, always remain updated"):
--- while a profession window is open, every item it shows (finished items and reagents) whose price
--- is over 10 minutes old, or that has no price at all, goes out the same way as the bags, right
--- behind them: on opening, then every minute. Items never seen listed are asked for too.
--- 2.5.48b (Taylor: "Profession window prices need to be kept fresh at all times whether the
--- window is open or not"): every recipe any of your characters knows (what it makes and what
--- goes into it) is kept fresh the same way all the time, every 3 minutes, behind the bags;
--- while a profession window is open its items go every minute.
+
+
+
+
+
+
+
+
+
 NP.PROF_EVERY = 60
 NP.PROF_IDLE = 180
 local knownSet, knownAt = nil, 0
@@ -739,8 +1013,8 @@ local function profIds()
   for id in pairs(profWanted) do add(id) end
   for id in pairs(NP.KnownCraftItems()) do add(id) end
   table.sort(out)
-  -- 2.5.54 (Taylor: the gathering list's prices "should be the third priority"): after your bag
-  -- items and your recipes, every herb or ore for the gathering professions this character has
+
+
   local M = C.MinimapNodes
   if M and M.ItemsOf and M.Skill then
     for _, prof in ipairs({ "Herbalism", "Mining" }) do
@@ -758,11 +1032,14 @@ function NP.AskProf(force)
   local open = cp and cp.Shown and cp.Shown() > 0
   local now = GetTime and GetTime() or 0
   if not force and now - lastProf < (open and NP.PROF_EVERY or NP.PROF_IDLE) then return false end
-  if now - lastBag < 2 then return false end -- (the bag ask goes first; this one follows)
+  if now - lastBag < 2 then return false end
   lastProf = now
   local ids, newest = profIds()
   profWanted = {}
+  local discovering
+  ids, discovering = gate(ids, "prof")
   if #ids == 0 then return false end
+  markAsked(ids, "prof", discovering)
   bagAsk = (bagAsk % 1295) + 1
   local tag = b36(bagAsk + math.random(0, 1295) * 1296)
   for i = 1, #ids, NP.BAG_MAX do
@@ -778,13 +1055,18 @@ local function onBagAsk(from, f)
   if not NP.Enabled() or (IsInInstance and IsInInstance()) then return end
   local tag, have = f[2], n36(f[3]) or 0
   local m = C.market
+
+  do
+    local nowG = gtime()
+    for piece in tostring(f[4] or ""):gmatch("[^,]+") do local id = n36(piece, 9999999); if id then heardAsk[id] = nowG end end
+  end
   if not (tag and m and m.items and m.scanTime) then return end
   if m.scanTime < have + 300 or C.Now() - m.scanTime > NP.MAX_AGE then return end
   local list = {}
   for piece in tostring(f[4] or ""):gmatch("[^,]+") do
     local id = n36(piece, 9999999)
     local mi = id and m.items[id]
-    if mi and mi.m then list[#list + 1] = { id = id, l = type(mi.l) == "table" and mi.l or { { mi.m, mi.q or 1 } } } end
+    if mi and mi.m and not mi.t then list[#list + 1] = { id = id, l = type(mi.l) == "table" and mi.l or { { mi.m, mi.q or 1 } } } end
     if #list >= NP.BAG_MAX then break end
   end
   if #list == 0 or pendingBag[tag] then return end
@@ -804,18 +1086,19 @@ end
 local function onBagAnswer(from, f, raw)
   sharer(from)
   local t, tag = n36(f[2]), f[3]
-  if tag then pendingBag[tag] = nil end -- (answered: nobody else needs to)
+  if tag then pendingBag[tag] = nil end
+  if t and C.Now() - t <= NP.MAX_AGE and t <= C.Now() + 3600 then noteScan(t) end
   if not (t and NP.Enabled()) or C.Now() - t > NP.MAX_AGE or t > C.Now() + 3600 then return end
   local body = raw:match("^PR|[^|]*|[^|]*|(.*)$") or ""
   for _, it in ipairs(NP.Codec.UnpackItems(body)) do NP.StoreItem(it.id, it.l, t, from) end
 end
 NP._bagAsk, NP._bagAnswer = onBagAsk, onBagAnswer
--- the clock: a look every 30 seconds, an ask at most every 3 minutes
+
 if C.After then
   local function tick() pcall(NP.AskBags); C.After(30, tick) end
   C.After(60, tick)
-  -- the profession window's ask: checked every 10 seconds, sent at most once a minute (and as
-  -- soon as a profession window opens)
+
+
   local wasOpen = false
   local function ptick()
     local cp = C.CraftPrices
@@ -827,16 +1110,21 @@ if C.After then
   C.After(15, ptick)
 end
 
------------------------------------------------------------------- start
+
 if C.After then
   C.After(0, function()
     local N = Net()
     if not N then return end
     N.On("PS", onScanOffer)
     N.On("PQ", onAsk)
+    N.On("PW", NP._onWant)
     N.On("PZB", onBegin)
     N.On("PZ", onPart)
     N.On("PZE", onFinish)
+    N.On("PDB", onDeltaBegin)
+    N.On("PD", onDeltaPart)
+    N.On("PX", onDeltaPart)
+    N.On("PDE", onDeltaFinish)
     N.On("PL", onLevels)
     N.On("PI", onItemAsk)
     N.On("PA", onItemAnswer)
@@ -845,7 +1133,7 @@ if C.After then
   end)
 end
 
--- for the scan bar: when the network's agreed prices are the freshest
+
 function NP.Freshest()
   local c = NP.Snapshot()
   if not (c and c.t) then return nil end

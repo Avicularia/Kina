@@ -1,19 +1,25 @@
--- Kina 2.1.14: auto-sell (Taylor, Dec 4: "a toggle, off by default, that autosells anything
--- determined to have a better vendor price than anything else ... make sure it's not fighting
--- other addons [that sell junk] ... make sure it occurs after junk is sold so that the buyback
--- isn't buried").
---  * Kina never sells grey items: junk is left to your junk seller (or the game's own button).
---  * It waits for the junk to finish: until no sellable grey is left, or the grey count has
---    stopped falling for 3 seconds, and the bags have been quiet for a moment (15 s at most).
---    Then Kina sells, last, so its items sit on top of the merchant's Buyback.
---  * At most 12 a visit: the Buyback holds 12, so every one can be bought back.
---  * An item sells only when the vendor pays clearly more (15%) than its best other outlet
---    (your AH, Booty Bay's, disenchanting), Kina has an AH price for it (no price is not "worth
---    nothing"), and your AH prices are under a day old. Never: grey items, gear, quest items,
---    materials for recipes you know, tracked items, or anything you keep (/kina keep <item>).
---  * If the game refuses addon selling (WoW Forever blocks some addon actions not made by a click),
---    a "Sell N (Kina)" button appears on the merchant window: one click sells them.
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
+local GetItemInfo, GetItemCount = C.GetItemInfo, C.GetItemCount
 local A = {}
 C.AutoSell = A
 A.EDGE = 1.15
@@ -22,7 +28,7 @@ A.MIN_WAIT, A.MAX_WAIT, A.STALL, A.QUIET = 1.5, 15, 3, 1.2
 A.SPACING = 0.35
 A.FRESH_HOURS = 24
 
--- item classes auto-sell never touches: you use them, learn them or carry things in them
+
 A.KEEP_CLASSES = { [0] = "consumable (food, potions, scrolls)", [1] = "bag", [5] = "reagent", [6] = "ammo",
   [9] = "recipe", [11] = "quiver", [13] = "key" }
 function A.On() return C.settings and C.settings.autoSell == true end
@@ -41,6 +47,16 @@ local function info(bag, slot)
     return id, count, quality, noValue, locked
   end
 end
+
+function A.EnchantOf(bag, slot)
+  local link
+  if C_Container and C_Container.GetContainerItemLink then link = C_Container.GetContainerItemLink(bag, slot)
+  elseif GetContainerItemLink then link = GetContainerItemLink(bag, slot) end
+  if type(link) ~= "string" then return nil end
+  local ench = link:match("|Hitem:%-?%d+:(%-?%d*)")
+  if not ench then return nil end
+  return tonumber(ench) or 0
+end
 local function slots(bag)
   if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) or 0 end
   return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
@@ -50,24 +66,27 @@ local function use(bag, slot)
   if UseContainerItem then return UseContainerItem(bag, slot) end
 end
 
--- materials of recipes you know
-local mats, matsKey
+
+local mats, outs, matsKey
 local function knownMats()
   local key = tostring(C.char and C.char.known and next(C.char.known))
-  if mats and matsKey == key then return mats end
-  mats, matsKey = {}, key
+  if mats and matsKey == key then return mats, outs end
+  mats, outs, matsKey = {}, {}, key
   for spell, r in pairs(C.RecipeCatalog and C.RecipeCatalog() or {}) do
-    if C.IsKnown and C.IsKnown(spell) then for id in pairs(r.reagents or {}) do mats[id] = true end end
+    if C.IsKnown and C.IsKnown(spell) then
+      for id in pairs(r.reagents or {}) do mats[id] = true end
+      if r.out then outs[r.out] = true end
+    end
   end
-  return mats
+  return mats, outs
 end
 
--- why an item sells (vendor each, best other) or nil and the reason it doesn't
--- 2.2.3 (Taylor: "kina must not sell any items automatically that are a material used in
--- quests. So keep it to selling only junk and actual gear items where vendor value is
--- greater than anything else"): only two kinds ever sell: grey junk (whatever is left after
--- your junk seller's turn) and unbound weapons and armor the vendor pays more for. Trade
--- goods, cloth, leather, herbs, quest items and everything else stay in your bags.
+
+
+
+
+
+
 local function questNamed(id)
   local nm = GetItemInfo and GetItemInfo(id)
   if not nm then return false end
@@ -83,33 +102,37 @@ function A.Verdict(id, bound)
   if questNamed(id) then return nil, "used in a quest" end
   if A.Kept(id) then return nil, "you keep it" end
   if r.q == 0 then
-    -- junk: anything your junk seller left behind (it had its turn first)
+
     local vp = (C.VendorPrice and C.VendorPrice(id, true)) or 0
     if vp > 0 then return vp, 0 end
     return nil, "no vendor price"
   end
   if not C.IsGear(r) then return nil, "not junk or gear" end
   if bound then return nil, "soulbound gear (yours to wear)" end
-  -- 2.2.1 (QA, Dec 4): things you carry to use. The dry run on Taylor's real bags sold food and a
-  -- healing potion because the vendor paid 6c against the AH's 5c.
+
+
   if A.KEEP_CLASSES[r.cls] then return nil, A.KEEP_CLASSES[r.cls] end
   if A.Kept(id) then return nil, "you keep it" end
   if C.IsTracked and C.IsTracked(id) then return nil, "tracked" end
-  if knownMats()[id] then return nil, "a material for your recipes" end
+  local km, ko = knownMats()
+  if km[id] then return nil, "a material for your recipes" end
+
+  local okb, crafted = pcall(function() return C.Batches and C.Batches.For and #(C.Batches.For(id)) > 0 end)
+  if ko[id] or (okb and crafted) then return nil, "something you craft" end
   local T = C.Transport
   local x = T and T.Item and T.Item(id)
   if not (x and x.vendor and x.vendor > 0) then return nil, "no vendor price" end
   if not (x.homeLow or x.bbLow) then return nil, "no AH price yet" end
   local age = C.ScanAgeMinutes and C.ScanAgeMinutes()
-  -- (2.2.1: a scan time in the future, from a wrong clock, isn't "fresh")
+
   if not age or age < -60 or age > A.FRESH_HOURS * 60 then return nil, "AH prices too old" end
   local other = math.max(x.homeNet or 0, x.bbNet or 0, x.de or 0)
   if x.vendor < other * A.EDGE then return nil, "sells better elsewhere" end
   return x.vendor, other
 end
 
--- what would sell now: { {bag, slot, id, count, each}, ... } (most valuable first, 12 at most,
--- or `max`); the second value says how many qualify in all
+
+
 function A.List(max)
   local out = {}
   for _, bag in ipairs(C.PlayerBags()) do
@@ -117,6 +140,8 @@ function A.List(max)
       local id, count, _, noValue, locked, bound = info(bag, slot)
       if id and not noValue and not locked then
         local each = A.Verdict(id, bound)
+
+        if each and A.EnchantOf(bag, slot) ~= 0 then each = nil end
         if each then out[#out + 1] = { bag = bag, slot = slot, id = id, count = count or 1, each = each } end
       end
     end
@@ -138,7 +163,7 @@ local function greys()
   return n
 end
 
------------------------------------------------------------------- at the merchant
+
 local open, run, lastBag, button = false, 0, 0, nil
 local sold, soldValue, soldLinks = 0, 0, {}
 
@@ -170,8 +195,8 @@ local function showButton(list)
   button:SetShown(#list > 0)
 end
 
--- 2.1.14 (Taylor: "When it sells 12, immediately pop up a button that says "sell all" and another
--- one that says "sell another 12""): more qualify than the 12 the Buyback holds
+
+
 local moreAll, moreNext
 local function hideMore() if moreAll then moreAll:Hide(); moreNext:Hide() end end
 local function showMore(left)
@@ -201,27 +226,28 @@ local function showMore(left)
 end
 function A.More() local _, n = A.List(1000); return n end
 
--- sell the list: one at a time from a timer (auto), or all at once from your click
+
 function A.SellNow(byClick, max)
   local list = A.List(max)
   if #list == 0 then if button then button:Hide() end; report(); return 0 end
   local myRun = run
-  -- what really sold: the bag counts afterwards (a refused sell raises no error)
+
   local before, tried = {}, {}
   local function count(id) return GetItemCount and GetItemCount(id) or 0 end
   local function one(x)
     local id = info(x.bag, x.slot)
-    if id ~= x.id then -- the bag changed: find it again
+    if id ~= x.id then
       local found
       for _, bag in ipairs(C.PlayerBags()) do
         for slot = 1, slots(bag) do
           local sid, _, _, _, locked = info(bag, slot)
-          if sid == x.id and not locked then found = true; x.bag, x.slot = bag, slot; break end
+          if sid == x.id and not locked and A.EnchantOf(bag, slot) == 0 then found = true; x.bag, x.slot = bag, slot; break end
         end
         if found then break end
       end
       if not found then return false end
     end
+    if A.EnchantOf(x.bag, x.slot) ~= 0 then return false end
     if before[x.id] == nil then before[x.id] = count(x.id) end
     x.link = (C_Container and C_Container.GetContainerItemLink and C_Container.GetContainerItemLink(x.bag, x.slot))
       or (GetContainerItemLink and GetContainerItemLink(x.bag, x.slot))
@@ -256,14 +282,14 @@ function A.SellNow(byClick, max)
     i = i + 1
     local x = list[i]
     if not x then
-      -- check it worked: still there after the sells means the game blocks addon selling
+
       C.After(1.5, function()
         if not open or run ~= myRun then return end
         if settle() == 0 and #tried > 0 then A.blocked = true; showButton(A.List())
         else
           report()
           local n = A.More()
-          if n > 0 then showMore(n) end  -- 12 sold and more left: Sell all / Sell another 12
+          if n > 0 then showMore(n) end
         end
       end)
       return
@@ -275,7 +301,7 @@ function A.SellNow(byClick, max)
   return #list
 end
 
--- wait for the junk sellers, then sell
+
 local function begin()
   run = run + 1
   local myRun, t0 = run, GetTime and GetTime() or 0

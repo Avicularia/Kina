@@ -1,5 +1,4 @@
--- Kina 2.5.0: flight masters and boat / zeppelin / tram docks (map, x, y in percent; A/H/N).
--- Blizzard-built locations, as Leatrix Maps records them (Taylor, Dec 7: "I would personally trust Leatrix").
+-- Kina
 local _, C = ...
 C.Data = C.Data or {}
 C.Data.travel = {

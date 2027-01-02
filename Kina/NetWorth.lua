@@ -1,8 +1,8 @@
--- Kina 2.0: account net worth (Taylor: "net worth tracked including all characters on that
--- account, with each character also a separate stat"). Per character: gold, plus the items
--- in its bags and bank that aren't soulbound, at today's prices. Not counted: the mailbox,
--- soulbound items, worn gear. Each character's snapshot is saved when you play it (the bank
--- when you open it), so the total covers every character you've logged in with Kina.
+-- Kina
+
+
+
+
 local _, C = ...
 local NW = {}
 C.NetWorth = NW
@@ -15,7 +15,7 @@ local function soulbound(bag, slot, info, id)
   end
   return C.IsBound and C.IsBound(id) or false
 end
--- the unbound items in these bags: { [itemID] = count }
+
 function NW.Count(bags)
   local out, CT = {}, C_Container
   if not (CT and CT.GetContainerNumSlots and CT.GetContainerItemInfo) then return out end
@@ -56,7 +56,7 @@ C.On("BANKFRAME_CLOSED", function() bankOpen = false end)
 C.On("PLAYERBANKSLOTS_CHANGED", function() soon(true) end)
 C.On("PLAYER_LOGOUT", function() pcall(NW.Snapshot, bankOpen) end)
 
--- one item's worth: what Kina would count it as in a farm (AH after the cut, disenchant or vendor)
+
 local function worth(id)
   if not C.FarmValue then return 0 end
   local ok, v = pcall(C.FarmValue, id)
@@ -67,7 +67,7 @@ local function itemsWorth(list)
   for id, n in pairs(list or {}) do t = t + worth(id) * n end
   return t
 end
--- every character: { name, gold, items, total, t }, richest first; and the account total (copper)
+
 function NW.All()
   local list, total = {}, 0
   for key, ch in pairs(C.db and C.db.chars or {}) do
@@ -83,7 +83,7 @@ function NW.All()
   return list, total
 end
 function NW.Total() local _, t = NW.All(); return t end
--- "Hybana 20g, Deputize 15g"
+
 function NW.Breakdown(short)
   local list = NW.All()
   local parts = {}

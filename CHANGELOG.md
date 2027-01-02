@@ -1,3 +1,17 @@
+# Kina 3.0.0
+
+This one is mostly the widget. I rebuilt it to take up less of the screen and still show everything I look at.
+
+- **Rebuilt widget:** a small square with gold per hour, what you looted and the clock. In a group, YOU and PARTY side by side.
+- **Four sizes, one arrow:** full, compact, numbers only, or a thin bar for the edge of your screen.
+- **Plan a batch, run a batch (BETA):** + To craft lists every material and the order to make it in. The Shopping list buys what you're short of, up to the price you set. Auto works through it with you and shows the profit so far.
+- **Shift-click adds the price (BETA):** link an item in chat and its auction price goes with it. Gear with a random bonus gets the price of its exact roll.
+- **Dungeon runs (BETA):** every run timed from the door, with what it made and the entries you have left this hour.
+- **Pickpocket Goal (BETA):** pick what you're after and Kina marks the mobs that carry it.
+- **Ore and herbs on your minimap:** every spawn point, and you choose which ones show.
+- **Craft cooldowns (BETA):** every character's cooldowns in one list. The clock on the widget turns green when one is ready.
+- **Cosmetics screen:** try on every ring, skin, title and pet before you've earned it. Two new window skins: Evergreen and First Frost.
+
 # Kina 2.5.54
 
 - **Kina Gathering Nodes:** choose which herbs and ores show on your minimap, from Settings > Gathering, two small new buttons on the widget's side, or /kina gather. Herbs and ores each have their own list, in every skin.

@@ -1,6 +1,6 @@
--- Kina: craft margins on recipes your characters know.
--- Recipes are captured when you open your own profession window (same calls
--- Kina Scout used on Forever), and Kina Scout's earlier captures are read once.
+-- Kina
+
+
 local _, C = ...
 local profOpen = false
 local captureJob = false
@@ -9,8 +9,8 @@ local function parse(id, info, s)
   if not (info and s) or info.isEnchantingRecipe then return nil end
   local count = s.quantityMin
   if not count or count <= 0 then return nil end
-  -- 2.5.4 (Taylor: some recipes "don't even have any text at all"): a recipe that makes a range
-  -- (bombs: 2-4) was skipped, so Kina never knew it. It counts as the average it makes.
+
+
   if s.quantityMax and s.quantityMax > count then count = (count + s.quantityMax) / 2 end
   local out = s.outputItemID
   if not out or out <= 0 then return nil end
@@ -18,36 +18,82 @@ local function parse(id, info, s)
   for _, slot in ipairs(s.reagentSlotSchematics or {}) do
     local r = slot.reagents and slot.reagents[1]
     if not (r and r.itemID and slot.quantityRequired) then return nil end
-    -- skip optional/finishing slots instead of rejecting the whole recipe
+
     if slot.required ~= false then reagents[r.itemID] = (reagents[r.itemID] or 0) + slot.quantityRequired end
   end
   if not next(reagents) then return nil end
-  -- (2.5.25: the range too, so the window can say "makes 2-4")
+
   local lo, hi = s.quantityMin, (s.quantityMax and s.quantityMax > s.quantityMin) and s.quantityMax or nil
   return { name = info.name, out = out, n = count, nMin = hi and lo or nil, nMax = hi, reagents = reagents }
 end
 
-local function capture()
-  local t = C_TradeSkillUI
-  if captureJob or not (t and t.GetAllRecipeIDs and t.GetRecipeSchematic and t.GetRecipeInfo) then return end
-  if t.IsTradeSkillLinked and t.IsTradeSkillLinked() then return end
+
+
+
+
+
+local SETTLE, TRIES = 0.4, 8
+local settling = false
+local lastList = {}
+
+local function window(t)
+  if t.IsTradeSkillLinked and t.IsTradeSkillLinked() then return nil end
   local ids = t.GetAllRecipeIDs()
-  if type(ids) ~= "table" or #ids == 0 then return end
-  local prof = t.GetBaseProfessionInfo and t.GetBaseProfessionInfo()
-  local profName = prof and prof.professionName or "?"
+  if type(ids) ~= "table" or #ids == 0 then return nil end
+  local name = "?"
+  if t.GetBaseProfessionInfo then
+    local prof = t.GetBaseProfessionInfo()
+    name = prof and prof.professionName
+    if type(name) ~= "string" or name == "" then return nil end
+  end
+  local sum = 0
+  for _, id in ipairs(ids) do sum = (sum + (tonumber(id) or 0)) % 2147483647 end
+  return name, ids, #ids .. ":" .. sum
+end
+local function recipeProf(t, id, name)
+  if not t.GetProfessionInfoByRecipeID then return name end
+  local ok, p = pcall(t.GetProfessionInfoByRecipeID, id)
+  if not ok or type(p) ~= "table" then return name end
+  local own = p.parentProfessionName or p.professionName
+  for _, n in pairs(C.Data and C.Data.profs or {}) do if n == own then return own end end
+  return name
+end
+
+local read
+local function capture(tries)
+  local t = C_TradeSkillUI
+  if captureJob or settling or not (t and t.GetAllRecipeIDs and t.GetRecipeSchematic and t.GetRecipeInfo) then return end
+  tries = tries or 0
+  local name1, _, mark1 = window(t)
+  settling = true
+  C.After(SETTLE, function()
+    settling = false
+    if not profOpen then return end
+    local name, ids, mark = window(t)
+    if name and name == name1 and mark == mark1 and not (lastList.mark == mark and lastList.name ~= name) then
+      lastList.name, lastList.mark = name, mark
+      return read(t, name, ids)
+    end
+    if tries < TRIES then capture(tries + 1) end
+  end)
+end
+read = function(t, profName, ids)
   captureJob = true
   C.char.knownProf = C.char.knownProf or {}
   C.char.knownProf[profName] = C.Now()
   local i = 1
   C.Job(function()
     if not profOpen then captureJob = false; return true end
+    if window(t) ~= profName then captureJob = false; capture(); return true end
     for _ = 1, 20 do
       local id = ids[i]; i = i + 1
       if not id then
         captureJob = false
-        -- 2.5.3 (Taylor: "the prices aren't dynamically updating when i learn new recipes"): a
-        -- recipe learned with the window open is in Kina's list (and priced) the moment it's read
+
+
         if C.ResetRecipeCatalog then C.ResetRecipeCatalog() end
+
+        if C.Cooldowns and C.Cooldowns.FromWindow then pcall(C.Cooldowns.FromWindow, t, ids, profName) end
         return true
       end
       local info = t.GetRecipeInfo(id)
@@ -57,7 +103,7 @@ local function capture()
         local ok, s = pcall(t.GetRecipeSchematic, id, false)
         local r = ok and parse(id, info, s)
         if r then
-          r.prof = profName
+          r.prof = recipeProf(t, id, profName)
           C.db.recipes = C.db.recipes or {}
           local have = C.db.recipes[id]
           r.owners = have and have.owners or {}
@@ -71,11 +117,11 @@ end
 C.On("TRADE_SKILL_SHOW", function() profOpen = true end)
 C.On("TRADE_SKILL_CLOSE", function() profOpen = false end)
 C.On("TRADE_SKILL_LIST_UPDATE", function() if profOpen then capture() end end)
--- learning one with the window open: read the list again (a capture already running finishes first)
+
 C.On("NEW_RECIPE_LEARNED", function() if profOpen then C.After(0.3, capture) end end)
 
--- Classic-style profession windows (GetTradeSkillInfo; Enchanting uses the Craft
--- window). Marks which recipes this character knows, matched by recipe link or name.
+
+
 local function captureClassic(kind)
   local craft = kind == "craft"
   local num, line
@@ -112,14 +158,14 @@ local function captureClassic(kind)
 end
 local classic = CreateFrame("Frame")
 for _, ev in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "CRAFT_SHOW", "CRAFT_UPDATE" }) do
-  pcall(classic.RegisterEvent, classic, ev) -- an event this client lacks is simply skipped
+  pcall(classic.RegisterEvent, classic, ev)
 end
 classic:SetScript("OnEvent", function(_, ev)
   if not C.ready then return end
   pcall(captureClassic, ev:find("^CRAFT") and "craft" or "trade")
 end)
 
--- One-time read of Kina Scout's learned recipe captures (never written to).
+
 local function importKinaScout()
   C.char.guid = UnitGUID and UnitGUID("player") or C.char.guid
   local ks = rawget(_G, "KinaScoutDB")
@@ -146,33 +192,66 @@ local function importKinaScout()
 end
 C.On("PLAYER_LOGIN", function() pcall(importKinaScout) end)
 
--- Cheapest way to GET one unit of a reagent: AH (depth price) or a merchant.
+
 function C.BuyCost(id)
   local mi = C.MarketItem(id)
   local ah = mi and (mi.d or mi.m)
-  local vend = C.MerchantPrice and C.MerchantPrice(id)
+
+  local vend = C.MerchantPrice and (C.MerchantSteady(id) or (not ah and C.MerchantPrice(id)) or nil)
   if ah and vend then return math.min(ah, vend), (vend <= ah) and "vendor" or "ah" end
   if vend then return vend, "vendor" end
   if ah then return ah, "ah" end
-  -- never seen on a merchant or the AH: plain supplies (vials, thread, rods, dyes)
-  -- cost about 4x what a vendor pays for them. Marked as an estimate.
+
+
   local r = C.Item(id)
   if r and r.vend and r.vend > 0 and r.vend <= 50 and (r.q or 1) <= 1 and not C.IsGear(r) then return r.vend * 4, "est" end
   return nil
 end
 
------------------------------------------------------------------- recipe model
--- Every Forever recipe (RecipeData.lua, built from your Forever Guide) plus any
--- recipe your characters captured from the game (the game's reagents win).
+
+
+
 local catalog
+
+
+
+local function refile()
+  local all = C.db and C.db.recipes
+  if type(all) ~= "table" then return end
+  local T, sure = C_TradeSkillUI, nil
+  local function game(id)
+    if not (T and T.GetProfessionInfoByRecipeID) then return nil end
+    local n = recipeProf(T, id, "")
+    return n ~= "" and n or nil
+  end
+  local function byName(n)
+    if type(n) ~= "string" then return nil end
+    if n:find("^Smelt ") then return "Mining" end
+    if n:find(" Bandage$") then return "First Aid" end
+  end
+  for id, r in pairs(all) do
+    if type(r) == "table" then
+      local own = byName(r.name)
+      if own == "Mining" and sure == nil then local g = game(id); if g then sure = g == "Mining" end end
+      if own and r.prof ~= own then r.prof = own end
+    end
+  end
+  if sure then
+    for id, r in pairs(all) do
+      if type(r) == "table" and not byName(r.name) then local g = game(id); if g and r.prof ~= g then r.prof = g end end
+    end
+  end
+end
+C.RefileRecipes = refile
 function C.RecipeCatalog()
   if catalog then return catalog end
+  pcall(refile)
   catalog = {}
   local D = C.Data
   for spell, r in pairs(D.recipes or {}) do
     local reag = {}
     for k = 1, #r[10], 2 do reag[r[10][k]] = (reag[r[10][k]] or 0) + r[10][k + 1] end
-    catalog[spell] = { spell = spell, prof = D.profs[r[1]], out = r[2], n = r[3], l = ((r[4] or 0) > 0) and r[4] or r[5], y = r[5], g = r[6], x = r[7], -- l: 93 recipes have no learn skill (0): the first craft skill is the real one
+    catalog[spell] = { spell = spell, prof = D.profs[r[1]], out = r[2], n = r[3], l = ((r[4] or 0) > 0) and r[4] or r[5], y = r[5], g = r[6], x = r[7],
       trainer = r[8] == 1, src = r[9] > 0 and r[9] or nil, reagents = reag, name = r[11] }
   end
   for spell, r in pairs(C.db.recipes or {}) do
@@ -187,7 +266,7 @@ C.On("TRADE_SKILL_CLOSE", function() catalog = nil end)
 
 function C.MySkill(prof) return C.char.prof and C.char.prof[prof] end
 
--- Your main crafting professions (the two you picked), not Cooking/First Aid/Fishing.
+
 C.PRIMARY = { Alchemy = true, Blacksmithing = true, Enchanting = true, Engineering = true,
   Leatherworking = true, Tailoring = true, Mining = true, Jewelcrafting = true, Inscription = true }
 function C.MyPrimary(prof) return C.PRIMARY[prof] and C.MySkill(prof) or nil end
@@ -198,39 +277,14 @@ function C.IsKnown(spell)
   return r and r.owners and r.owners[C.charKey] and true or false
 end
 
--- Have we seen this character's recipe book for that profession yet?
-function C.KnowsBookOf(prof)
-  if C.char.knownProf and C.char.knownProf[prof] then return true end
-  for spell in pairs(C.char.known or {}) do
-    local c = C.RecipeCatalog()[spell]
-    if c and c.prof == prof then return true end
-  end
-  return false
-end
 
--- skill-up colour at your current skill
 function C.SkillColor(r, skill)
   if not (skill and r.y and r.y > 0) then return nil end
   if skill < r.y then return "orange" elseif skill < r.g then return "yellow" elseif skill < r.x then return "green" end
   return "grey"
 end
 
--- Professions with recipes, yours first: { name, skill or nil }
-function C.RecipeProfessions(mineOnly)
-  local seen, out = {}, {}
-  for _, c in pairs(C.RecipeCatalog()) do if c.prof then seen[c.prof] = true end end
-  for prof in pairs(seen) do
-    local sk = C.MySkill(prof)
-    if sk or not mineOnly then out[#out + 1] = { prof, sk } end
-  end
-  table.sort(out, function(a, b)
-    if (a[2] ~= nil) ~= (b[2] ~= nil) then return a[2] ~= nil end
-    return a[1] < b[1]
-  end)
-  return out
-end
 
--- Where the recipe is learned, as text plus a place to go.
 local function trainerRank(skill) return (skill or 0) <= 50 and 1 or (skill <= 125 and 2 or (skill <= 200 and 3 or 4)) end
 local function myFaction() return (UnitFactionGroup and UnitFactionGroup("player") == "Horde") and "H" or "A" end
 
@@ -241,7 +295,7 @@ function C.RecipeTrainer(prof, skill)
   end
   local p, same = C.Nearest(pts)
   if p and not same then
-    -- not in a trainer's zone: send you to your faction's capitals first
+
     local caps = fac == "A" and { 1453, 1455, 1457 } or { 1454, 1458, 1456 }
     for _, cap in ipairs(caps) do
       local hit
@@ -275,8 +329,8 @@ function C.LearnSource(r)
   return "-", nil
 end
 
--- Margin for one craft: output sold on the AH vs buying every reagent,
--- and vs SELLING the reagents instead (what crafting your own mats earns).
+
+
 local function price(r)
   local outItem = C.Item(r.out)
   local bound = outItem and (outItem.bind == 1 or outItem.bind == 4)
@@ -290,7 +344,7 @@ local function price(r)
     else missing = missing + 1 end
     matsSell = matsSell + (select(2, C.BestRoute(mat, q)) or 0) * q
   end
-  -- still show the recipe when a reagent has no price yet: cost reads "?"
+
   local value = each * r.n
   local known = missing == 0
   return { value = each > 0 and value or nil, cost = known and cost or nil, partCost = cost, missing = missing, est = est,
@@ -299,8 +353,8 @@ local function price(r)
     roi = (known and cost > 0 and each > 0) and (value - cost) / cost or nil }
 end
 
--- opts: prof ("ALL" or a profession), mine (only your professions), show ("all" | "learned" | "unlearned")
--- status: learned | can (skill high enough) | low (skill too low) | none (you lack the profession)
+
+
 local cache = {}
 function C.CraftRows(opts)
   opts = opts or {}
@@ -318,12 +372,12 @@ function C.CraftRows(opts)
       elseif skill >= (r.l or 0) then status = "can"
       else status = "low" end
       local m = price(r)
-      -- a merchant sells the product: nobody pays more than that on the AH, so a
-      -- "sells for" above the merchant's price is a profit that can't happen. Hidden.
-      local mp = C.MerchantPrice and C.MerchantPrice(r.out)
+
+
+      local mp = C.MerchantSteady and C.MerchantSteady(r.out)
       local fake = mp and m and m.value and m.value / math.max(1, r.n or 1) > mp
-      -- (a merchant also sells it: still shown, flagged; players do pay more on the AH
-      -- for convenience)
+
+
       if (m or status == "learned" or opts.mine) then
         local row = m or {}
         row.merchant = fake and mp or nil
@@ -332,7 +386,7 @@ function C.CraftRows(opts)
         row.status, row.skill = status, skill
         row.color = (status == "learned" or status == "can") and C.SkillColor(r, skill) or nil
         row.learn, row.learnKind, row.learnCost = C.LearnSource(r)
-        -- skill is high enough but the pattern only drops: you have to find it first
+
         if status == "can" and row.learnKind == "drop" then row.status = "find" end
         row.obtainable = row.learnKind == "trainer" or row.learnKind == "ah" or row.learnKind == "vendor"
         out[#out + 1] = row
@@ -344,40 +398,16 @@ function C.CraftRows(opts)
   return out
 end
 
--- Best recipe you do NOT have that beats everything you do have.
--- Returns: ready (learnable now) and goal (better still, but your skill is too low).
-function C.SuggestRecipe(rows)
-  local best = {}
-  for _, r in ipairs(rows) do
-    if r.status == "learned" and r.profit then best[r.prof] = math.max(best[r.prof] or 0, r.profit) end
-  end
-  local ready, goal, goalAny
-  for _, r in ipairs(rows) do -- rows are sorted by profit, best first
-    if r.profit and r.profit > 0 and r.profit > (best[r.prof] or 0) and (r.listed or 0) > 0 then
-      -- ready: learnable today (trainer, pattern on the AH or at a vendor)
-      if r.status == "can" and r.obtainable and not ready then ready = r end
-      -- goal: prefer one you will be able to get when your skill gets there
-      if r.status == "low" and r.obtainable and not goal then goal = r end
-      if r.status == "low" and not goalAny then goalAny = r end
-    end
-  end
-  goal = goal or goalAny
-  if goal and ready and goal.profit < ready.profit * 1.25 then goal = nil end
-  if ready then ready.beats = best[ready.prof] or 0 end
-  if goal then goal.beats = best[goal.prof] or 0 end
-  return ready, goal
-end
 
------------------------------------------------------------------- crafting instead of selling
--- 2.1.14 (Taylor, Dec 4: "the crafting arbitrage toggle for the tooltip which would work
--- similar to the disenchant pillar but would read my recipes and tell me when a material
--- is worth crafting and then selling (within a good profit margin since vendor or raw
--- material sales are pretty instant vs. crafted stuff might not be)").
--- For a material: the recipe you know that turns it into the most money, when that beats
--- simply selling the materials by a clear margin AND the product actually sells.
---   gain  = what the product keeps after the AH's cut - what its materials would sell for
---   asks  = at least 3s a craft, and 30% over the materials (50% when Kina hasn't seen how
---           fast the product sells), and the product sells at least 3 a day
+
+
+
+
+
+
+
+
+
 C.CRAFT_MIN_GAIN = 300
 C.CRAFT_MIN_EDGE = 0.30
 C.CRAFT_MIN_EDGE_UNKNOWN = 0.50

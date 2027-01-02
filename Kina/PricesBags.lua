@@ -1,11 +1,11 @@
--- Kina 2.1.0: the Prices window's My bags and Transport tabs (Transport.lua has the numbers).
--- My bags (Taylor, Nov 23): every item in your bags with your faction's AH, Booty Bay's AH,
--- the vendor and disenchanting side by side; the winner in green; a gold line when it's worth
--- carrying; a toggle for one house or both; and "Sell items in this tab": Sell to <house>
--- and Post next, posting at the auction house's lowest price right now.
--- Transport: one line per item worth carrying ("SW > BB  buy under 1s 21c"), with a warning
--- when only a few are cheap enough and a Sells slowly list. Open while both houses' scans
--- (anyone's) are under 30 minutes old.
+-- Kina
+
+
+
+
+
+
+
 local _, C = ...
 local PB = {}
 C.PricesBags = PB
@@ -28,7 +28,7 @@ local function btn(parent, text, w, h, fn)
   return b
 end
 local function fs(parent, font, justify)
-  local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+  local t = C.Text(parent, "OVERLAY", font or "GameFontHighlightSmall")
   t:SetJustifyH(justify or "LEFT"); if t.SetWordWrap then t:SetWordWrap(false) end
   return t
 end
@@ -56,7 +56,7 @@ end
 local function m(cp) return (cp and cp > 0) and C.Money(math.floor(cp + 0.5)) or (GREY .. "-|r") end
 local function now() return C.Now() end
 
------------------------------------------------------------------- the tabs
+
 local f, bagsP, transP, tabs
 local function show(which)
   state.tab = which
@@ -72,10 +72,10 @@ local function show(which)
 end
 PB.Show = show
 
------------------------------------------------------------------- My bags
+
 local bagRows = {}
 local function buildBags(p)
-  local head = p:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge"); head:SetPoint("TOP", 0, -6)
+  local head = C.Text(p, "OVERLAY", "GameFontNormalHuge"); head:SetPoint("TOP", 0, -6)
   if C.Cos and C.Cos.Font then C.Cos.Font(head, 22, "") end
   head:SetText(GOLD .. "Sell items in this tab|r")
   p.mode = btn(p, "Both houses", 130, 24, function()
@@ -96,8 +96,8 @@ local function buildBags(p)
   end
   p.next = btn(p, "Post next", 130, 28, function() PB.PostNext() end)
   p.next:SetPoint("TOPRIGHT", -8, -38)
-  p.status = fs(p, "GameFontHighlightSmall"); p.status:SetPoint("TOPLEFT", 10, -70); p.status:SetPoint("RIGHT", p, "RIGHT", -10, 0)
-  -- columns
+  p.status = fs(p, "GameFontHighlightSmall"); p.status:SetPoint("TOPLEFT", 10, -70); p.status:SetPoint("TOPRIGHT", -10, -70)
+
   local X = { 8, 232, 290, 390, 490, 570, 650 }
   local heads = { "Item", "Qty", nil, nil, nil, nil, "" }
   local hy = -90
@@ -141,7 +141,7 @@ local function buildBags(p)
     local n = #(PB.list or {})
     state.offset = math.max(0, math.min(math.max(0, n - ROWS), state.offset - d * 3)); PB.Draw()
   end)
-  p.foot = fs(p, "GameFontDisableSmall"); p.foot:SetPoint("BOTTOMLEFT", 10, 8); p.foot:SetPoint("RIGHT", p, "RIGHT", -10, 0)
+  p.foot = fs(p, "GameFontDisableSmall"); p.foot:SetPoint("BOTTOMLEFT", 10, 8); p.foot:SetPoint("BOTTOMRIGHT", -10, 8)
 end
 
 local KEYS = { "home", "bb", "vendor", "de" }
@@ -156,11 +156,11 @@ function PB.DrawBags()
   local selling = Tr.SellingOn()
   for _, b in ipairs({ p.sellHome, p.sellBB, p.next }) do b:SetShown(selling) end
   for _, b in ipairs(p.dur) do b:SetShown(selling) end
-  -- which rows belong to the house being sold to
+
   local house = state.house
   state.sel = math.max(1, math.min(state.sel, #list))
   if state.offset > math.max(0, #list - ROWS) then state.offset = math.max(0, #list - ROWS) end
-  -- keep the highlight in view
+
   if state.sel <= state.offset then state.offset = state.sel - 1 elseif state.sel > state.offset + ROWS then state.offset = state.sel - ROWS end
   for r = 1, ROWS do
     local row = bagRows[r]
@@ -197,7 +197,7 @@ function PB.DrawBags()
       row.note:SetText(note)
     end
   end
-  -- status and footer
+
   local _, bt, bwho = Tr.Neutral()
   local ht, hwho = Tr.Home()
   local function age(t, who) return t and (math.floor((now() - t) / 60) .. " min old" .. (who and (", " .. who) or "")) or "none yet" end
@@ -218,7 +218,7 @@ function PB.DrawBags()
   else p.next:SetText("Post next") end
 end
 
--- is this row one to post at that house? (its winner in the view is that house)
+
 local function eligible(it, house)
   if not it or state.posted[it.id] or state.wont[it.id] then return false end
   local w = T().Winner(it.x, state.mode)
@@ -247,7 +247,7 @@ function PB.PostNext()
   local house = state.house
   if not house then PB.msg = "|cffff8f7aPress Sell to " .. Tr.HomeName() .. " or Sell to Booty Bay first.|r"; PB.Draw(); return end
   local list = PB.list or Tr.BagItems()
-  -- the highlighted row (or the next one for this house below it)
+
   local i = (eligible(list[state.sel], house) and state.sel) or seek(state.sel, house)
   if not i then PB.msg = GREEN .. "Done: nothing left to post at " .. Tr.HouseName(house) .. ".|r"; state.house = nil; PB.Draw(); return end
   state.sel = i
@@ -274,10 +274,10 @@ function PB.PostNext()
   PB.Draw()
 end
 
------------------------------------------------------------------- Transport
+
 local tRows = {}
 local function buildTrans(p)
-  p.head = fs(p, "GameFontHighlight"); p.head:SetPoint("TOPLEFT", 10, -10); p.head:SetPoint("RIGHT", p, "RIGHT", -10, 0)
+  p.head = fs(p, "GameFontHighlight"); p.head:SetPoint("TOPLEFT", 10, -10); p.head:SetPoint("TOPRIGHT", -10, -10)
   p.carryB = btn(p, "Carry", 90, 22, function() state.sub = "carry"; state.offset = 0; PB.Draw() end)
   p.carryB:SetPoint("TOPLEFT", 8, -34)
   p.slowB = btn(p, "Sells slowly", 120, 22, function() state.sub = "slow"; state.offset = 0; PB.Draw() end)
@@ -361,7 +361,7 @@ function PB.DrawTrans()
   end
 end
 
------------------------------------------------------------------- wiring into the Prices window
+
 function PB.Attach(frame)
   if f then return end
   f = frame
@@ -373,13 +373,13 @@ function PB.Attach(frame)
     tabs[d[1]] = b
     prev = b
   end
-  -- right to left: Transport, My bags, Browse (left of the close button)
-  -- 2.5.5 (Taylor: "a popup said transport tabs available, but i can't find them anywhere"): the
-  -- iron border (2.4.2) covered these; they sit below it now, on top of it
-  -- 2.5.22 (Taylor: "the transport tab is basically worthless... It was giving me items listed for
-  -- 1400 gold"): hidden until it has had a QA pass; My bags takes its place
-  tabs.trans:ClearAllPoints(); tabs.trans:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -26); tabs.trans:Hide()
-  tabs.bags:ClearAllPoints(); tabs.bags:SetPoint("TOPRIGHT", f, "TOPRIGHT", -40, -26)
+
+
+
+
+
+  tabs.trans:ClearAllPoints(); tabs.trans:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -33); tabs.trans:Hide()
+  tabs.bags:ClearAllPoints(); tabs.bags:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -33)
   tabs.browse:ClearAllPoints(); tabs.browse:SetPoint("RIGHT", tabs.bags, "LEFT", -4, 0)
   for _, b in pairs(tabs) do b:SetFrameLevel(f:GetFrameLevel() + 40) end
   bagsP = panel(f); buildBags(bagsP)
@@ -403,7 +403,7 @@ function PB.Draw()
   if state.tab == "bags" and bagsP then pcall(PB.DrawBags)
   elseif state.tab == "trans" and transP then pcall(PB.DrawTrans) end
 end
--- live prices and posts redraw the bag list
+
 C.Transport.OnChange = function()
   if state.house and PB.list then
     local it = PB.list[state.sel]

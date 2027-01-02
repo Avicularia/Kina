@@ -1,18 +1,18 @@
--- Kina 2.1.1: drop data shared realm-wide (Taylor, Nov 24: "wrap in kina data as well, which
--- should always be happening either way ... that is one of the founding principles for Kina").
---
--- Every Kina already shares its loot records (kills, coin, every drop, skins) with Kinas in
--- its party and guild (Share.lua), and passes on what it got from others. This does the same
--- on the realm-wide Kina network, so every Kina player's kills reach every Kina:
---   LX|uid|who|time|npc|kills:looted:coin:coinLoots:pp:ppCoin:skins:lvl:elite:rare|items|skins|name
--- uid = the Kina install that recorded it (the same id as in party/guild sharing, so the same
--- player is never counted twice), who = its character name, time = when the record was made.
--- items / skins = id.count,id.count (the biggest counts, and every recipe, that fit).
--- Records are whole totals, not additions: a newer record from the same uid replaces the old.
--- Each Kina sends its own changed records every 10 minutes, and passes on a few records
--- (its own and others') in turn, so players who weren't online still get everything.
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
--- a drop chance as text: "57%", "4.5%", "0.62%" (recipes are rare: whole percents would show 0%)
+
 function C.Pct(rate)
   local p = (rate or 0) * 100
   if p >= 10 then return math.floor(p + 0.5) .. "%" end
@@ -59,8 +59,8 @@ local function isRecipe(id)
   return r and r.cls == 9
 end
 
------------------------------------------------------------------- the wire
--- the item list that fits: every recipe first, then the biggest counts
+
+
 local function itemList(t, room)
   local list = {}
   for id, n in pairs(t or {}) do if type(id) == "number" and (n or 0) > 0 then list[#list + 1] = { id, n, isRecipe(id) and 1 or 0 } end end
@@ -92,7 +92,7 @@ local function itemsIn(s, looted)
   return t
 end
 function CR.Decode(f)
-  -- f = { "LX", uid, who, time, npc, nums, items, skins, name }
+
   local uid, who, t, npc = f[2], f[3], n36(f[4]), n36(f[5], 10000000)
   if not (uid and uid:match("^%x+$") and t and npc and f[6]) then return nil end
   local n = {}
@@ -106,10 +106,18 @@ function CR.Decode(f)
   return uid, who, npc, r
 end
 
------------------------------------------------------------------- receiving
+
+local relayAt = {}
 local function onLX(from, f)
   local uid, who, npc, r = CR.Decode(f)
+
+  if uid and uid == myUid() then relayAt["me:" .. tostring(npc)] = now() end
   if not uid or uid == myUid() then return end
+  do
+    local hu = CR.Store()[uid]
+    local hr = hu and hu.npcs and hu.npcs[npc]
+    if not hr or (r.t or 0) >= (hr.t or 0) then relayAt[uid .. ":" .. tostring(npc)] = now() end
+  end
   if r.t > now() + 600 then r.t = now() end
   local s = CR.Store()
   local u = s[uid] or { npcs = {} }
@@ -122,8 +130,7 @@ local function onLX(from, f)
   CR.dirty = true
 end
 
------------------------------------------------------------------- sending
-local relayAt = {}
+
 function CR.Round()
   if not enabled() then return end
   local N = Net()
@@ -132,7 +139,7 @@ function CR.Round()
   local who = (UnitName and UnitName("player")) or "?"
   C.db.crowdSent = type(C.db.crowdSent) == "table" and C.db.crowdSent or {}
   local sent = C.db.crowdSent
-  -- 1) my records that changed since I last sent them
+
   local n = 0
   for npc, r in pairs(C.db.loot or {}) do
     if n >= OWN_PER_ROUND then break end
@@ -146,11 +153,11 @@ function CR.Round()
       end
     end
   end
-  -- 2) a few records in turn (mine and others'), the ones passed on longest ago first
+
   local pool = {}
   for npc, r in pairs(C.db.loot or {}) do
     if type(npc) == "number" and type(r) == "table" and (r.looted or 0) >= MIN_LOOTED then pool[#pool + 1] = { key = "me:" .. npc, uid = uid, who = who, npc = npc, r = r,
-      t = (type(C.db.crowdSentT) == "table" and C.db.crowdSentT[npc]) or (now() - 86400) } end -- 2.1.14: when it last changed
+      t = (type(C.db.crowdSentT) == "table" and C.db.crowdSentT[npc]) or (now() - 86400) } end
   end
   for u, rec in pairs(CR.Store()) do
     for npc, r in pairs(rec.npcs or {}) do
@@ -160,14 +167,16 @@ function CR.Round()
   table.sort(pool, function(a, b) return (relayAt[a.key] or 0) < (relayAt[b.key] or 0) end)
   for i = 1, math.min(RELAY_PER_ROUND, #pool) do
     local p = pool[i]
+
+    if now() - (relayAt[p.key] or 0) <= 1800 then break end
     N.BroadcastBulk(CR.Encode(p.uid, p.who or "?", p.t, p.npc, p.r))
     relayAt[p.key] = now()
   end
 end
 
------------------------------------------------------------------- pooling
--- C.LootRecord / C.LootNPCs (Share.lua) pool your record with party and guild sharing;
--- network records join them, skipping any install already shared through party or guild.
+
+
+
 local baseRecord, baseNPCs
 local function addInto(dst, src) for id, n in pairs(src or {}) do dst[id] = (dst[id] or 0) + n end end
 local function authorsHave(uid, npc)
@@ -213,7 +222,7 @@ local function hook()
     return set
   end
 end
--- how many Kina players and looted kills the network has given you
+
 function CR.Summary()
   local players, mobs, kills = 0, {}, 0
   for _, rec in pairs(CR.Store()) do
@@ -225,7 +234,7 @@ function CR.Summary()
   return players, m, kills
 end
 
------------------------------------------------------------------- start
+
 local started
 local function start()
   if started then return end
@@ -236,11 +245,11 @@ local function start()
   if C.After then C.After(90, function() pcall(CR.Round) end) end
   if C_Timer and C_Timer.NewTicker then
     C_Timer.NewTicker(SEND_EVERY, function() pcall(CR.Round) end)
-    -- the hot list rebuilds with what arrived (2.1.6: every 10 minutes, not 2: a rebuild
-    -- over 2,000+ mobs is a noticeable hitch, and drop chances don't move that fast)
+
+
     C_Timer.NewTicker(600, function()
-      -- 2.1.7: what arrived is folded in at the next scan's rebuild (Taylor: only a new
-      -- scan rebuilds the hot list)
+
+
       if CR.dirty then CR.dirty = nil end
     end)
   end

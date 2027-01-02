@@ -5,10 +5,10 @@
 ## Author: Taylor (Hybana)
 ## X-License: All Rights Reserved
 ## X-Credits: Ben (Triforce), playtesting
-## Version: 2.5.54
+## Version: 3.0.0
 ## SavedVariables: KinaDB
 ## SavedVariablesPerCharacter: KinaMark
-## OptionalDeps: Kina_Sync, ForeverGuide, ForeverVendors, TomTom, Auctionator, KaydeesPockets
+## OptionalDeps: Kina_Sync
 ## X-Category: Auction/Economy
 
 Core.lua
@@ -23,13 +23,11 @@ HotSpawns.lua
 NodeDensity.lua
 HotList.lua
 CampData.lua
-FarmSeeds.lua
 NPCData.lua
 Items.lua
 Nav.lua
 Market.lua
 PriceHist.lua
-QuickScan.lua
 VendorData.lua
 Vendor.lua
 Value.lua
@@ -38,16 +36,16 @@ Merchants.lua
 RecipeData.lua
 Crafts.lua
 Hot.lua
-Favor.lua
 Loot.lua
 Share.lua
 Mentor.lua
 Pair.lua
 Duo.lua
 Pockets.lua
-PocketSync.lua
-PocketPins.lua
-PocketPins.xml
+PickMap.lua
+PickMap.xml
+PickData.lua
+PickGoal.lua
 Ledger.lua
 Batches.lua
 Farms.lua
@@ -64,7 +62,6 @@ NetPrices.lua
 Update.lua
 Record.lua
 SeasonGuide.lua
-Brain.lua
 Group.lua
 SyncCore.lua
 FarmSync.lua
@@ -73,8 +70,10 @@ Toast.lua
 Vouch.lua
 Season.lua
 Progress.lua
+Objectives.lua
 Board.lua
 Sync.lua
+SyncAll.lua
 Crowd.lua
 FarmWorth.lua
 DiscoveriesData.lua
@@ -96,9 +95,10 @@ NetWorth.lua
 Transport.lua
 Prices.lua
 PricesBags.lua
+Shop.lua
+CraftPlan.lua
 Profile.lua
 Rules.lua
-PriceHold.lua
 Log.lua
 Rep.lua
 Books.lua
@@ -114,9 +114,14 @@ Tour.lua
 TourSteps.lua
 CraftTour.lua
 CraftTimer.lua
+AutoPanel.lua
 Cosmetics.lua
 Showcase.lua
+Flyouts.lua
 Widget.lua
+DungeonRuns.lua
+CosScreen.lua
+Cooldowns.lua
 Minimap.lua
 Layers.lua
 Commands.lua

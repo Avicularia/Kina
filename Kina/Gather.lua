@@ -1,19 +1,19 @@
--- Kina 2.0.6: gathering on the Hot Farms page.
--- Taylor: "if kina sees my mining at 175, it checks every mineable material below that and
--- if any of them have a sudden meaningful spike in price point, it tells me which nodes to
--- farm, what material is hot, and the estimated drop rate of that material from that node.
--- If it's 3 iron ore per hit, then that would read Iron Ore: 300%. This should be nearly
--- the same formula for any materials from any mob."
--- So a node is scored like a mob: every material it gives x how many per gather (300% =
--- 3 per node) x its price (the same AH rules as hot mobs, H.ItemValue), and a material
--- whose price today is 1.5x its own two-week median (H.Spike) makes the node HOT.
--- Yields come from your own gathering (Kina records every node you loot, Loot.lua) once a
--- node has 3+ gathers; before that, a typical Classic yield, marked "est.".
+-- Kina
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
 local G = {}
 C.Gather = G
 
--- Classic node object IDs: name, profession, skill to gather, main material
+
 G.NODES = {
   [1731] = { "Copper Vein", "Mining", 1, 2770 }, [1732] = { "Tin Vein", "Mining", 65, 2771 },
   [1733] = { "Silver Vein", "Mining", 75, 2775 }, [1610] = { "Incendicite Mineral Vein", "Mining", 65, 3340 },
@@ -27,7 +27,7 @@ G.NODES = {
   [123310] = { "Ooze Covered Thorium Vein", "Mining", 245, 10620 }, [177388] = { "Ooze Covered Rich Thorium Vein", "Mining", 275, 10620 },
   [1618] = { "Peacebloom", "Herbalism", 1, 2447 }, [3724] = { "Peacebloom", "Herbalism", 1, 2447 },
   [1617] = { "Silverleaf", "Herbalism", 1, 765 }, [3725] = { "Silverleaf", "Herbalism", 1, 765 },
-  [1628] = { "Grave Moss", "Herbalism", 120, 3369 }, -- 2.5.52: its spots were in the map data but never shown
+  [1628] = { "Grave Moss", "Herbalism", 120, 3369 },
   [1619] = { "Earthroot", "Herbalism", 15, 2449 }, [3726] = { "Earthroot", "Herbalism", 15, 2449 },
   [1620] = { "Mageroyal", "Herbalism", 50, 785 }, [3727] = { "Mageroyal", "Herbalism", 50, 785 },
   [1621] = { "Briarthorn", "Herbalism", 70, 2450 }, [3729] = { "Briarthorn", "Herbalism", 70, 2450 },
@@ -43,20 +43,73 @@ G.NODES = {
   [176584] = { "Dreamfoil", "Herbalism", 270, 13463 }, [176586] = { "Mountain Silversage", "Herbalism", 280, 13465 },
   [176587] = { "Plaguebloom", "Herbalism", 285, 13466 }, [176588] = { "Icecap", "Herbalism", 290, 13467 },
   [176589] = { "Black Lotus", "Herbalism", 300, 13468 },
+
+  [566779] = { "Heavy Thorium Vein", "Mining", 300, 10620 },
+  [181068] = { "Small Obsidian Chunk", "Mining", 305, 22202 }, [181069] = { "Large Obsidian Chunk", "Mining", 305, 22203 },
+
+  [618987] = { "Stranglekelp", "Herbalism", 85, 3820 }, [180165] = { "Purple Lotus", "Herbalism", 210, 8831 },
+  [176642] = { "Arthas' Tears", "Herbalism", 220, 8836 }, [176636] = { "Sungrass", "Herbalism", 230, 8838 },
+  [180164] = { "Sungrass", "Herbalism", 230, 8838 }, [176637] = { "Gromsblood", "Herbalism", 250, 8846 },
+  [176638] = { "Golden Sansam", "Herbalism", 260, 13464 }, [180167] = { "Golden Sansam", "Herbalism", 260, 13464 },
+  [176639] = { "Dreamfoil", "Herbalism", 270, 13463 }, [180168] = { "Dreamfoil", "Herbalism", 270, 13463 },
+  [176640] = { "Mountain Silversage", "Herbalism", 280, 13465 }, [180166] = { "Mountain Silversage", "Herbalism", 280, 13465 },
+  [176641] = { "Plaguebloom", "Herbalism", 285, 13466 }, [619105] = { "Icecap", "Herbalism", 290, 13467 },
+  [566786] = { "Demonsage", "Herbalism", 300, 248821 }, [566788] = { "Marefoil", "Herbalism", 300, 248823 },
+  [656160] = { "Wilted Peacebloom", "Herbalism", 1, 2447 }, [656161] = { "Stunted Silverleaf", "Herbalism", 1, 765 },
 }
--- typical materials per gather in Classic, used until you've gathered a node 3 times
+
+
+
+G.SPECIAL = 1000000
+G.SPECIAL_NODES = { [566779] = true }
+function G.KeyOf(key)
+  if key > -G.SPECIAL then return math.abs(key), key < 0 end
+  local oid = -key - G.SPECIAL
+  local n = G.NODES[oid]
+  return n and n[4] or 0, false, oid
+end
+
+
+G.CITY_AREAS = { [1497] = true, [1519] = true, [1537] = true, [1637] = true, [1638] = true, [1657] = true }
+do
+  local D = C.Data
+  local grid = D and D.nodeGridMap
+  if grid and not getmetatable(grid) then
+    setmetatable(grid, { __index = function(t, map)
+      if type(map) ~= "number" or not (C_Map and C_Map.GetMapInfo and C_Map.GetAreaInfo) then return nil end
+      local ok, info = pcall(C_Map.GetMapInfo, map)
+      local name = ok and type(info) == "table" and info.name
+      if not name then return nil end
+      local area = false
+      for a in pairs(D.nodePoints or {}) do
+        local ok2, n = pcall(C_Map.GetAreaInfo, a)
+        if ok2 and n == name and not G.CITY_AREAS[a] then area = a; break end
+      end
+      rawset(t, map, area)
+      return area or nil
+    end })
+  end
+end
+
 G.TYPICAL = { Mining = 2.5, Herbalism = 2 }
 G.MIN_OWN = 3
 
 local function skillOf(prof)
+  if C.GatherSkill then return C.GatherSkill(prof) end
   local p = C.char and C.char.prof
   return p and tonumber(p[prof]) or nil
 end
 
--- what one gather of this node gives: { [itemID] = per gather }, measured or estimated
+
 function G.Yield(oid)
   local node = G.NODES[oid]
   local own = C.db and C.db.nodes and C.db.nodes[oid]
+
+  if type(own) == "table" and (own.gn or 0) >= G.MIN_OWN and type(own.got) == "table" and next(own.got) then
+    local out = {}
+    for id, c in pairs(own.got) do out[id] = c / own.gn end
+    return out, "your gathers", own.gn
+  end
   if type(own) == "table" and (own.n or 0) >= G.MIN_OWN and own.items then
     local out = {}
     for id, c in pairs(own.items) do out[id] = c / own.n end
@@ -66,7 +119,7 @@ function G.Yield(oid)
   return { [node[4]] = G.TYPICAL[node[2]] or 2 }, "est.", own and own.n or 0
 end
 
--- your gathering pace: nodes per hour from your farms (nil = not enough yet)
+
 function G.Pace()
   local n, secs = 0, 0
   for _, s in ipairs(C.db and C.db.sessions or {}) do
@@ -79,9 +132,9 @@ function G.Pace()
   return n / (secs / 3600), n
 end
 
--- every node you can gather now (each profession you have, at or below your skill),
--- scored: { oid, name, prof, skill, value per gather, mats = { {id, per, price, value, spike} },
--- hot = the material on a streak or nil, how }
+
+
+
 function G.List()
   local H = C.Hot
   if not H then return {} end
@@ -89,7 +142,7 @@ function G.List()
   for oid, node in pairs(G.NODES) do
     local sk = skillOf(node[2])
     local own = C.db and C.db.nodes and C.db.nodes[oid]
-    -- Ooze Covered nodes (Un'Goro, a few dungeons) only once you've gathered one
+
     if sk and sk >= node[3] and (not node[1]:find("^Ooze") or (type(own) == "table" and (own.n or 0) > 0)) then
       local y, how, n = G.Yield(oid)
       local mats, total = {}, 0
@@ -108,7 +161,7 @@ function G.List()
         hot = hot, how = how, gathers = n or 0 }
     end
   end
-  -- the same node type under two object IDs: keep the one you've gathered more
+
   local best = {}
   for _, r in ipairs(out) do
     local k = r.name
@@ -123,7 +176,15 @@ function G.List()
   return list
 end
 
--- "Iron Ore: 300%"
+
 function G.MatText(m, name)
   return string.format("%s: %d%%", name or ("item " .. m.id), math.floor(m.per * 100 + 0.5))
 end
+
+
+C.On("PLAYER_LOGIN", function()
+  for oid, n in pairs(C.db and C.db.nodes or {}) do
+    local k = G.NODES[tonumber(oid) or 0]
+    if type(n) == "table" and k and n.name ~= k[1] then n.name = k[1] end
+  end
+end)

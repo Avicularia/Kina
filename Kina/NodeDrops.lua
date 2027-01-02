@@ -1,5 +1,4 @@
--- Kina 2.5.35: what else a mining node gives besides its ore: [ore item] = { {item, percent}, ... }
--- (copied from Profession Master's mining node table, Dec 13; Taylor: "You can rip it from that addon")
+-- Kina
 local _, C = ...
 C.Data = C.Data or {}
 C.Data.nodeDrops = {

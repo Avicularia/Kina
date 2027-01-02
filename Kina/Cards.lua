@@ -1,17 +1,18 @@
--- Kina 2.1.14: hot mob cards (Taylor, Nov 30: "Every mob that's ever been hot gets one. It
--- needs to follow the rpg standard, common white, uncommon green, rare blue, epic purple,
--- legendary gold"; "The cards tab should be under You so others can see your cards on your
--- profile. Sortable based on level, rarity level, clickable to show the same info on the
--- mobs hot farm details.")
---
--- Every mob that has ever been on your Hot Farms list (C.db.hotSeen) has a card. You earn
--- it at 30 of your own kills (the moment its Hot Farms logo lights up), and it climbs five
--- rarities: Common 30, Uncommon 100, Rare 250, Epic 500, Legendary 1,000 kills. The border
--- is the Renown ring art wrapped around the card, in the rarity's color; the window shows
--- the mob's live 3D model, turning slowly.
---
--- Your earned cards are shared on request (CQ / CR) so a profile can show anyone's cards.
+-- Kina
+
+
+
+
+
+
+
+
+
+
+
+
 local _, C = ...
+local GetItemInfo = C.GetItemInfo
 local CD = {}
 C.Cards = CD
 
@@ -33,7 +34,7 @@ function CD.TierOf(kills)
 end
 function CD.Hex(tier) local x = CD.TIERS[tier]; return x and ("|c" .. x.hex) or GREY end
 
------------------------------------------------------------------- your cards
+
 local function bestDrop(npc)
   local own = C.db.loot and C.db.loot[npc]
   local H = C.Hot
@@ -47,7 +48,7 @@ local function bestDrop(npc)
 end
 function CD.BestDrop(npc) return bestDrop(npc) end
 
--- every card: { npc, name, lvl, zone, kills, tier, gold, hot, removed }
+
 function CD.Mine()
   local H = C.Hot
   local out = {}
@@ -56,7 +57,7 @@ function CD.Mine()
   for npc, s in pairs(C.db.hotSeen or {}) do
     if type(s) == "table" then
       local r = H.byNpc and H.byNpc[npc]
-      -- (Taylor, Dec 3: card kills count only while the mob is hot)
+
       local k = s.hk or 0
       out[#out + 1] = { npc = npc, name = s.nm or ("mob " .. npc), lvl = s.lvl, elite = s.elite,
         zone = (s.area and H.ZoneName and H.ZoneName(s.area)) or "?", kills = k, tier = CD.TierOf(k),
@@ -71,7 +72,7 @@ function CD.Count(list)
   return got, #list
 end
 
------------------------------------------------------------------- sharing (CQ / CR)
+
 local function b36(n)
   n = math.floor(math.max(0, n or 0))
   local s, d = "", "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -86,7 +87,7 @@ local function theirs()
 end
 local function key(n) return (tostring(n or ""):match("^([^%-]+)") or ""):lower() end
 
--- what you'd show: your earned cards, most kills first (at most 120)
+
 function CD.ShareList()
   local list = {}
   for _, c in ipairs(CD.Mine()) do if c.tier > 0 then list[#list + 1] = c end end
@@ -147,9 +148,9 @@ do
   end
 end
 
------------------------------------------------------------------- the page
-local CW, CH = 140, 199       -- a card, in page units (the page is 848 x 534, scaled)
-local PAD = 13 * CW / 148     -- the border texture reaches this far outside the card
+
+local CW, CH = 140, 199
+local PAD = 13 * CW / 148
 local COLS, ROWS = 5, 2
 local SORTS = { { "rarity", "Rarity" }, { "level", "Level" }, { "kills", "Kills" }, { "name", "Name" }, { "zone", "Zone" } }
 local FILTERS = { { "all", "All" }, { "earned", "Earned" }, { "notyet", "Not yet" }, { "hot", "Hot now" } }
@@ -178,13 +179,13 @@ local function makeCard(parent)
   b.glow:SetBlendMode("ADD")
   b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints(); b.bg:SetColorTexture(0.08, 0.06, 0.045, 1)
   b.tex = b:CreateTexture(nil, "BORDER"); b.tex:SetAllPoints(); b.tex:SetTexture(MEDIA .. "Cos\\bg_texture"); b.tex:SetAlpha(0.45)
-  -- the mob, live
+
   local ok, m = pcall(CreateFrame, "PlayerModel", nil, b)
   if ok and m then
     m:SetPoint("TOPLEFT", 5, -5); m:SetPoint("TOPRIGHT", -5, -5); m:SetHeight(CH * 0.56)
     b.model = m
   end
-  -- everything over the model
+
   local o = CreateFrame("Frame", nil, b); o:SetAllPoints(); o:SetFrameLevel(b:GetFrameLevel() + 5); b.over = o
   local shade = o:CreateTexture(nil, "BACKGROUND"); shade:SetPoint("TOPLEFT", 5, -5); shade:SetPoint("TOPRIGHT", -5, -5); shade:SetHeight(34)
   shade:SetColorTexture(0, 0, 0, 0.55)
@@ -199,7 +200,7 @@ local function makeCard(parent)
   b.sub = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.sub:SetPoint("TOP", b.name, "BOTTOM", 0, -1); b.sub:SetWidth(CW - 14)
   if b.sub.SetWordWrap then b.sub:SetWordWrap(false) end
   b.sub:SetTextColor(0.9, 0.84, 0.63)
-  local plateY = -5 - CH * 0.50 -- (2.2.2: 12px higher, so the gold and best-drop lines fit inside the border)
+  local plateY = -5 - CH * 0.50
   b.plate = o:CreateTexture(nil, "ARTWORK"); b.plate:SetTexture(MEDIA .. "Cos\\level_plate"); b.plate:SetSize(30, 30); b.plate:SetPoint("CENTER", b, "TOP", 0, plateY)
   b.num = C.Text(o, "OVERLAY", "GameFontHighlight"); b.num:SetPoint("CENTER", b.plate, "CENTER", 0, 1)
   if C.Cos and C.Cos.Font then C.Cos.Font(b.num, 10, "OUTLINE") end
@@ -210,17 +211,17 @@ local function makeCard(parent)
   b.fill = o:CreateTexture(nil, "OVERLAY"); b.fill:SetHeight(4); b.fill:SetPoint("LEFT", b.tray, "LEFT", 1, 0)
   b.kills = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.kills:SetPoint("TOP", b.tray, "BOTTOM", 0, -4)
   b.kills:SetTextColor(0.9, 0.84, 0.63)
-  -- 2.2.2 (Taylor: "the text formatting is off"): label and value collided on a 140-wide card and
-  -- the second line ran under the border. Now two centered lines: "48s 16c earned", "Best: Strider Meat".
+
+
   b.gold = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.gold:SetPoint("TOP", b.kills, "BOTTOM", 0, -3); b.gold:SetWidth(CW - 24)
   if b.gold.SetWordWrap then b.gold:SetWordWrap(false) end
   b.drop = C.Text(o, "OVERLAY", "GameFontHighlightSmall"); b.drop:SetPoint("TOP", b.gold, "BOTTOM", 0, -2); b.drop:SetWidth(CW - 24)
   if b.drop.SetWordWrap then b.drop:SetWordWrap(false) end
-  b.goldL, b.dropL = b.gold, b.drop -- (old names)
+  b.goldL, b.dropL = b.gold, b.drop
   b.drop:SetTextColor(0.56, 0.83, 1)
   b.flame = o:CreateTexture(nil, "OVERLAY"); b.flame:SetTexture(MEDIA .. "UI\\hot_fire"); b.flame:SetTexCoord(0.25, 0.5, 0, 0.25)
   b.flame:SetSize(22, 22); b.flame:SetPoint("TOPRIGHT", -6, -5); b.flame:SetBlendMode("ADD")
-  -- the ring art as the border
+
   local bo = CreateFrame("Frame", nil, b); bo:SetAllPoints(); bo:SetFrameLevel(b:GetFrameLevel() + 7)
   b.border = bo:CreateTexture(nil, "OVERLAY")
   b.border:SetPoint("TOPLEFT", b, "TOPLEFT", -PAD, PAD)
@@ -244,19 +245,19 @@ local function makeCard(parent)
   return b
 end
 
--- 2.4.0 (Taylor: "the mob models aren't populating correctly on the cards"): three ways the
--- old code went wrong, all fixed here:
---  * a model frame drops its model when its window is hidden; reopening showed blank cards
---    because the card thought its mob was still loaded -> load again every time it's shown
---  * the game may not have the mob's look ready the first time (it fetches it) -> try again a
---    moment later, and a second time after that
---  * one mob's zoom and position carried over to the next -> reset the camera each load
+
+
+
+
+
+
+
 local function loaded(m)
   if m.GetModelFileID then
     local ok, f = pcall(m.GetModelFileID, m)
     return ok and f ~= nil and f ~= 0
   end
-  return true -- (can't tell: trust it)
+  return true
 end
 local function loadModel(b)
   local m, npc = b.model, b.npcShown
@@ -270,7 +271,7 @@ local function loadModel(b)
   b.hasModel = ok
   return ok
 end
--- the game fetches a mob's look it doesn't have yet: try again a moment later if it's still empty
+
 local function retryLater(b, npc)
   if not C.After then return end
   for _, wait in ipairs({ 0.3, 1.5, 4 }) do
@@ -297,8 +298,8 @@ local function setModel(b, npc, earned)
     end)
   end
   if b.hasModel then m:Show() else m:Hide() end
-  -- unearned: a dark shape behind a question mark. (2.4.0: the old fade didn't work in this
-  -- client, so unearned mobs showed in full colour; black fog makes a real silhouette.)
+
+
   if m.SetModelAlpha then pcall(m.SetModelAlpha, m, earned and 1 or 0.25) end
   if earned then
     if m.ClearFog then pcall(m.ClearFog, m) end
@@ -385,9 +386,9 @@ local function build(p, them)
     b:SetPoint("TOPLEFT", 16 + col * (CW + gapX), -74 - row * (CH + 26))
     b:Hide(); cards[i] = b
   end
-  -- the models turn slowly
+
   local acc = 0
-  L:SetScript("OnUpdate", function(_, el)
+  C.GuardScript(L, "OnUpdate", "Cards:391", function(_, el)
     acc = acc + el
     if acc < 0.03 then return end
     for _, b in ipairs(cards) do
@@ -417,8 +418,8 @@ local function build(p, them)
       count:SetText(string.format("%s%d|r of %d hot mobs collected", GOLD, got, all))
     end
     local shown = {}
-    -- 2.2.3 (Taylor: "The search bar does nothing on the cards page"): match the mob's
-    -- name, zone, level and rarity
+
+
     local q = C.SearchText and C.SearchText()
     if q ~= state.q then state.q = q; state.page = 1 end
     for _, c in ipairs(list) do

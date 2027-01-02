@@ -1,31 +1,33 @@
--- Kina: loot recorder, kill counter and session tracker.
--- Records the FULL loot of every mob you kill (coin, greys, cloth, gear, skins,
--- pickpockets) with kill counts, so drop rates come with denominators.
+-- Kina
+
+
 local ADDON, C = ...
+local GetItemInfoInstant = C.GetItemInfoInstant
+C.TOGETHER_YARDS = 1000
 local D = C.Data
-local tagged = {}      -- [guid] = true once its kill has been counted (the farm)
-local localTagged = {} -- [guid] = true once YOU counted it (your drop-rate records)
-local credited = {}    -- [guid..context..item] = how many of it Kina already counted
-local skinCastAt = 0   -- when you last finished a Skinning cast
-local seenLoot = {}    -- [guid..context] = true (count each corpse once per context)
+local tagged = {}
+local localTagged = {}
+local credited = {}
+local skinCastAt = 0
+local seenLoot = {}
 local lootContext, lootOpen = nil, false
--- 0.15.1: fast-loot addons empty the window before most addons can read it, so
--- the chat lines ("You receive loot: ...") are what count your loot. The window,
--- when Kina catches it, only says which mob each item came from.
-local winAttr = {}      -- items the window saw, waiting for their chat line: { id, n, ctx, npc, no, t }
-local recentKills = {}  -- your own kills, oldest first: { npc, t, key, looted, skinned }
+
+
+
+local winAttr = {}
+local recentKills = {}
 local recentByKey = {}
-local castAt = {}       -- [kind] = GetTime() of your last Disenchant / gathering / Fishing cast
-local burst             -- the corpse the current run of chat lines came from
+local castAt = {}
+local burst
 local windowRead = false
-local readAt = {}       -- [source guid] = GetTime() it was read (a window seen twice counts once)
+local readAt = {}
 local merchantOpen, mailOpen = false, false
 local lastMoney
 
------------------------------------------------------------------- npc facts
+
 local scratch = {}
 local function npcRecord(id)
-  -- data sharing off: drop data isn't gathered (a throwaway record keeps the code simple)
+
   if C.ShareData and not C.ShareData() then
     scratch[id] = scratch[id] or { kills = 0, looted = 0, coin = 0, coinLoots = 0, pp = 0, ppCoin = 0, skins = 0, items = {}, ppItems = {}, skinItems = {} }
     return scratch[id]
@@ -43,7 +45,7 @@ local function noteUnit(unit)
   if kind ~= "npc" then return end
   local r = npcRecord(id)
   r.nm = P(UnitName(unit)) or r.nm
-  -- seen inside a dungeon or raid: never an open-world farm
+
   local inInst, itype = false, nil
   if IsInInstance then inInst, itype = IsInInstance() end
   if inInst and (itype == "party" or itype == "raid") then r.inst = true end
@@ -57,54 +59,84 @@ local function noteUnit(unit)
   if GetZoneText then r.zone = GetZoneText() end
 end
 
------------------------------------------------------------------- kills
--- WoW Forever forbids several events for addons: COMBAT_LOG_EVENT_UNFILTERED is
--- proven (Kina Scout taint.log, 1.60.1/70338), and unit/spellcast events are not
--- proven safe. Kina registers none of them. Instead a light poll (4x a
--- second, no events) watches your target: a kill counts once when it dies while
--- tapped by you, or when you loot its corpse.
--- fromParty: a group member's Kina saw the kill. It counts for the farm (kills,
--- kills per hour) but not for your drop-rate records, which only hold your loot.
+
+function C.SameCamp(x1, y1, x2, y2) return (x1 - x2) ^ 2 + (y1 - y2) ^ 2 <= 0.08 * 0.08 end
+
+
+
+
+
+
+
+
 local function killKey(guid)
-  -- the same mob can reach two clients with different server fields in its GUID
-  -- (cross-realm groups): npc ID + spawn ID identify it everywhere
+
+
   local npc, spawn = guid:match("%-(%d+)%-(%x+)$")
   return npc and (npc .. ":" .. spawn) or guid
 end
-local function countKill(guid, fromParty)
+
+
+
+
+
+local MATCH = 4
+local recentAny = {}
+local function noteAny(npc, key, own, xp)
+  local now = GetTime and GetTime() or 0
+  recentAny[#recentAny + 1] = { npc = npc, t = now, key = key, own = own, xp = xp }
+  while recentAny[1] and now - recentAny[1].t > 30 do table.remove(recentAny, 1) end
+end
+local function unmatched(npc, xpSide)
+  local now = GetTime and GetTime() or 0
+  for i = #recentAny, 1, -1 do
+    local k = recentAny[i]
+    if now - k.t > MATCH then break end
+    if k.npc == npc and not k.matched and ((xpSide and k.xp) or (not xpSide and not k.xp)) then return k end
+  end
+end
+local countKill
+countKill = function(guid, fromParty, npcOverride)
   if not guid then return end
-  local key = killKey(guid)
-  local id, kind = C.NPCIDFromGUID(guid)
+  local key = npcOverride and guid or killKey(guid)
+  local id, kind
+  if npcOverride then id, kind = npcOverride, "npc" else id, kind = C.NPCIDFromGUID(guid) end
   if kind ~= "npc" then return end
-  -- your own drop-rate denominator counts what YOU saw, even if the party's note came first
+  if not npcOverride and not tagged[key] and not localTagged[key] then
+
+    local x = unmatched(id, true)
+    if x then x.matched = true; tagged[key] = true; localTagged[key] = true; return end
+  end
+  if not tagged[key] and not localTagged[key] then noteAny(id, key, not fromParty, npcOverride and true or false) end
+
   if not fromParty and not localTagged[key] then
     localTagged[key] = true; local r = npcRecord(id); r.kills = r.kills + 1
     local k = { npc = id, t = GetTime and GetTime() or 0, key = key }
     recentKills[#recentKills + 1] = k; recentByKey[key] = k
     if #recentKills > 30 then recentByKey[table.remove(recentKills, 1).key] = nil end
-    -- 1.0.5: your kills feed "your last 20 kills" and today's hot-mob tally (farm or not)
+
     if C.HotNudge then pcall(C.HotNudge.NoteKill, id) end
     if C.Hot and C.Hot.CountKill then pcall(C.Hot.CountKill, id) end
-    if C.FarmWorth then pcall(C.FarmWorth.NoteKill, id) end -- 2.1.14: your pace on this mob
+    if C.FarmWorth then pcall(C.FarmWorth.NoteKill, id) end
   end
   if tagged[key] then return end
   tagged[key] = true
-  if C.Progress then pcall(C.Progress.NoteKill, id) end -- 1.1.0: activity + the group's card-mob kills
+  if C.Progress then pcall(C.Progress.NoteKill, id) end
   if C.session and C.session.sync then
-    -- 0.9.5: a kill keeps the farm alive (shared farms used to skip this, so they all
-    -- stopped themselves an hour after they started, in the middle of farming)
+
+
     if not C.session.paused then C.session.lastKill = C.Now() end
-    -- shared farm: the log counts kills (the same mob seen by two players is one)
+
     if not fromParty and not C.session.paused and C.FarmSync then C.FarmSync.Observe("K", (tostring(key):gsub("[:|]", "-"))) end
     return
   end
   if C.session and C.session.paused then
-    C.SessionLog("kill", id, fromParty and 1 or 0); C.session.log[#C.session.log][7] = true -- left out (paused)
+    C.SessionLog("kill", id, fromParty and 1 or 0); C.session.log[#C.session.log][7] = true
     return
   end
   if C.session then
     C.session.last = C.Now()
-    C.session.lastKill = C.Now() -- 1.5.4: an hour with no kill ends the farm
+    C.session.lastKill = C.Now()
     C.session.kills = C.session.kills + 1
     C.session.byNpc[id] = (C.session.byNpc[id] or 0) + 1
     C.SessionLog("kill", id, fromParty and 1 or 0)
@@ -113,15 +145,51 @@ local function countKill(guid, fromParty)
 end
 C.countKill = countKill
 
--- Kills you never targeted (AoE, pets, a mob that died behind your target) were
--- missed, which makes every drop rate look too good. The same no-event poll also
--- looks at the nameplates in range (plain unit tokens, nothing registered): a dead
--- non-player that is not tapped by someone else is a kill for the farm. Alone it
--- is yours (pets and AoE included) and counts for your drop rates too; in a group
--- the plate could be a partner's kill, so it counts for the farm only (as if a
--- partner's Kina reported it), never for your own denominators.
--- Settings > "Count kills from nameplates" turns it off; C.char.plateKills counts
--- how many kills it added, so you can see whether the game shows dead plates.
+local nameNpc = {}
+local function npcByName(name)
+  if nameNpc[name] then return nameNpc[name] end
+  for id, r in pairs(C.db and C.db.loot or {}) do if type(r) == "table" and r.nm == name then nameNpc[name] = id; return id end end
+  return nil
+end
+local xpN = 0
+local function xpPattern()
+  local f = rawget(_G, "COMBATLOG_XPGAIN_FIRSTPERSON") or "%s dies, you gain %d experience."
+  local p = f:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
+  return "^" .. p
+end
+function C.OnXPKill(text)
+  if type(text) ~= "string" then return end
+  local name = text:match(xpPattern())
+  if not name then return end
+  local npc = npcByName(name)
+  if not npc then return end
+  local k = unmatched(npc, false)
+  if k then
+    k.matched = true
+
+    if not k.own then
+      k.own = true; countKill(k.key, false, npc)
+
+      if C.session and C.session.sync and not C.session.paused and C.FarmSync and C.FarmSync.Observe then
+        pcall(C.FarmSync.Observe, "K", (tostring(k.key):gsub("[:|]", "-")))
+      end
+    end
+    return
+  end
+  xpN = xpN + 1
+  countKill("xp:" .. npc .. ":" .. xpN, false, npc)
+end
+C.On("CHAT_MSG_COMBAT_XP_GAIN", function(_, text) pcall(C.OnXPKill, text) end)
+
+
+
+
+
+
+
+
+
+
 local PLATES = 40
 function C.ScanPlateKills()
   if C.settings.plateKills == false then return end
@@ -129,8 +197,12 @@ function C.ScanPlateKills()
   local P = C.Plain
   for i = 1, PLATES do
     local u = "nameplate" .. i
-    -- (one plate the game keeps secret mustn't stop the rest: each is tried alone)
+
     pcall(function()
+      if UnitExists(u) and UnitName and not P(UnitIsPlayer(u)) then
+        local g = P(UnitGUID(u)); local n2, k2 = C.NPCIDFromGUID(g)
+        if k2 == "npc" then nameNpc[P(UnitName(u))] = n2 end
+      end
       if UnitExists(u) and UnitIsDead and P(UnitIsDead(u)) and not P(UnitIsPlayer(u))
         and not (UnitIsTapDenied and P(UnitIsTapDenied(u))) then
         local guid = P(UnitGUID(u))
@@ -148,7 +220,14 @@ local lastTarget
 local function watchTarget()
   local P = C.Plain
   local guid = UnitExists("target") and P(UnitGUID("target")) or nil
-  if guid ~= lastTarget then lastTarget = guid; if guid then noteUnit("target") end end
+  if guid ~= lastTarget then
+    lastTarget = guid
+    if guid then
+      noteUnit("target")
+      local n2, k2 = C.NPCIDFromGUID(guid)
+      if k2 == "npc" and UnitName then nameNpc[P(UnitName("target"))] = n2 end
+    end
+  end
   if guid and UnitIsDead and P(UnitIsDead("target")) and not P(UnitIsPlayer("target"))
     and not (UnitIsTapDenied and P(UnitIsTapDenied("target"))) then
     countKill(guid)
@@ -162,22 +241,22 @@ C.GuardScript(poll, "OnUpdate", "Loot:154", function(_, elapsed)
   accPlates = accPlates + acc
   acc = 0
   if accPlates >= 0.5 then accPlates = 0; pcall(C.ScanPlateKills) end
-  -- 0.9.9: this ran unprotected 4 times a second; in a dungeon the target's GUID is
-  -- secret, and comparing it raised an error every time ("a large number of errors")
+
+
   local ok, err = pcall(watchTarget)
   if not ok then C.LogError("target poll", err) end
 end)
 
------------------------------------------------------------------- loot windows
+
 local function addItem(t, id, n) t[id] = (t[id] or 0) + n end
 
--- The farm's event log (Session tab > click a farm): every kill, loot, gold change
--- and AH listing the farm counted, so its numbers can be checked line by line.
+
+
 function C.SessionLog(k, a, b, c, d)
   local s = C.session
   if not s then return end
   s.log = s.log or {}
-  if #s.log >= 600 then table.remove(s.log, 2) end -- keep the start line
+  if #s.log >= 600 then table.remove(s.log, 2) end
   s.log[#s.log + 1] = { C.Now() - s.start, k, a, b, c, d }
 end
 local function sessionItem(id, n, ctx, npc, suffix)
@@ -186,7 +265,7 @@ local function sessionItem(id, n, ctx, npc, suffix)
   if s.paused then
     s.excl = s.excl or { coin = 0, items = {} }
     s.excl.items[id] = (s.excl.items[id] or 0) + n
-    C.SessionLog("loot", id, n, ctx, npc); s.log[#s.log][7] = true -- left out (paused)
+    C.SessionLog("loot", id, n, ctx, npc); s.log[#s.log][7] = true
     s.log[#s.log][8] = suffix
     return
   end
@@ -198,17 +277,17 @@ local function sessionItem(id, n, ctx, npc, suffix)
   end
   C.SessionLog("loot", id, n, ctx, npc); s.log[#s.log][8] = suffix
 end
--- what the loot window saw; the chat line that follows counts it
+
 local function attr(id, qty, ctx, npc, noIncome)
   if not id or not qty or qty <= 0 then return end
   winAttr[#winAttr + 1] = { id = id, n = qty, ctx = ctx, npc = npc, no = noIncome, t = GetTime and GetTime() or 0 }
 end
 
--- Skinning is known from its cast (a reopened, not-yet-emptied corpse is not a skin)
+
 local SKIN_SPELLS = { [8613] = true, [8617] = true, [8618] = true, [10768] = true }
--- Cast IDs Kina knows directly (rank 1 of each; names cover the other ranks)
+
 local DE_SPELLS, NODE_SPELLS, FISH_SPELLS = { [13262] = true }, { [2575] = true, [2366] = true }, { [7620] = true, [7731] = true }
--- WoW Forever removed the global GetSpellInfo; C_Spell has the replacement
+
 local function spellName(id)
   if not id then return nil end
   if C_Spell and C_Spell.GetSpellName then local ok, n = pcall(C_Spell.GetSpellName, id); if ok and n then return n end end
@@ -222,7 +301,7 @@ C.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
   if not skinName then skinName = spellName(8613) end
   local nm = spellName(spellID)
   if (spellID and SKIN_SPELLS[spellID]) or (nm and skinName and nm == skinName) then skinCastAt = GetTime() end
-  -- casts that put loot in your bags without a corpse
+
   local function is(set, ...)
     if spellID and set[spellID] then return true end
     if not nm then return false end
@@ -241,22 +320,32 @@ local function readLoot()
   local targetAlive = targetGUID and not (UnitIsDead and UnitIsDead("target"))
   lootContext = "corpse"
   C.pendingMoney = nil
-  -- a Pick Pocket just landed (Pockets.lua saw the cast): this window is the
-  -- mob's pockets, not a corpse. Count the items as session income only.
+
+
   local firstSrc = GetLootSourceInfo and GetNumLootItems() > 0 and GetLootSourceInfo(1) or nil
   if C.PocketLootActive and C.PocketLootActive(firstSrc) then
     lootContext = "pickpocket"
     if firstSrc and readAt[firstSrc] and GetTime() - readAt[firstSrc] < 3 then return end
     if firstSrc then readAt[firstSrc] = GetTime() end
+
+
+    local oid, okind = C.NPCIDFromGUID(firstSrc)
+    local r = okind == "npc" and npcRecord(oid) or nil
+    local key = tostring(firstSrc) .. "pickpocket"
+    if r and not seenLoot[key] then seenLoot[key] = true; r.pp = r.pp + 1 else r = nil end
     for slot = 1, GetNumLootItems() do
       local id = C.ItemIDFromLink(GetLootSlotLink and GetLootSlotLink(slot))
       local q = GetLootSlotInfo and select(3, GetLootSlotInfo(slot)) or 1
-      if id then attr(id, (q and q > 0) and q or 1, "pick") end
+      if id then
+        attr(id, (q and q > 0) and q or 1, "pick")
+        if r then addItem(r.ppItems, id, (q and q > 0) and q or 1) end
+      elseif r then r.ppCoin = r.ppCoin + (C.CoinInSlot(slot) or 0)
+      end
     end
     return
   end
-  -- each source's context is decided ONCE for this window, before anything is counted
-  -- (marking the corpse looted on slot 1 used to turn slot 2 into "skinning")
+
+
   local skinning = GetTime and (GetTime() - skinCastAt) < 5
   local ctxOf = {}
   local function contextFor(guid)
@@ -268,7 +357,7 @@ local function readLoot()
     ctxOf[guid] = ctx
     return ctx
   end
-  -- a source this window already read (the same window seen at "ready" and "opened")
+
   local nowT = GetTime and GetTime() or 0
   local stale = {}
   for slot = 1, GetNumLootItems() do
@@ -290,11 +379,11 @@ local function readLoot()
       local guid, qty = src[i], src[i + 1] or slotQty or 1
       if stale[guid] then guid = nil end
       if guid == nil then
-        -- already counted
+
       else
       if guid ~= "none" then readAt[guid] = nowT end
-      -- what kind of loot is this? decided per source, without spell events:
-      -- a living target = pickpocket; a corpse already looted = skinning
+
+
       local ctx = contextFor(guid)
       if ctx == "pickpocket" then lootContext = "pickpocket" end
       local key = tostring(guid) .. ctx
@@ -310,19 +399,29 @@ local function readLoot()
           elseif ctx == "corpse" then
             r.looted = r.looted + 1; countKill(guid)
             local rk = recentByKey[killKey(guid)]; if rk then rk.looted = true end
-            -- where you farm it: running average of your position per map
+
+
+
+
             local map, px, py = C.PlayerPos()
             if map and px then
               r.locs = r.locs or {}
               local p = r.locs[map] or { x = 0, y = 0, n = 0 }
-              p.x = (p.x * p.n + px) / (p.n + 1); p.y = (p.y * p.n + py) / (p.n + 1); p.n = math.min(p.n + 1, 200)
+              if p.n == 0 then p.v = 1 end
+              if p.n == 0 or C.SameCamp(p.x, p.y, px, py) then
+                p.x = (p.x * p.n + px) / (p.n + 1); p.y = (p.y * p.n + py) / (p.n + 1); p.n = math.min(p.n + 1, 200)
+              elseif p.an and C.SameCamp(p.ax, p.ay, px, py) then
+                p.ax = (p.ax * p.an + px) / (p.an + 1); p.ay = (p.ay * p.an + py) / (p.an + 1); p.an = math.min(p.an + 1, 200)
+                if p.an > p.n or (not p.v and p.an >= 10) then p = { x = p.ax, y = p.ay, n = p.an, v = 1, ax = p.v and p.x, ay = p.v and p.y, an = p.v and p.n } end
+              elseif not p.an or p.an <= 1 then p.ax, p.ay, p.an = px, py, 1
+              else p.an = p.an - 1 end
               r.locs[map] = p
               if GetSubZoneText and GetSubZoneText() ~= "" then r.subzone = GetSubZoneText() end
             end
           end
         end
         if kind == 2 and src[i + 1] and qty > 0 then
-          -- reopened window: the same coin again is not new coin
+
           local ck = tostring(guid) .. ctx .. "coin"
           local before = credited[ck] or 0
           if qty > before then credited[ck] = qty end
@@ -330,16 +429,16 @@ local function readLoot()
           if qty <= 0 then qty = 0 end
         end
         if kind == 2 and src[i + 1] and qty == 0 then
-          -- nothing new
-        elseif kind == 2 then -- money: GetLootSourceInfo reports copper per source
+
+        elseif kind == 2 then
           if not src[i + 1] or qty <= 0 then
-            -- amount unknown: credited from the next money change (PLAYER_MONEY)
+
             C.pendingMoney = C.pendingMoney or {}
             table.insert(C.pendingMoney, { r = r, pp = (ctx == "pickpocket") })
           elseif ctx == "pickpocket" then r.ppCoin = r.ppCoin + qty; attr("coin", qty, ctx)
           else r.coin = r.coin + qty; r.coinLoots = r.coinLoots + 1; attr("coin", qty, ctx, oid) end
         elseif id then
-          -- a reopened window shows the same items again: count only what's new
+
           local ck = tostring(guid) .. ctx .. id
           local before = credited[ck] or 0
           if qty > before then credited[ck] = qty end
@@ -353,8 +452,8 @@ local function readLoot()
           attr(id, qty, ctx == "pickpocket" and "pick" or ctx, oid)
         end
       elseif type(guid) == "string" and guid:find("^Item%-") and C.NoteBoxLoot then
-        -- a disenchant (gear in, materials out) goes to the trade log; otherwise an
-        -- opened container (junkbox, lockbox): learn what it holds
+
+
         local de = C.NoteDELoot and C.NoteDELoot(guid, kind, id, qty)
         if not de then C.NoteBoxLoot(guid, key, kind, id, qty) end
         if id then attr(id, qty, de and "de" or "box", nil, de and true or nil) end
@@ -363,16 +462,38 @@ local function readLoot()
         C.db.nodes[oid] = n
         if not seenLoot[key] then
           seenLoot[key] = true; n.n = n.n + 1
-          if C.session then C.session.nodes = (C.session.nodes or 0) + 1 end
-          -- its name: the tooltip of what you just clicked (chest, vein, herb)
-          local nm = GameTooltip and GameTooltip.IsShown and GameTooltip:IsShown() and GameTooltipTextLeft1 and GameTooltipTextLeft1:GetText()
-          if type(nm) == "string" and not (issecretvalue and issecretvalue(nm)) and nm ~= "" then n.name = nm end
-          C.SessionLog("opened", oid, n.name)
+          n.gn = (n.gn or 0) + 1
+          if C.session and not C.session.paused then C.session.nodes = (C.session.nodes or 0) + 1 end
+
+
+
+
+          local known = C.Gather and C.Gather.NODES and C.Gather.NODES[oid]
+          if known then n.name = known[1]
+          else
+            local owner = GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner()
+            local unit = GameTooltip and GameTooltip.GetUnit and GameTooltip:GetUnit()
+            local world = (owner == nil or owner == UIParent or owner == WorldFrame) and not unit
+            local nm = world and GameTooltip.IsShown and GameTooltip:IsShown() and GameTooltipTextLeft1 and GameTooltipTextLeft1:GetText()
+            if type(nm) == "string" and not (issecretvalue and issecretvalue(nm)) and nm ~= "" then
+
+
+              if n.name and n.name ~= nm and n.alt ~= nm then n.alt = nm else n.name, n.alt = nm, nil end
+            end
+          end
+
+
+          local pm, px, py = C.PlayerPos()
+          C.SessionLog("opened", oid, n.name, pm, pm and px and (math.floor(px * 10000 + 0.5) .. "," .. math.floor(py * 10000 + 0.5)) or nil)
           if C.MinimapNodes and C.MinimapNodes.Learn then pcall(C.MinimapNodes.Learn, oid, n.name) end
+          if C.PickGoal and C.PickGoal.NoteOpen then pcall(C.PickGoal.NoteOpen, tonumber(oid)) end
         end
         if id then
+
+
+
           addItem(n.items, id, qty); attr(id, qty, "node")
-          if C.session then C.session.gather = C.session.gather or {}; addItem(C.session.gather, id, qty) end
+          winAttr[#winAttr].oid = oid
         end
       elseif id then
         attr(id, qty, "other")
@@ -381,7 +502,7 @@ local function readLoot()
     end
   end
 end
--- read at "ready" (the moment fast-loot addons act) or "opened", whichever has the loot
+
 local function onLootShown()
   lootOpen = true
   if windowRead or not GetNumLootItems or GetNumLootItems() == 0 then return end
@@ -393,10 +514,10 @@ C.On("LOOT_READY", onLootShown)
 C.On("LOOT_OPENED", onLootShown)
 C.On("LOOT_CLOSED", function() lootOpen = false; windowRead = false; lootContext = nil end)
 
--- Your loot from the chat line, when the window wasn't read: which mob? Only a
--- guess Kina can stand behind: every one of your recent unlooted kills is the
--- same kind of mob. Otherwise the loot still counts for the farm, but not for any
--- mob's drop rates.
+
+
+
+
 local function guessMob(ctx, now)
   local npc, pick
   for i = #recentKills, 1, -1 do
@@ -431,7 +552,7 @@ local function chatSource(now)
   burst = b
   return b
 end
--- the window's record of this item, if it read one
+
 local function takeWindow(id, now)
   local found
   for i = #winAttr, 1, -1 do
@@ -450,19 +571,26 @@ local function suffixOf(id, link)
   if full and base and full ~= base and full:sub(1, #base) == base then return full:sub(#base + 2) end
   if full and not base then return full:match(" (of the %a[%a ]*)$") end
 end
--- one of YOUR loot lines: counts for the farm (any kind of farm) and for drop data
+
 local function ownLoot(link, n)
   local id = C.ItemIDFromLink(link)
   if not id then return end
+  if C.Runs then pcall(C.Runs.Loot, id, n) end
   local now = GetTime and GetTime() or 0
   local suffix = suffixOf(id, link)
   local a = takeWindow(id, now)
   if a then
+    if a.oid and C.db.nodes[a.oid] then
+      local nd = C.db.nodes[a.oid]
+      nd.got = type(nd.got) == "table" and nd.got or {}; addItem(nd.got, id, n)
+      local s = C.session
+      if s and not s.paused then s.gather = s.gather or {}; addItem(s.gather, id, n) end
+    end
     if not a.no then sessionItem(id, n, a.ctx, a.npc, suffix) end
     return
   end
   local b = chatSource(now)
-  if b.ctx == "de" then return end -- a disenchant: the gear was already counted
+  if b.ctx == "de" then return end
   if b.npc then
     local r = npcRecord(b.npc)
     if b.ctx == "skin" then
@@ -472,18 +600,23 @@ local function ownLoot(link, n)
   end
   sessionItem(id, n, (b.ctx == "corpse" and not b.npc) and "unknown" or b.ctx, b.npc, suffix)
 end
--- your coin from the chat line ("You loot 12 Copper"): the mob's coin record
+
 local function ownCoin(v)
+  if C.Runs then pcall(C.Runs.Coin, v) end
   local now = GetTime and GetTime() or 0
   if not takeWindow("coin", now) then
     local b = chatSource(now)
     if b.npc and b.ctx == "corpse" then local r = npcRecord(b.npc); r.coin = r.coin + v; r.coinLoots = r.coinLoots + 1 end
   end
-  -- the farm's coin: counted here, once (the money change it causes is then ignored)
+
   local s = C.session
   if not (s and s.money) then return end
-  C.coinBudget = (C.coinBudget or 0) + v
-  C.After(5, function() C.coinBudget = math.max(0, (C.coinBudget or 0) - v) end)
+
+
+  C.coinIn = C.coinIn or {}
+  local line = { left = v }
+  table.insert(C.coinIn, line)
+  C.After(5, function() line.left = 0; while C.coinIn[1] and C.coinIn[1].left <= 0 do table.remove(C.coinIn, 1) end end)
   C.FileLootCoin(s, v)
   s.last = C.Now()
 end
@@ -501,7 +634,7 @@ function C.FileLootCoin(s, v)
   end
 end
 
--- 2.1.13: remember the last junkbox or lockbox you opened from your bags
+
 local function noteUse(bag, slot)
   local id = C_Container and C_Container.GetContainerItemID and C_Container.GetContainerItemID(bag, slot)
     or (GetContainerItemID and GetContainerItemID(bag, slot))
@@ -511,12 +644,12 @@ if hooksecurefunc then
   if C_Container and C_Container.UseContainerItem then pcall(hooksecurefunc, C_Container, "UseContainerItem", noteUse) end
   if UseContainerItem then pcall(hooksecurefunc, "UseContainerItem", noteUse) end
 end
--- Opened junkboxes and lockboxes: per box type, how many opened, coin and items found.
+
 local boxSeen = {}
 function C.NoteBoxLoot(guid, key, kind, id, qty)
   local boxID
   if C_Item and C_Item.GetItemIDByGUID then local ok, v = pcall(C_Item.GetItemIDByGUID, guid); if ok then boxID = v end end
-  -- 2.1.13: Forever may not have that call: the box you just opened from your bags instead
+
   if not boxID and C.lastBoxUse and (GetTime() - C.lastBoxUse.t) < 10 then boxID = C.lastBoxUse.id end
   if not boxID then return end
   if not (C.BoxInfo and C.BoxInfo(boxID)) then return end
@@ -528,7 +661,7 @@ function C.NoteBoxLoot(guid, key, kind, id, qty)
   elseif id then b.items[id] = (b.items[id] or 0) + (qty or 1) end
 end
 
------------------------------------------------------------------- money by source
+
 C.On("MERCHANT_SHOW", function() merchantOpen = true end)
 C.On("MERCHANT_CLOSED", function() merchantOpen = false end)
 C.On("MAIL_SHOW", function() mailOpen = true end)
@@ -546,9 +679,9 @@ C.On("PLAYER_MONEY", function()
   end
   local s = C.session
   if not s or delta == 0 then return end
-  -- P1.0.2: looted coin is counted ONLY from its chat line ("You loot 12 Copper",
-  -- "Your share of the loot is ..."), exactly once. Money changes are just a record of
-  -- everything else (vendor, mail, spending), and never count toward the farm.
+
+
+
   local cat
   if merchantOpen and C.MerchantIsOpen() ~= false then cat = (delta > 0) and "vendor" or "spent"
   elseif mailOpen and C.MailIsOpen() ~= false then cat = (delta > 0) and "mail" or "spent"
@@ -558,8 +691,8 @@ C.On("PLAYER_MONEY", function()
     C.SessionLog("gold", delta, cat)
     return
   end
-  -- money in with no vendor or mailbox: most likely looted coin. Wait a moment for its
-  -- chat line; whatever no chat line explains is logged as other gold.
+
+
   C.pendingIn = C.pendingIn or {}
   table.insert(C.pendingIn, delta)
   C.After(1.5, function()
@@ -567,9 +700,12 @@ C.On("PLAYER_MONEY", function()
     local list = C.pendingIn or {}
     C.pendingIn = {}
     for _, d in ipairs(list) do
-      local b = C.coinBudget or 0
-      local take = math.min(b, d)
-      C.coinBudget = b - take
+      local take = 0
+      for _, line in ipairs(C.coinIn or {}) do
+        if take >= d then break end
+        local n = math.min(line.left, d - take)
+        line.left = line.left - n; take = take + n
+      end
       local rest = d - take
       if rest > 0 and s2 and s2.money then
         s2.money.other = (s2.money.other or 0) + rest
@@ -579,8 +715,8 @@ C.On("PLAYER_MONEY", function()
   end)
 end)
 C.On("PLAYER_ENTERING_WORLD", function() lastMoney = GetMoney and GetMoney() or 0 end)
--- 1.0.2 (Taylor: "Net Gained which includes quest rewards"): gold from a quest turned in
--- while a farm runs. It's the farm's "gained" number only: never part of a split.
+
+
 C.On("QUEST_TURNED_IN", function(_, _, _, money)
   money = C.Plain and C.Plain(money) or money
   local s = C.session
@@ -589,23 +725,23 @@ C.On("QUEST_TURNED_IN", function(_, _, _, money)
   s.money.quest = (s.money.quest or 0) + money
 end)
 
------------------------------------------------------------------- sessions
--- A farm session is saved as it runs (C.db.activeSession), so a /reload or a
--- disconnect does not lose it; the gap is trimmed if you were away too long.
+
+
+
 local SOUND = "Interface\\AddOns\\" .. ADDON .. "\\Sounds\\"
--- One fanfare at a time: a new click stops the one still playing and starts over,
--- so rapid Start/Stop clicks never stack into a louder and louder mess.
--- 1.2.9: every Kina sound is cut from the Kina theme (Taylor's Theme A, locked Nov 6).
--- One at a time (a new one stops the last), through the game's Sound Effects volume.
+
+
+
+
 local cueHandle
 local CUES = { start = "farm_start", stop = "farm_stop", paid = "paid", settled = "settled",
-  level = "level_up", standing = "standing_up", warning = "warning", repdown = "rep_down" }
--- 1.4.5: the Sound switch gives a plain click, not the farm-start fanfare
+  level = "level_up", standing = "standing_up", warning = "warning", repdown = "rep_down", press = "auto_press", no = "auto_no" }
+
 function C.PlayClick()
   if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then pcall(PlaySound, SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) end
 end
--- 1.5.4 (Taylor): a volume slider. The game can't play one addon's sounds quieter, so
--- every Kina sound ships at 100/75/50/25%; the slider picks the file. 0 = muted.
+
+
 function C.Volume()
   local v = C.settings.kinaVolume
   if v == nil then v = (C.settings.farmSound == false) and 0 or 4 end
@@ -619,7 +755,7 @@ function C.SetVolume(v)
 end
 local VSUF = { "_25", "_50", "_75", "" }
 function C.SoundFile(base) return SOUND .. base .. (VSUF[C.Volume()] or "") .. ".ogg" end
--- 0.9.5: when the farm last saw a kill: mine, or (in a shared farm) anyone's in the log
+
 function C.LastKillAt(s)
   local lk = s.lastKill or s.last or s.start or C.Now()
   local sy = s.sync
@@ -631,8 +767,8 @@ function C.LastKillAt(s)
   end
   return lk
 end
--- 0.9.5: shared farms that 0.9.4 and older stopped an hour after they STARTED (a kill
--- didn't keep them alive) get their real end back from their log, once, and their XP
+
+
 local function repairIdleStops()
   for i = 1, math.min(10, #(C.db.sessions or {})) do
     local s = C.db.sessions[i]
@@ -651,7 +787,7 @@ local function repairIdleStops()
   end
 end
 C.RepairIdleStops = repairIdleStops
--- 2.1.8: farms already saved with a 0-second group view get their real length back
+
 local function repairZeroSecs()
   for i = 1, math.min(50, #(C.db.sessions or {})) do
     local s = C.db.sessions[i]
@@ -667,18 +803,20 @@ function C.PlayCue(which)
   if cueHandle and StopSound then pcall(StopSound, cueHandle, 200) end
   cueHandle = nil
   local file = (CUES[which] or "farm_start") .. (VSUF[C.Volume()] or "") .. ".ogg"
-  local ok, willPlay, handle = pcall(PlaySoundFile, SOUND .. file, "SFX")
+
+
+  local ok, willPlay, handle = pcall(PlaySoundFile, SOUND .. file, (which == "press" or which == "no") and "Master" or "SFX")
   if ok and willPlay then cueHandle = handle end
 end
 
--- What was looted while paused (kept out of the farm's Net).
+
 function C.ExcludedItemValue(s)
   local v = 0
   for id, n in pairs(s and s.excl and s.excl.items or {}) do v = v + (C.FarmValue and C.FarmValue(id) or 0) * n end
   return v
 end
 
--- Seconds the farm has run, not counting pauses.
+
 function C.SessionSecs(s)
   s = s or C.session
   if not s then return 0 end
@@ -702,16 +840,16 @@ function C.PauseSession(fromParty, want)
 end
 
 function C.StartSession(label, fromParty, campKey)
-  if C.Toast and C.Toast.ThemeStop then pcall(C.Toast.ThemeStop) end -- 1.5.2: a new farm ends the theme
-  if C.PriceHold and C.PriceHold.MovedOn then pcall(C.PriceHold.MovedOn) end -- 1.0.2b
-  -- 1.0.2: the group already has a shared farm running: join it, don't start a second one
+  if C.Toast and C.Toast.ThemeStop then pcall(C.Toast.ThemeStop) end
+  if C.PriceHold and C.PriceHold.MovedOn then pcall(C.PriceHold.MovedOn) end
+
   if not fromParty and not C.session and C.FarmSync and C.FarmSync.JoinRunning and C.FarmSync.JoinRunning() then return end
-  if C.Rules and C.Rules.Decay then pcall(C.Rules.Decay) end -- 1.5.4: idle weeks
+  if C.Rules and C.Rules.Decay then pcall(C.Rules.Decay) end
   if C.session then
     C.StopSession()
-    -- 1.0.8 (a dungeon farm started over a shared farm that was still ending: no split, no
-    -- commendations, and the partner never got into the new farm): a shared farm takes a
-    -- few seconds to end (or waits on "split anyway?"), so the new farm starts once it has
+
+
+
     if C.session then
       C.pendingStart = { label = label, fromParty = fromParty, camp = campKey, t = C.Now() }
       C.Print("the current farm is ending first; " .. (label or "the new farm") .. " starts when it has.")
@@ -724,7 +862,7 @@ function C.StartSession(label, fromParty, campKey)
   C.session = { start = now, last = now, label = label or (GetZoneText and GetZoneText()) or "session",
     startMoney = lastMoney, startCounts = C.Holdings(true), posted = {}, party = C.GroupMates and C.GroupMates() or {}, kills = 0, byNpc = {}, items = {}, money = {}, zone = GetZoneText and GetZoneText(),
     limit = (C.settings.farmPreset or 0) > 0 and C.settings.farmPreset or nil,
-    char = C.charKey, class = UnitClass and select(2, UnitClass("player")) or nil } -- 1.5.2: which of my characters farmed
+    char = C.charKey, class = UnitClass and select(2, UnitClass("player")) or nil }
   C.db.activeSession = C.session
   seenLoot = {}
   C.PlayCue("start")
@@ -734,22 +872,22 @@ function C.StartSession(label, fromParty, campKey)
   C.session.camp = campKey
   C.session.byParty = fromParty and true or nil
   C.Print("farm started: " .. C.session.label .. (fromParty and " (your group started it)" or ""))
-  if C.Consumables then pcall(function() C.session.cons = C.Consumables() end) end
-  -- with other Kina users in the group: a shared farm (one log, same numbers everywhere)
+  if C.Consumables then pcall(function() C.session.cons = C.Consumables(); C.session.consV = 2 end) end
+
   local synced = not fromParty and C.FarmSync and C.FarmSync.Begin(C.session, C.session.label, campKey)
   if not fromParty and not synced and C.Share and C.Share.SendFarmCmd then pcall(C.Share.SendFarmCmd, "start", C.session.label, campKey) end
   if C.FarmStartAd then pcall(C.FarmStartAd, C.session, fromParty) end
   if C.OnSessionChange then C.OnSessionChange() end
 end
 
--- Value of everything looted this session at today's prices (copper): the same
--- price the Farms tab uses (thin markets fall back to a safe price).
+
+
 local function farmValue(id) return C.FarmValue and C.FarmValue(id) or select(2, C.BestRoute(id, 1)) or 0 end
 function C.SessionItemValue(s, list)
   local total = 0
   local rolls = not list and s.sx or {}
   for id, n in pairs(list or s.items) do
-    -- rolled gear ("of the Eagle") at its own roll's price
+
     for sfx, k in pairs(rolls[id] or {}) do
       k = math.min(k, n); n = n - k
       total = total + ((C.FarmValue and C.FarmValue(id, sfx)) or farmValue(id) or 0) * k
@@ -759,12 +897,12 @@ function C.SessionItemValue(s, list)
   return total
 end
 
------------------------------------------------------------------- what you own
--- Bags + bank (remembered from your last bank visit) + items you listed on the AH
--- during the farm (still yours until they sell). Worn gear is left out. A farm's
--- result is the gold you gained plus the CHANGE in these counts at today's prices,
--- so a new scan never moves the result by itself, and banking or posting a drop
--- doesn't count as losing it.
+
+
+
+
+
+
 local BANK_BAGS = C.BankBags()
 local function countBags(list, out)
   local CT = C_Container
@@ -776,10 +914,10 @@ local function countBags(list, out)
         local info = CT.GetContainerItemInfo(bag, slot)
         if info and info.itemID then
           out[info.itemID] = (out[info.itemID] or 0) + (info.stackCount or 1)
-          -- 1.0.2: the game itself says which items no merchant will buy
+
           if C.NoteNoValue and type(info.hasNoValue) == "boolean" then C.NoteNoValue(info.itemID, info.hasNoValue) end
         end
-      elseif GetContainerItemInfo then -- older clients: the plain function (count 2nd, id 10th)
+      elseif GetContainerItemInfo then
         local _, n, _, _, _, _, _, _, _, id = GetContainerItemInfo(bag, slot)
         if id then out[id] = (out[id] or 0) + (n or 1) end
       end
@@ -790,8 +928,8 @@ end
 local bankOpen = false
 local function saveBank() if bankOpen and C.char then C.char.bank = countBags(BANK_BAGS, {}) end end
 C.On("BANKFRAME_OPENED", function() bankOpen = true; saveBank() end)
--- (not read again on close: the bank's contents may already be gone, which would save it
--- as empty; it was saved on open and after every change)
+
+
 C.On("BANKFRAME_CLOSED", function() bankOpen = false end)
 function C.BankOpen() return bankOpen end
 C.On("PLAYERBANKSLOTS_CHANGED", saveBank)
@@ -806,14 +944,14 @@ function C.Holdings(fresh)
   holdCache, holdAt = out, now
   return out
 end
--- value of the change between two counts, at today's prices
+
 local function changeValue(from, to)
   local v = 0
   for id, n in pairs(to) do local d = n - (from[id] or 0); if d ~= 0 then v = v + d * farmValue(id) end end
   for id, n in pairs(from) do if to[id] == nil and n ~= 0 then v = v - n * farmValue(id) end end
   return v
 end
--- every item whose count changed: { id, from, to, each, value }, biggest first
+
 function C.ItemChanges(from, to)
   local out, seen = {}, {}
   local function add(id)
@@ -828,7 +966,115 @@ function C.ItemChanges(from, to)
   return out
 end
 
--- the Ledger tells the farm about AH listings (still yours) and their sale/expiry
+
+
+
+function C.PriceBasis(id)
+  local each, how = C.FarmValue(id)
+  local mi, by, t
+  if C.MarketItem then mi, by, t = C.MarketItem(id) end
+  t = tonumber(t) or (mi and tonumber(mi.t)) or (C.market and C.market.scanTime)
+  local listed = C.PriceTrust and select(2, C.PriceTrust(id)) or 0
+  local ah = how == "AUCTION" or how == "affix"
+  return { each or 0, how or "KEEP", ah and mi and mi.m or nil, ah and t or nil, ah and listed or nil, (ah and not by) and 1 or nil }
+end
+function C.KeepPriceBasis(s)
+  local ids = {}
+  for id in pairs(s.items or {}) do ids[#ids + 1] = id end
+  local v = {}
+  for _, id in ipairs(ids) do v[id] = (C.FarmValue(id) or 0) * (s.items[id] or 0) end
+  table.sort(ids, function(a, b) if v[a] ~= v[b] then return v[a] > v[b] end return a < b end)
+  s.basis = {}
+  for i = 1, math.min(#ids, 30) do s.basis[ids[i]] = C.PriceBasis(ids[i]) end
+end
+
+function C.BasisText(b, at)
+  if type(b) ~= "table" then return "" end
+  if b[2] == "VENDOR" then return "vendor price" end
+  if b[2] == "DISENCHANT" then return "disenchanted" end
+  if b[2] == "BOUND" then return "soulbound: vendor or disenchant" end
+  if b[2] == "KEEP" or (b[1] or 0) <= 0 then return "no price" end
+  local ago = b[4] and at and math.max(0, at - b[4]) or nil
+  local age = not ago and "" or ago < 3600 and (math.floor(ago / 60) .. " min") or ago < 172800 and (math.floor(ago / 3600) .. "h") or (math.floor(ago / 86400) .. " days")
+  return "auction, " .. (b[5] or 0) .. " listed" .. (age ~= "" and (", seen " .. age .. " before") or "")
+end
+
+
+function C.NodeRoute(s)
+  local r = { n = 0, by = {}, order = {}, laps = nil, gap = 0, placed = 0 }
+  local paused, off, lastAct = nil, 0, 0
+  local seen = {}
+  local function near(a, b)
+    if a[1] ~= b[1] then return false end
+    if C.Route and C.Route.World then
+      local n0, w0 = C.Route.World(a[1], a[2], a[3]); local n1, w1 = C.Route.World(b[1], b[2], b[3])
+      if n0 and n1 then return (n1 - n0) ^ 2 + (w1 - w0) ^ 2 <= 400 end
+    end
+    return (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2 <= 0.004 ^ 2
+  end
+  for _, e in ipairs(s.log or {}) do
+    local act = (paused or e[1]) - off
+    if e[2] == "pause" and not paused then
+      r.gap = math.max(r.gap, r.n > 0 and act - lastAct or 0); paused = e[1]
+    elseif e[2] == "resume" and paused then off = off + e[1] - paused; paused = nil
+    elseif e[2] == "stop" then r.gap = math.max(r.gap, r.n > 0 and act - lastAct or 0)
+    elseif e[2] == "opened" then
+      if r.n > 0 then r.gap = math.max(r.gap, act - lastAct) end
+      lastAct = act; r.n = r.n + 1
+      if not r.by[e[3]] then r.by[e[3]] = 0; r.order[#r.order + 1] = e[3] end
+      r.by[e[3]] = r.by[e[3]] + 1
+      local x, y = tostring(e[6] or ""):match("^(%d+),(%d+)$")
+      if tonumber(e[5]) and x then
+        local p = { tonumber(e[5]), x / 10000, y / 10000, act }
+        r.placed = r.placed + 1; r.laps = r.laps or 1
+        for _, q in ipairs(seen) do if act - q[4] >= 180 and near(p, q) then r.laps = r.laps + 1; seen = {}; break end end
+        seen[#seen + 1] = p
+      end
+    end
+  end
+  table.sort(r.order, function(a, b) if r.by[a] ~= r.by[b] then return r.by[a] > r.by[b] end return tostring(a) < tostring(b) end)
+  return r
+end
+
+
+
+C.IDLE_SECS = 300
+local BUSY = { kill = true, loot = true, gold = true, opened = true, gloot = true, gcoin = true, start = true, resume = true }
+function C.IdleOf(s)
+  local at = {}
+  for _, e in ipairs(s.log or {}) do
+    if BUSY[e[2]] or e[2] == "pause" or e[2] == "stop" then at[#at + 1] = { tonumber(e[1]) or 0, e[2], e[3], e[4] } end
+  end
+  for _, ev in pairs(s.sync and s.sync.chain or {}) do
+    local t = type(ev) == "table" and tonumber(ev.t)
+    if t and t > 1000000 then t = t - s.start end
+    if t and (ev.kind == "K" or ev.kind == "L" or ev.kind == "C") then at[#at + 1] = { t, "loot" } end
+  end
+  table.sort(at, function(a, b) return a[1] < b[1] end)
+  if s.stop and (not at[1] or at[#at][2] ~= "stop") then at[#at + 1] = { s.stop - s.start, "stop" } end
+  local out, sum, last, paused = {}, 0, nil, false
+  for _, e in ipairs(at) do
+    if last and not paused and e[1] - last[1] >= C.IDLE_SECS then
+      local d = e[1] - last[1]
+      local what
+      if last[2] == "opened" then
+        local k = C.Gather and C.Gather.NODES and C.Gather.NODES[tonumber(last[3]) or 0]
+        what = k and k[1] or last[4]
+      elseif last[2] == "kill" and tonumber(last[3]) then what = C.NPCName and C.NPCName(last[3]) or nil end
+      out[#out + 1] = { last[1], e[1], d, type(what) == "string" and what or nil }; sum = sum + d
+    end
+    paused = e[2] == "pause" or (paused and e[2] ~= "resume")
+    last = e
+  end
+  table.sort(out, function(a, b) return a[3] > b[3] end)
+  return out, sum
+end
+function C.IdleText(sec)
+  sec = math.floor(sec + 0.5)
+  return sec >= 3600 and string.format("%dh %02dm", math.floor(sec / 3600), math.floor(sec % 3600 / 60)) or string.format("%d min", math.floor(sec / 60 + 0.5))
+end
+
+
 function C.SessionPosted(id, qty)
   local s = C.session
   if not (s and s.posted and id) then return end
@@ -836,7 +1082,7 @@ function C.SessionPosted(id, qty)
   C.SessionLog(qty > 0 and "post" or "listing gone", id, qty > 0 and qty or nil)
 end
 
--- Everything in your bags at today's prices (what Kina would get for it), cached 5s.
+
 local bagCache, bagAt = 0, -100
 function C.BagWorth(fresh)
   local now = GetTime and GetTime() or 0
@@ -849,21 +1095,118 @@ function C.BagWorth(fresh)
   return bagCache
 end
 
--- Total = how much richer you are than when you pressed Start: gold now - gold
--- then, plus bag value now - bag value then. Money spent on the AH (flipping,
--- repairs, training) counts against the session; items bought count at their value.
--- P1.0.2: what a farm made = coin you looted + items you looted (at today's farm
--- price, rolls priced as rolls) - consumables you used. Buying, selling, crafting, the
--- bank and the mailbox never move it.
-local function myUsedValue(s)
-  local me = (UnitName and UnitName("player") or ""):match("^([^%-]+)")
+
+
+
+
+
+
+
+
+
+
+
+function C.ConsumeCost(id)
+  local fv = (C.FarmValue and C.FarmValue(id)) or 0
+  local best = fv > 0 and fv or nil
+  local mp = C.MerchantPrice and C.MerchantPrice(id)
+  if mp and mp > 0 and (not best or mp < best) then best = mp end
+  local r = C.Item and C.Item(id)
+  local vend = r and tonumber(r.vend) or 0
+  if r and r.cls == 0 and vend > 0 and not mp then
+    local cap = vend * 4
+    if best and best > cap * 10 then best = cap end
+  end
+  return best or 0
+end
+local function usedValueOf(s, me)
   local v = 0
   for who, list in pairs(s.g and s.g.used or {}) do
-    if not me or who == me then for id, n in pairs(list) do v = v + ((C.FarmValue and C.FarmValue(id)) or 0) * n end end
+    if not me or who == me then for id, n in pairs(list) do v = v + C.ConsumeCost(id) * n end end
   end
   return v
 end
--- 1.0.10: a running shared farm's kills live in the shared log (s.kills fills in at Stop)
+local function myUsedValue(s)
+  local me = (UnitName and UnitName("player") or ""):match("^([^%-]+)")
+  return usedValueOf(s, me)
+end
+
+function C.FixUsedValues()
+  if not C.db or C.db.usedFix260 then return 0 end
+  local fixed = 0
+  for _, s in ipairs(C.db.sessions or {}) do
+    if type(s) == "table" and s.endUsed and s.endWorth and s.g and s.g.used then
+      local me = s.char and tostring(s.char):match("^([^%-]+)")
+      local nv = math.floor(usedValueOf(s, me) + 0.5)
+      if nv < s.endUsed then
+        s.endWorth = s.endWorth + (s.endUsed - nv)
+        if type(s.result) == "table" then
+          s.result.used = nv; s.result.total = s.endWorth
+          local secs = tonumber(s.result.secs)
+          if secs and secs > 0 then s.result.perHour = s.endWorth * 3600 / secs end
+        end
+        s.endUsed = nv
+        fixed = fixed + 1
+      end
+    end
+  end
+  C.db.usedFix260 = true
+  return fixed
+end
+C.On("PLAYER_LOGIN", function() if C.After then C.After(12, function() pcall(C.FixUsedValues) end) end end)
+
+
+
+function C.FixSoldAsUsed()
+  if not C.db or C.db.soldUsedFix2822 then return 0 end
+  local trades = (C.db.ledger and C.db.ledger.trades) or {}
+  local fixed = 0
+  for _, s in ipairs(C.db.sessions or {}) do
+    if type(s) == "table" and s.g and s.g.used and type(s.log) == "table" and s.start then
+      local me = s.char and tostring(s.char):match("^([^%-]+)")
+      local changed = false
+      for _, e in ipairs(s.log) do
+        if type(e) == "table" and e[2] == "used" and not e.sold then
+          local id, n, who = e[3], tonumber(e[4]) or 0, e[5]
+          local t = s.start + (tonumber(e[1]) or 0)
+          local list = who and s.g.used[who]
+          if n > 0 and list and (list[id] or 0) >= n then
+            local sold = 0
+            for _, x in ipairs(trades) do
+              if x.kind == "ahsale" and x.id == id and (x.t or 0) <= t + 5 and (x.t or 0) >= t - 900 then sold = sold + (tonumber(x.qty) or 0) end
+            end
+            if sold >= n then
+              list[id] = list[id] - n
+              if list[id] <= 0 then list[id] = nil end
+              e.sold = true
+              changed = true
+            end
+          end
+        end
+      end
+      if changed then
+        if s.endUsed and s.endWorth then
+          local nv = math.floor(usedValueOf(s, me) + 0.5)
+          if nv < s.endUsed then
+            s.endWorth = s.endWorth + (s.endUsed - nv)
+            if type(s.result) == "table" then
+              s.result.used = nv; s.result.total = s.endWorth
+              local secs = tonumber(s.result.secs)
+              if secs and secs > 0 then s.result.perHour = s.endWorth * 3600 / secs end
+            end
+            s.endUsed = nv
+          end
+          if C.Progress and C.Progress.HistAdd then pcall(C.Progress.HistAdd, s) end
+        end
+        fixed = fixed + 1
+      end
+    end
+  end
+  C.db.soldUsedFix2822 = true
+  return fixed
+end
+C.On("PLAYER_LOGIN", function() if C.After then C.After(13, function() pcall(C.FixSoldAsUsed) end) end end)
+
 local function farmKills(s)
   if s.sync and not s.stop and C.FarmSync then
     local ok, t = pcall(C.FarmSync.Totals, s.sync)
@@ -889,7 +1232,7 @@ function C.SessionSummary(s)
   end
   local secs = secs0
   local cash = (s.money.coin or 0) + (s.money.pickpocket or 0) + (s.money.vendor or 0) + (s.money.mail or 0) + (s.money.other or 0)
-  local spent = s.money.spent or 0 -- negative
+  local spent = s.money.spent or 0
   if s.endGold then
     return { secs = secs, cash = s.endGold, items = s.endItems, total = s.endWorth, perHour = s.endWorth * 3600 / secs,
       coin = s.money.coin or 0, pickpocket = s.money.pickpocket or 0, vendor = s.money.vendor or 0, spent = spent, kills = farmKills(s), net = true }
@@ -910,91 +1253,65 @@ function C.SessionSummary(s)
     spent = spent, kills = farmKills(s), net = s.startBag ~= nil }
 end
 
--- at: when it really ended (idle and timer stops end it in the past); why: shown in history
+
 function C.StopSession(at, why, silent, fromParty)
   local s = C.session
   if not s then return end
-  -- shared farm: ask the leader to close the log; everyone's farm ends when it does
+
   if s.sync and not s.sync.closed and not fromParty and C.FarmSync and C.FarmSync.Active() then
-    -- 2.1.8: the leader can't hear us (offline, left the group, or we did), or Stop was
-    -- already pressed 10+ s ago and the farm still hasn't closed: leave it on our own
-    -- (only for a Stop you pressed: Kina's own idle stop keeps going through the leader)
+
+
+
     local waited = s.stopAskedAt and C.Now() - s.stopAskedAt >= 10
     if why == nil and (not C.FarmSync.CanReachLeader() or waited) then
       s.sync.leftAlone = true
-      C.Print(waited and "|cffffc54aThe farm leader didn't close the farm,|r so you left it. Your split uses the farm log as your Kina has it."
-        or "|cffffc54aThe farm leader can't be reached|r (offline or out of your group), so you left the farm. Your split uses the farm log as your Kina has it.")
+      C.Print(waited and "|cffffc54aThe farm leader didn't close the farm,|r so you left it."
+        or "|cffffc54aThe farm leader can't be reached|r (offline or out of your group), so you left the farm.")
       return C.StopSession(at, why, silent, true)
     end
-    -- 1.1.1: apart most of the farm (different zones)? ask before splitting
-    local apart, together = s.apartTicks or 0, s.togetherTicks or 0
-    local noSplitYet = not (C.FarmSync.Totals(s.sync) or {}).noSplit
-    if not s.apartAsked and noSplitYet and apart > together and apart >= 6 and C.Dialogs and StaticPopup_Show then
-      C.Dialogs["KINA_APART"] = C.Dialogs["KINA_APART"] or {
-        text = "You and your group were in different zones for most of this farm.\n\nSplit the loot anyway?",
-        button1 = "Split it", button2 = "Don't split", timeout = 0, whileDead = true, hideOnEscape = false, preferredIndex = 3,
-        OnAccept = function() local x = C.session; if x then x.apartAsked = true; C.StopSession() end end,
-        OnCancel = function(_, _, why)
-          local x = C.session
-          if not x or why == "override" then return end
-          x.apartAsked = true
-          if C.FarmSync then C.FarmSync.Observe("N", "1") end
-          C.StopSession()
-        end }
-      C.ShowPopup("KINA_APART")
-      return
-    end
     if C.FlushUse then pcall(C.FlushUse, true) end
-    C.FarmSync.Observe("S", why == "no kills for an hour" and "idle" or nil)
+    C.FarmSync.Observe("S", why == "no kills for an hour" and "idle" or (why == "left the dungeon" and "left") or nil)
     if why == nil then s.stopAskedAt = s.stopAskedAt or C.Now() end
     C.Print("stopping the group farm: filing the last loot (about 8 seconds)...")
     return
   end
   if s.sync and C.FarmSync then
     local t = C.FarmSync.Totals(s.sync)
+    local tv = C.FarmSync.Totals(s.sync, C.LootWorth)
     local secs = C.FarmSync.Active() and C.FarmSync.Node():Elapsed() or 0
-    s.gview = { secs = secs, net = t.net, coin = t.coin, items = t.items, used = t.used, kills = t.kills }
+    s.gview = { secs = secs, net = tv.net, coin = tv.coin, items = tv.items, used = tv.used, kills = t.kills }
     local by = {}
     for who, v in pairs(t.byLooter) do by[who] = math.floor(v + 0.5) end
     local total, each, transfers = C.FarmSync.Split(by)
     if t.noSplit then transfers = {}; s.noSplit = true end
-    if t.nVotes and not t.noSplit then
-      C.Print("|cffffc54a\"Don't split\" only counts when it comes from the players who'd be paid.|r The split stands; they can forgive what they're owed.")
-    end
-    -- 0.9.1 (security): the log has loot in my name I never looted: record no debts
+
     if (s.sync.forged or 0) > 0 then
       transfers = {}; s.noSplit = true; s.forged = true
       C.Print("|cffff4030This farm's log was changed by someone else|r (it has loot under your name you never looted): Kina doesn't count it for you.")
     end
-    -- 0.9.1 (security): the leader stamps the prices; if mine disagree a lot, say so
-    if not t.noSplit and C.SplitValue and s.sync.leader ~= C.FarmSync.First(UnitName and UnitName("player")) then
-      local okm, mt = pcall(C.FarmSync.Totals, s.sync, function(id, sfx) return (C.SplitValue(id, sfx)) or 0 end)
-      if okm and mt and math.abs((mt.items or 0) - (t.items or 0)) > math.max(10000, 0.25 * math.max(mt.items or 0, t.items or 0)) then
-        C.Print(string.format("|cffffc54aHeads up:|r %s's prices put this farm's loot at %s; your prices say %s. Right-click a farm log item to dispute it, or scan the AH when asked.",
-          tostring(s.sync.leader), C.Money(t.items or 0), C.Money(mt.items or 0)))
-      end
-    end
-    -- 1.0.2b: what each one looted, and their fair share (only drops while they were in)
-    local held, fair = {}, {}
+
+    local held, fair, fairWorth = {}, {}, {}
     for who, v in pairs(t.heldBy or {}) do held[who] = math.floor(v + 0.5) end
     for who, v in pairs(t.owedBy or {}) do fair[who] = math.floor(v + 0.5) end
-    s.split = { total = total, each = each, incomes = by, held = held, fair = fair, transfers = transfers, loot = true }
+
+
+    for who, v in pairs(tv.owedBy or {}) do fairWorth[who] = math.floor(v + 0.5) end
+
+
+    local worth = {}
+    for who, v in pairs(tv.heldBy or {}) do worth[who] = math.floor(v + 0.5) end
+    s.split = { worth = worth, coinBy = tv.coinBy, total = total, each = each, incomes = by, held = held, fair = fair, fairWorth = fairWorth, transfers = transfers, loot = true }
     s.settled, s.gsplitShown = true, true
-    -- 0.9.0 (Taylor): the split waits for fresh AH scans (or everyone skipping)
+
     if #transfers > 0 and C.PriceHold and C.PriceHold.Begin then pcall(C.PriceHold.Begin, s) end
     s.kills = math.max(s.kills or 0, t.kills)
     if C.RecordFloors then pcall(C.RecordFloors, s) end
-    C.Print(string.format("|cffffc54aFarm split|r (%s): the group looted %s, %s each (from the shared log, the same on every widget).",
-      s.label or "farm", C.Money(total), C.Money(each)))
-    if C.Admin() then
-      for who, v in pairs(by) do C.Print(string.format("   %s: %s looted", who, C.Money(v))) end
-    end
   end
   if s.paused then s.pausedSecs = (s.pausedSecs or 0) + (C.Now() - (s.pauseAt or C.Now())); s.paused = nil end
-  -- the group's numbers as the widgets showed them, so every stopped widget shows the same
+
   local okv, gv = pcall(function() return C.FarmView and C.FarmView() end)
   if okv and gv then s.gview = { secs = gv.secs, net = gv.net, coin = gv.coin, items = gv.items, used = gv.used, kills = gv.kills } end
-  -- the leader freezes what each player looted (its prices) and sends it, so every Kina splits the same
+
   if s.g and C.FarmLeader and C.GroupSize and C.GroupSize() > 1 and not (C.TrackOnly and C.TrackOnly()) then
     local leader, lead = C.FarmLeader()
     if lead then
@@ -1004,71 +1321,74 @@ function C.StopSession(at, why, silent, fromParty)
       s.gsplit = { by = by, from = leader, mine = true }
       if C.Share and C.Share.SendSplit then
         pcall(C.Share.SendSplit, by)
-        -- sent again a little later in case a copy is lost (duplicates are ignored)
+
         if C.After then for _, d in ipairs({ 6, 20 }) do C.After(d, function() pcall(C.Share.SendSplit, by) end) end end
       end
     end
   end
   if not fromParty and C.Share and C.Share.SendFarmCmd then pcall(C.Share.SendFarmCmd, "stop") end
-  -- (protected: a bad item record must never leave a farm running after Stop)
+
   local okEnd, endErr = pcall(function()
-  -- P1.0.2: the farm's result is what you looted (see SessionSummary)
+
   do
     local sumNow = C.SessionSummary(s)
     s.income = true
     s.endGold, s.endItems, s.endUsed, s.endWorth = sumNow.cash, sumNow.items, sumNow.used, sumNow.total
   end
   if s.startCounts and s.startMoney and GetMoney then
-    -- gold from the mailbox (AH sales, gifts) isn't farm income (kept apart; a party's
-    -- coin share arrives with no window open, so that one still counts)
+
+
     local now = C.Holdings(true)
-    s.itemChanges = C.ItemChanges(s.startCounts, now) -- kept for the farm's log (bags before/after, for reference)
+    s.itemChanges = C.ItemChanges(s.startCounts, now)
+    pcall(C.KeepPriceBasis, s)
     C.SessionLog("stop", GetMoney())
-    s.startCounts, s.posted = nil, nil -- keep saved data small
+    s.startCounts, s.posted = nil, nil
   end
   end)
-  if not okEnd then C.Print("farm stop: couldn't total your items (" .. tostring(endErr) .. "); the farm still ended. Tell Claude.") end
+  if not okEnd then C.Print("farm stop: couldn't total your items (" .. tostring(endErr) .. "); the farm still ended. Please report it on the Feedback page.") end
   s.stop = math.max(s.start + 1, math.min(at or C.Now(), C.Now()))
   s.why = why or "stopped"
   local okSum, sum = pcall(C.SessionSummary, s)
-  if not okSum then C.Print("farm stop: summary failed (" .. tostring(sum) .. "). Tell Claude."); sum = { secs = 0, total = 0, perHour = 0, kills = s.kills or 0, cash = 0, items = 0 } end
+  if not okSum then C.Print("farm stop: summary failed (" .. tostring(sum) .. "). Please report it on the Feedback page."); sum = { secs = 0, total = 0, perHour = 0, kills = s.kills or 0, cash = 0, items = 0 } end
   s.result = sum
-  -- 2.1.8 (Taylor, Nov 27: "false numbers on the kina widget after logging in"): a group
-  -- farm that ended while everyone was offline is stopped at login before its log is
-  -- back in sync, so its group view had 0 seconds (the widget showed 2g in "0 min" as
-  -- 9,222g an hour). The farm's own start and stop times fill in.
+
+
+
+
   if s.gview and (s.gview.secs or 0) < 1 and (sum.secs or 0) > 0 then s.gview.secs = sum.secs end
   table.insert(C.db.sessions, 1, s)
   while #C.db.sessions > 50 do table.remove(C.db.sessions) end
+  if C.FarmWorth and C.FarmWorth.Learn then pcall(C.FarmWorth.Learn, s) end
   C.session = nil
   C.db.activeSession = nil
   if C.FarmEnded then pcall(C.FarmEnded, s) end
-  -- 1.0.8: a farm waiting for this one to end starts now (within 10 minutes of asking)
+
   local ps = C.pendingStart
   if ps and C.Now() - (ps.t or 0) < 600 then
     C.pendingStart = nil
     C.After(1, function() if not C.session then C.StartSession(ps.label, ps.fromParty, ps.camp) end end)
   else C.pendingStart = nil end
-  if C.FarmEndAd and not silent then pcall(C.FarmEndAd, s) end -- 1.0.2b
+  if C.FarmEndAd and not silent then pcall(C.FarmEndAd, s) end
   if not silent and not (C.Toast and C.Toast.ThemeAtFarmEnd and C.Toast.ThemeAtFarmEnd()) then C.PlayCue("stop") end
-  -- 1.5.0: a qualifying group farm just ended: remind about vouching
-  -- 2.0.15: only for this farm, and only when it ran 15 minutes or more (an earlier farm's
-  -- open commendations don't pop up after a short one)
+
+
+
   local farmSecs = (s.stop or C.Now()) - (s.start or C.Now()) - (s.pausedSecs or 0)
-  if not silent and s.sync and farmSecs >= 900 then
+  if not silent and s.sync and farmSecs >= (C.FARM_MIN_SECS or 600) then
     local ref = s.sync.sid or ("t" .. tostring(s.start))
-    -- 2.0.18 (Taylor: it came 5 s late and people clicked away): opens in the same moment as
-    -- the Farm complete window (which is already built by FarmEnded above) and docks into it
+
+
     if C.Vouch and C.Vouch.ShowPrompt then pcall(C.Vouch.ShowPrompt, false, ref) end
   end
   C.Print(string.format("farm ended (%s): %s total (%s/hour), %d kills.", s.why, C.Money(sum.total), C.Money(sum.perHour), sum.kills))
+  if s.sync and not s.sync.closed and C.FarmSync and C.FarmSync.Detach then pcall(C.FarmSync.Detach, s.sync) end
   if C.OnSessionChange then C.OnSessionChange() end
 end
 
--- Timer and idle limits, checked every few seconds by the farm widget's clock.
--- 1.0.10: the lowest and highest character level seen in the farm's group (you and
--- everyone grouped with you, Kina or not). Anyone under 10 at any point: the farm gives
--- no Kina progression (money still works). The highest level sets the gold a farm needs.
+
+
+
+
 C.PROG_MIN_LEVEL = 10
 function C.TrackLevels(s)
   s = s or C.session
@@ -1087,12 +1407,13 @@ function C.TrackLevels(s)
     end
   end
   s.groupN = math.max(s.groupN or 1, (IsInGroup and IsInGroup()) and math.max(1, n) or 1)
-  -- 1.1.1: were you in the same zone as your group? (asked about at Stop when mostly apart)
+  if not (IsInGroup and IsInGroup()) then s.nowTogether = nil end
+
   if IsInGroup and IsInGroup() and GetRaidRosterInfo and not s.paused then
     local mine = GetRealZoneText and GetRealZoneText() or (GetZoneText and GetZoneText())
     local apart = false
-    -- 1.0.8 (Taylor: "Scàrlet and I were in the same zone the entire farm"): only the farm's
-    -- own members count, not group members who never joined it (or don't run Kina)
+
+
     local members
     if s.sync and s.sync.chain then
       members = {}
@@ -1100,12 +1421,50 @@ function C.TrackLevels(s)
         if ev.kind == "J" and ev.origin then members[(ev.origin:match("^([^%-]+)") or ev.origin):lower()] = true end
       end
     end
+
+
+
+    local unitOf = {}
+    do
+      local raid = IsInRaid and IsInRaid()
+      for i = 1, raid and n or math.max(0, n - 1) do
+        local u = raid and ("raid" .. i) or ("party" .. i)
+        local ok, un = pcall(UnitName, u)
+        if ok and type(un) == "string" then unitOf[(un:match("^([^%-]+)") or un):lower()] = u end
+      end
+    end
+    local myMap, myN, myW
+    if C.PlayerPos and C.Route and C.Route.World then
+      local m, px, py = C.PlayerPos()
+      if m and px then myMap = m; myN, myW = C.Route.World(m, px, py) end
+    end
+    local others, near = 0, false
+    local meShort = ((UnitName and UnitName("player") or ""):match("^([^%-]+)") or ""):lower()
     for i = 1, n do
       local ok, name, _, _, _, _, _, zone, online = pcall(GetRaidRosterInfo, i)
       local short = ok and type(name) == "string" and ((name:match("^([^%-]+)") or name):lower()) or nil
-      local counts = short and (not members or members[short])
-      if counts and zone and online ~= false and mine and zone ~= "" and zone ~= mine then apart = true end
+      local counts = short and short ~= meShort and (not members or members[short]) and online ~= false
+      if counts then
+        others = others + 1
+        if zone and mine and (zone == "" or zone == mine) then
+          local d
+          local u = unitOf[short]
+          if u and myN and C_Map and C_Map.GetPlayerMapPosition then
+            local okp, pos = pcall(C_Map.GetPlayerMapPosition, myMap, u)
+            if okp and pos then
+              local x, y
+              if pos.GetXY then x, y = pos:GetXY() else x, y = pos.x, pos.y end
+              local on, ow
+              if x and y then on, ow = C.Route.World(myMap, x, y) end
+              if on and ow then d = math.sqrt((on - myN) ^ 2 + (ow - myW) ^ 2) end
+            end
+          end
+          if not d or d <= C.TOGETHER_YARDS then near = true end
+        end
+      end
     end
+    apart = others > 0 and not near
+    s.nowTogether = not apart
     if apart then s.apartTicks = (s.apartTicks or 0) + 1 else s.togetherTicks = (s.togetherTicks or 0) + 1 end
   end
   if s.minLvl and s.minLvl < C.PROG_MIN_LEVEL and not s.lowNoted then
@@ -1114,7 +1473,7 @@ function C.TrackLevels(s)
     C.settings.lowLevelSeen = C.settings.lowLevelSeen or {}
     if not C.settings.lowLevelSeen[key] then
       C.settings.lowLevelSeen[key] = true
-      C.Print("|cffffc54aNote:|r someone in this farm is under level 10, so it won't give Renown. The gold tracking and the split still work. (Shown once per character.)")
+      C.Print("|cffffc54aNote:|r someone in this farm is under level 10, so it won't give Renown. The gold tracking still works. (Shown once per character.)")
     end
   end
 end
@@ -1127,18 +1486,18 @@ function C.SessionTick()
   if s.limit and C.SessionSecs(s) >= s.limit then
     C.StopSession(nil, "timer done"); return
   end
-  -- 1.5.4 (Taylor): an hour after the last kill (anyone's, in a group farm) the farm
-  -- ends, as of that last kill, so the empty hour never counts
-  -- 0.9.13: the hour counts from a resume too (a long pause stopped the farm the moment it resumed)
+
+
+
   local lk = math.max(C.LastKillAt(s), s.resumeAt or 0)
-  -- 0.9.14 (Taylor): a solo farm never ends by itself; only shared farms stop when idle
+
   if s.sync and not s.paused and now - lk >= 3600 then C.StopSession(lk + 60, "no kills for an hour"); return end
-  -- 2.5.0 (Taylor: players who "leave the game before the farm is ended, and return before and
-  -- after it ends, or don't return at all"): nobody else from the farm in your group (left it,
-  -- or logged back on with the group gone) for 10 minutes: your part of the farm ended when you
-  -- went, and it's scored for the time you were in it. Back within 10 minutes: carry on. Someone
-  -- offline but still in the group counts as there (they may be back). Not judged in the first
-  -- minute after logging in, while the game is still loading your group.
+
+
+
+
+
+
   if s.sync and s.sync.chain and C.FarmSync and C.FarmSync.InGroup and not (C.loginAt and now - C.loginAt < 60) then
     local myName = ((UnitName and UnitName("player") or ""):match("^([^%-]+)") or ""):lower()
     local others, together = 0, false
@@ -1161,19 +1520,19 @@ function C.SessionTick()
       end
     end
   end
-  -- (not in the first minute after logging in: lastTick has to keep the time you logged off)
+
   if not (C.loginAt and now - C.loginAt < 60) then s.lastTick = now end
-  -- group farm: the leader tells everyone the group's numbers every 5 seconds
-  -- 2.0.6 (Taylor: the party post said 2s/h while he made 3g/h): a group with no other
-  -- Kina in it can't share a farm, and its "group" numbers only saw the coin shares. Then
-  -- the farm is yours alone: the widget and the party post use your own loot and coin.
+
+
+
+
   if s.g and C.KinaUsersInGroup and C.KinaUsersInGroup() <= 1 then return nil end
-  if s.g and C.GroupSize and C.GroupSize() > 1 and C.FarmLeader then
+  if s.g and s.sync and C.GroupSize and C.GroupSize() > 1 and C.FarmLeader then
     local _, lead = C.FarmLeader()
     if lead and C.Share and C.Share.SendGroupView then
-      local gf = C.GroupFarm(s)
-      pcall(C.Share.SendGroupView, { secs = math.floor(C.SessionSecs(s)), net = gf.net, coin = gf.coin, items = gf.items, used = gf.used, kills = s.kills, paused = s.paused })
-      -- the running split, when it changed (or every 30 s)
+      local gf, gw = C.GroupFarm(s), C.GroupFarm(s, true)
+      pcall(C.Share.SendGroupView, { secs = math.floor(C.SessionSecs(s)), net = gw.net, coin = gw.coin, items = gw.items, used = gw.used, kills = s.kills, paused = s.paused })
+
       local sig = ""
       for who, v in pairs(gf.byLooter or {}) do sig = sig .. who .. math.floor(v) end
       local now = C.Now()
@@ -1185,8 +1544,8 @@ function C.SessionTick()
   end
 end
 
--- The numbers a farm widget shows: in a group, the group's (identical on every
--- widget); solo, your own. Returns view, groupMode, leaderName.
+
+
 function C.FarmView()
   local s = C.session
   if not s then return nil end
@@ -1195,14 +1554,19 @@ function C.FarmView()
     if v then return v, true, leader end
     return nil, true, s.sync.leader
   end
-  -- 2.0.6 (Taylor: the party post said 2s/h while he made 3g/h): a group with no other
-  -- Kina in it can't share a farm, and its "group" numbers only saw the coin shares. Then
-  -- the farm is yours alone: the widget and the party post use your own loot and coin.
+
+
+
   if s.g and C.KinaUsersInGroup and C.KinaUsersInGroup() <= 1 then return nil end
+
+
+
+
+  if not s.sync then return nil end
   if s.g and C.GroupSize and C.GroupSize() > 1 and C.FarmLeader then
     local leader, lead = C.FarmLeader()
     if lead then
-      local gf = C.GroupFarm(s)
+      local gf = C.GroupFarm(s, true)
       return { secs = C.SessionSecs(s), net = gf.net, coin = gf.coin, items = gf.items, used = gf.used, kills = s.kills, paused = s.paused }, true, leader
     end
     local v = C.groupView
@@ -1215,8 +1579,8 @@ function C.FarmView()
   return nil
 end
 
--- 0.14.0: skinning records before this build mixed in ordinary corpse loot (slot 2+
--- of every corpse was filed as a skin). They can't be separated, so start them over.
+
+
 C.On("INIT", function()
   if C.db.skinReset0140 then return end
   C.db.skinReset0140 = true
@@ -1238,10 +1602,10 @@ end)
 C.On("INIT", function()
   local s = C.db.activeSession
   if type(s) ~= "table" or not s.start then C.db.activeSession = nil; s = nil end
-  -- 0.9.20 (found on Taylor's own save): a farm belongs to the character that farmed it.
-  -- Logging in on another character used to pick up that character's farm (a shared farm
-  -- then kept reporting to "itself" as leader, over and over). It waits for its own
-  -- character now, and that character's waiting farm comes back when you log in on it.
+
+
+
+
   C.db.parked = type(C.db.parked) == "table" and C.db.parked or {}
   if s and s.char and C.charKey and s.char ~= C.charKey then
     C.db.parked[s.char] = s
@@ -1256,8 +1620,8 @@ C.On("INIT", function()
   if not s then return end
   C.session = s
   s.items = s.items or {}; s.money = s.money or {}; s.byNpc = s.byNpc or {}; s.kills = s.kills or 0
-  -- 0.9.14 (Taylor): a solo farm never ends by itself. The time you were logged off
-  -- doesn't count (it was paused at logout), and it carries on where you left it.
+
+
   if not s.sync then
     if s.offPause then
       s.pausedSecs = (s.pausedSecs or 0) + math.max(0, C.Now() - (s.pauseAt or C.Now()))
@@ -1267,7 +1631,7 @@ C.On("INIT", function()
     C.Print("farm resumed: " .. tostring(s.label))
     return
   end
-  -- 1.5.4: everyone logged off and an hour passed since the last kill: it ended there
+
   local lk = C.LastKillAt(s)
   if C.Now() - lk >= 3600 then
     C.StopSession(lk + 60, "no kills for an hour", true)
@@ -1277,10 +1641,9 @@ C.On("INIT", function()
 end)
 
 
------------------------------------------------------------------- group farm totals
--- What the whole group looted, from the game's own loot lines ("Vellaura receives
--- loot: ...", "Your share of the loot is ..."), which every member sees alike. With
--- the kills shared between Kina users, both widgets can show the same numbers.
+
+
+
 local function pattern(fmt)
   if type(fmt) ~= "string" then return nil end
   local p = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
@@ -1299,8 +1662,26 @@ local function lootPatterns()
   return LOOT_PATS
 end
 local function shortName(n) return n and (n:match("^([^%-]+)") or n) end
+
+
+
+local function seenOther(s, text)
+  if not (s and not s.paused and type(text) == "string") or (issecretvalue and issecretvalue(text)) then return end
+  if not (C.GroupSize and C.GroupSize() > 1) then return end
+  for _, p in ipairs(lootPatterns()) do
+    if p[1] and not p.self then
+      local who, link, n = text:match(p[1])
+      if who then
+        local id = C.ItemIDFromLink(link)
+        if id and C.IsFarmMate and not C.IsFarmMate(who) then C.NoteSeenDrop(s, who, id, p.multi and tonumber(n) or 1) end
+        return
+      end
+    end
+  end
+end
 C.On("CHAT_MSG_LOOT", function(_, text, player)
   local s = C.session
+  pcall(seenOther, s, text)
   if type(text) == "string" then
     for _, p in ipairs(lootPatterns()) do
       if p[1] and p.self then
@@ -1314,9 +1695,9 @@ C.On("CHAT_MSG_LOOT", function(_, text, player)
     end
   end
   if s and s.sync and type(text) == "string" then
-    -- a disenchant result. 1.3.1 (Taylor): disenchanting FARM gear counts at what it
-    -- actually became: the gear's value comes off ("D") and the materials go on, so the
-    -- group shares the gain or the loss. Gear from outside the farm: materials ignored.
+
+
+
     local nowDE = GetTime and GetTime() or 0
     if nowDE - (castAt.de or -99) < 5 then
       local gear = C.DEGearNow and C.DEGearNow(s)
@@ -1347,7 +1728,7 @@ C.On("CHAT_MSG_LOOT", function(_, text, player)
     return
   end
   if not (s and s.g and type(text) == "string") then return end
-  if not (C.GroupSize and C.GroupSize() > 1) then return end -- solo: your own loot is counted above
+  if not (C.GroupSize and C.GroupSize() > 1) then return end
   for _, p in ipairs(lootPatterns()) do
     if p[1] then
       local a, b, c = text:match(p[1])
@@ -1356,18 +1737,21 @@ C.On("CHAT_MSG_LOOT", function(_, text, player)
         if p.self then who, link, n = UnitName("player"), a, p.multi and tonumber(b) or 1
         else who, link, n = a, b, p.multi and tonumber(c) or 1 end
         local id = C.ItemIDFromLink(link)
-        -- someone in the group who doesn't run Kina isn't in this farm
+
+
+
+
         if id and not p.self and C.IsFarmMate and not C.IsFarmMate(who) then return end
         if id then
           who = shortName(who)
-          -- the roll, from the link's name: "[Medicine Staff of the Eagle]" -> "of the Eagle"
+
           local suffix
           local full = link:match("%[(.-)%]")
           local base = C.db.items and C.db.items[id] and C.db.items[id].name
           if full and base and full ~= base and full:sub(1, #base) == base then suffix = full:sub(#base + 2)
           elseif full and not base then suffix = full:match(" (of the %a[%a ]*)$") end
           if s.paused then
-            C.SessionLog("gloot", id, n or 1, who, suffix); s.log[#s.log][7] = true -- left out (paused)
+            C.SessionLog("gloot", id, n or 1, who, suffix); s.log[#s.log][7] = true
             return
           end
           s.g.loot[who] = s.g.loot[who] or {}
@@ -1391,14 +1775,34 @@ local function parseCoin(text)
   end
   return amt(GOLD_AMOUNT or "%d Gold") * 10000 + amt(SILVER_AMOUNT or "%d Silver") * 100 + amt(COPPER_AMOUNT or "%d Copper")
 end
+
+
+function C.CoinInSlot(slot)
+  if GetLootSlotLink and GetLootSlotLink(slot) then return nil end
+  local n
+  if GetLootSourceInfo then
+    local src = { GetLootSourceInfo(slot) }
+    for i = 2, #src, 2 do local v = C.Plain(src[i]); if type(v) == "number" and v > 0 then n = (n or 0) + v end end
+  end
+  if n then return n end
+  local words = GetLootSlotInfo and C.Plain((select(2, GetLootSlotInfo(slot))))
+  n = type(words) == "string" and parseCoin(words) or 0
+  return n > 0 and n or nil
+end
 C.On("CHAT_MSG_MONEY", function(_, text)
   local s = C.session
   if type(text) == "string" then
     local v = parseCoin(text)
     if v > 0 then local ok, err = pcall(ownCoin, v); if not ok then C.LogError("ownCoin", err) end end
+
+    if v > 0 and s and not s.paused and LOOT_MONEY_SPLIT and text:find((LOOT_MONEY_SPLIT:gsub("%%s.*$", "")), 1, true) then
+      local size = C.GroupSize and C.GroupSize() or 1
+      local mates = C.FarmMates and select(2, C.FarmMates()) or 1
+      if size > mates then s.seenCoin = (tonumber(s.seenCoin) or 0) + v * (size - mates) end
+    end
   end
   if s and s.sync and type(text) == "string" then
-    -- shared farm: report the coin YOU got (your share); the log adds everyone's
+
     local v = parseCoin(text)
     if v > 0 and not s.paused and C.FarmSync then C.FarmSync.Observe("C", tostring(v)) end
     return
@@ -1408,17 +1812,17 @@ C.On("CHAT_MSG_MONEY", function(_, text)
   local v = parseCoin(text)
   if v <= 0 or s.paused then return end
   local split = LOOT_MONEY_SPLIT and text:find((LOOT_MONEY_SPLIT:gsub("%%s.*$", "")), 1, true)
-  -- the game split the coin across the whole group; the farm only owns the Kina users' shares
+
   local mates = C.FarmMates and select(2, C.FarmMates()) or (C.GroupSize and C.GroupSize() or 1)
   local n = split and math.max(1, mates) or 1
   s.g.coin = s.g.coin + v * n
   C.SessionLog("gcoin", v * n, n)
 end)
--- { coin, items, net, kills, byLooter = { name = value } }
------------------------------------------------------------------- consumables used
--- Potions, food, bandages, scrolls, poisons and ammo that leave your bags during a
--- farm (not at a vendor, mailbox, bank, trade or the AH) are the farm's costs. Each
--- Kina tells the group what it used; the widget and the split take it off.
+
+
+
+
+
 local tradeOpen = false
 C.On("TRADE_SHOW", function() tradeOpen = true end)
 C.On("TRADE_CLOSED", function() tradeOpen = false end)
@@ -1430,13 +1834,19 @@ local function isConsumable(id)
 end
 local function consumables()
   local out = {}
-  for id, n in pairs(C.Holdings(true)) do if n > 0 and isConsumable(id) then out[id] = n end end
+
+
+
+
+  local held = countBags(C.PlayerBags(), {})
+  for id, n in pairs(C.char and C.char.bank or {}) do held[id] = (held[id] or 0) + n end
+  for id, n in pairs(held) do if n > 0 and isConsumable(id) then out[id] = n end end
   return out
 end
 C.Consumables = consumables
--- 1.0.10: uses in a shared farm are batched (a hunter's every arrow was one log entry
--- and one addon message: 550 in an evening). Sent every 30 s out of combat, and
--- straight away when the farm stops.
+
+
+
 function C.FlushUse(force)
   local s = C.session
   if not (s and s.sync and s.pendUse and next(s.pendUse)) then return end
@@ -1474,6 +1884,8 @@ C.On("BAG_UPDATE_DELAYED", function()
   local now = consumables()
   local before = s.cons
   s.cons = now
+
+  if s.consV ~= 2 then s.consV = 2; return end
   if not before then return end
   if (merchantOpen and C.MerchantIsOpen() ~= false) or (mailOpen and C.MailIsOpen() ~= false) or tradeOpen or C.ahOpen or (C.BankOpen and C.BankOpen()) or s.paused then return end
   local me = shortName(UnitName("player"))
@@ -1482,12 +1894,12 @@ C.On("BAG_UPDATE_DELAYED", function()
     if gone > 0 then C.RecordUse(s, me, id, gone) end
   end
 end)
--- a group member used something (from Share.lua)
+
 function C.OnFarmUse(from, id, n)
   local s = C.session
   if s and s.g and not s.paused then C.RecordUse(s, (from:match("^([^%-]+)") or from), id, n, true) end
 end
--- what each player used, in copper, keyed like the loot lines (first names matched)
+
 local function usedBy(s, by)
   local total = 0
   for who, list in pairs(s.g.used or {}) do
@@ -1503,37 +1915,99 @@ local function usedBy(s, by)
   return total
 end
 
-function C.GroupFarm(s)
+
+
+
+
+
+C.SEEN_MIN, C.SEEN_KEEP = 10000, 12
+function C.NoteSeenDrop(s, who, id, n)
+  if not (s and id) or (issecretvalue and (issecretvalue(who) or issecretvalue(id))) then return end
+  if type(who) ~= "string" or who == "" then return end
+  local v = (C.FarmValue and tonumber((C.FarmValue(id))) or 0) * (n or 1)
+  s.seenV = (tonumber(s.seenV) or 0) + v
+  if v < C.SEEN_MIN then return end
+  s.seen = type(s.seen) == "table" and s.seen or {}
+  local short = who:match("^([^%-%s]+)") or who
+  for _, e in ipairs(s.seen) do if e[1] == id and e[2] == short then e[3] = e[3] + (n or 1); return end end
+  if #s.seen >= C.SEEN_KEEP then
+
+    local low, lv
+    for i, e in ipairs(s.seen) do local ev = (tonumber((C.FarmValue(e[1]))) or 0) * e[3]; if not lv or ev < lv then low, lv = i, ev end end
+    if lv >= v then return end
+    table.remove(s.seen, low)
+  end
+  s.seen[#s.seen + 1] = { id, short, n or 1 }
+end
+
+function C.SeenBest(s)
+  local best
+  for _, e in ipairs(s and type(s.seen) == "table" and s.seen or {}) do
+    local v = (C.FarmValue and tonumber((C.FarmValue(e[1]))) or 0) * (e[3] or 1)
+    if v > 0 and (not best or v > best.v) then best = { id = e[1], n = e[3] or 1, v = v, who = e[2] } end
+  end
+  return best
+end
+
+
+function C.PartyExtra(s)
+  return s and math.floor((tonumber(s.seenV) or 0) + (tonumber(s.seenCoin) or 0) + 0.5) or 0
+end
+
+
+function C.PartyTotal(s)
+  if not s then return 0 end
+  local base
+  if s == C.session then
+    local g = C.GroupFarm and C.GroupFarm(s, true)
+    base = g and (tonumber(g.net) or 0) - (tonumber(g.used) or 0)
+    if not base then local sum = C.SessionSummary and C.SessionSummary(s); base = sum and sum.total or 0 end
+  else
+    base = (s.gview and tonumber(s.gview.net)) or (s.result and tonumber(s.result.total)) or 0
+  end
+  return math.max(0, base) + C.PartyExtra(s)
+end
+
+function C.PartyShown(s)
+  if not s then return false end
+  if s.sync or (s.groupN or 1) > 1 or C.PartyExtra(s) > 0 then return true end
+  return s == C.session and C.GroupSize and C.GroupSize() > 1 or false
+end
+function C.LootWorth(id, sfx)
+  local v = C.FarmValue and C.FarmValue(id, sfx)
+  return tonumber(v) or 0
+end
+function C.GroupFarm(s, worth)
   s = s or C.session
   if s and s.sync and C.FarmSync then
     local t = C.FarmSync.Totals(s.sync)
-    return { coin = t.coin, items = t.items, used = t.used, net = t.net, kills = t.kills, byLooter = t.byLooter, synced = true }
+    local tv = worth and C.FarmSync.Totals(s.sync, C.LootWorth) or t
+    return { coin = tv.coin, items = tv.items, used = tv.used, net = tv.net, kills = t.kills, byLooter = t.byLooter, synced = true }
   end
   if not (s and s.g) then return nil end
   local items, by = 0, {}
   for who, list in pairs(s.g.loot) do
-    local v = 0
+    local v, w = 0, 0
     local rolls = s.g.sx and s.g.sx[who] or {}
     for id, n in pairs(list) do
       local left = n
       for suf, c in pairs(rolls[id] or {}) do
         local k = math.min(c, left)
-        if k > 0 then v = v + (C.SplitValue(id, suf) or 0) * k; left = left - k end
+        if k > 0 then v = v + (C.SplitValue(id, suf) or 0) * k; w = w + C.LootWorth(id, suf) * k; left = left - k end
       end
-      v = v + (C.SplitValue(id) or 0) * left
+      v = v + (C.SplitValue(id) or 0) * left; w = w + C.LootWorth(id) * left
     end
-    by[who] = v; items = items + v
+    by[who] = v; items = items + (worth and w or v)
   end
-  -- 1.0.0 (Taylor): consumables are each player's own stat, never part of the split
-  -- (the shared farm has worked this way since 1.2.8; now the plain group farm does too)
+
+
   local used = usedBy(s, nil)
   return { coin = s.g.coin, items = items, used = used, net = s.g.coin + items, kills = s.kills, byLooter = by }
 end
 
 
------------------------------------------------------------------- hand edits
--- Right-click a kill or a drop in the farm's log: leave it out of the farm, or count
--- it after all. Group loot and kills are changed on every Kina in the group.
+
+
 local function applyLoot(s, who, id, n, on)
   local me = shortName(UnitName("player"))
   if s.g then
@@ -1552,19 +2026,19 @@ end
 function C.FarmEditEntry(s, i)
   local e = s and s.log and s.log[i]
   if not e then return end
-  local on = e[7] and true or false -- currently left out: count it
+  local on = e[7] and true or false
   local k = e[2]
   if k == "gloot" then
     applyLoot(s, e[5], e[3], e[4] or 1, on)
     if C.Share and C.Share.SendFarmEdit then pcall(C.Share.SendFarmEdit, "g", e[3], e[4] or 1, e[5], on) end
   elseif k == "loot" then
-    -- 0.9.1 (security): in a group farm your own loot can't be left out by you (it
-    -- would lower what you owe); a farm partner can leave it out for everyone
+
+
     if not on and (s.g or s.sync or (s.party and #s.party > 0)) then
-      C.Print("you can't leave your own loot out of a group farm (it would change what you owe). Ask a farm partner to leave it out.")
+      C.Print("you can't leave your own loot out of a group farm. Ask a farm partner to leave it out.")
       return
     end
-    -- your own loot: leaving it out takes it off the farm's items (and back on again)
+
     s.excl = s.excl or { coin = 0, items = {} }
     local n = e[4] or 1
     s.excl.items[e[3]] = math.max(0, (s.excl.items[e[3]] or 0) + (on and -n or n))
@@ -1578,43 +2052,110 @@ function C.FarmEditEntry(s, i)
   if C.RefreshWidget then C.RefreshWidget() end
   if C.Refresh then C.Refresh() end
 end
--- a group member changed an entry on their Kina
+
 function C.OnFarmEdit(kind, id, n, who, on, from)
   local s = C.session
   if not s then return end
-  -- 0.9.1 (security): nobody can leave out their own loot
+
   if kind == "g" and not on and tostring(who or ""):lower():match("^[^%-]*") == tostring(from or ""):lower():match("^[^%-]*") then return end
   if kind == "g" then applyLoot(s, who, id, n, on) elseif kind == "k" then applyKill(s, id, on) end
   C.SessionLog("edit", id, on and 1 or 0, kind, from)
   if C.RefreshWidget then C.RefreshWidget() end
 end
 
--- 1.2.6: walking into a dungeon or raid offers to start a farm there (or to swap the
--- running farm for one in the instance). Only the group's leader (or a solo player) is
--- asked; everyone else gets the usual farm invite when the leader starts it.
+
+
+
 do
-  local askedFor
+  local askedFor, waitFor, location, offeredSession
+  local IF = { WAIT = 20 }
+  C.InstanceFarm = IF
+
+  function IF.LeaderHasKina()
+    local peers = C.NetLogUI and C.NetLogUI.peers
+    if type(peers) ~= "table" or not UnitIsGroupLeader then return false end
+    local raid = IsInRaid and IsInRaid()
+    for i = 1, raid and 40 or 4 do
+      local u = (raid and "raid" or "party") .. i
+      if UnitExists and UnitExists(u) and C.Plain(UnitIsGroupLeader(u)) then
+        local nm = UnitName and UnitName(u)
+        if C.Plain then nm = C.Plain(nm) end
+        if type(nm) ~= "string" then return false end
+        local p = peers[(nm:match("^([^%-%s]+)") or nm):lower()]
+        return (p and (time() - (p.t or 0)) < 1800) and true or false
+      end
+    end
+    return false
+  end
   local function leaderOrSolo()
     if not (IsInGroup and IsInGroup()) then return true end
     return UnitIsGroupLeader and UnitIsGroupLeader("player") and true or false
   end
+  local function current()
+    if not IsInInstance then return end
+    local inside, kind = IsInInstance()
+    if inside and (kind == "party" or kind == "raid") then
+      return (GetInstanceInfo and GetInstanceInfo()) or (GetRealZoneText and GetRealZoneText()) or "dungeon"
+    end
+  end
+  local function offered()
+    return C.FarmSync and C.FarmSync.Running and C.FarmSync.Running()
+  end
+
+
+  local function delay()
+    local mine = C.Plain(UnitName("player"))
+    if type(mine) ~= "string" then return IF.WAIT end
+    local raid, earlier = IsInRaid and IsInRaid(), 0
+    local peers = C.NetLogUI and C.NetLogUI.peers or {}
+    for i=1, raid and 40 or 4 do
+      local u = (raid and "raid" or "party") .. i
+      if UnitExists(u) and not C.Plain(UnitIsGroupLeader(u)) then
+        local nm = C.Plain(UnitName(u))
+        if type(nm) == "string" and nm:lower() < mine:lower() then
+          local p = peers[nm:lower():match("^[^%s%-]+") or ""]
+          if p and time() - (p.t or 0) < 1800 then earlier = earlier + 1 end
+        end
+      end
+    end
+    return IF.WAIT + math.min(earlier, 4) * 5
+  end
   if C.Dialogs then C.Dialogs["KINA_INSTANCE_FARM"] = {
     text = "%s", button1 = "Start farm", button2 = "Not now",
     OnAccept = function(_, data)
-      if not data then return end
-      if C.StartSession then C.StartSession(data) end -- ends the running farm first (1.0.8)
+      if not data or data ~= current() or C.session ~= offeredSession or offered() then return end
+      if C.StartSession then C.StartSession(data) end
     end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
   } end
   local function check()
     if not (C.ShowPopup and C.Dialogs) then return end
-    if not (IsInInstance) then return end
-    local inside, kind = IsInInstance()
-    if not inside or (kind ~= "party" and kind ~= "raid") then askedFor = nil; return end
-    local name = GetInstanceInfo and GetInstanceInfo() or (GetRealZoneText and GetRealZoneText()) or "dungeon"
-    if askedFor == name or not leaderOrSolo() then return end
+    local name = current()
+    if name ~= location then
+      if askedFor and C.HidePopup then C.HidePopup("KINA_INSTANCE_FARM") end
+      location, askedFor, waitFor, offeredSession = name, nil, nil, nil
+    end
+    if not name or offered() then return end
+    if askedFor == name then return end
     if C.session and C.session.label == name then return end
-    askedFor = name
+    if not leaderOrSolo() then
+
+
+
+      if waitFor then return end
+      local ticket = {}
+      waitFor = ticket
+      C.After(delay(), function()
+        if waitFor ~= ticket then return end
+        waitFor = nil
+        if current() ~= name or askedFor == name or C.session or offered() then return end
+        if IF.LeaderHasKina() then return end
+        askedFor, offeredSession = name, nil
+        C.ShowPopup("KINA_INSTANCE_FARM", string.format("Kina: start a farm in %s?", name), nil, name)
+      end)
+      return
+    end
+    askedFor, offeredSession = name, C.session
     local text = C.session and string.format("Kina: stop the farm \"%s\" and start one in %s?", tostring(C.session.label or "farm"), name)
       or string.format("Kina: start a farm in %s?", name)
     C.ShowPopup("KINA_INSTANCE_FARM", text, nil, name)
@@ -1623,40 +2164,61 @@ do
   C.On("ZONE_CHANGED_NEW_AREA", function() C.After(2, check) end)
 end
 
--- 1.2.9: "Leave cloth for our tailor" (Settings, off by default). Kina does the looting
--- itself (the game's Auto Loot is switched off while this is on, and put back when it's
--- turned off): it takes everything, except that when a Kina user in the group has
--- Tailoring and you don't, cloth stays on the corpse for them. The split is unchanged:
--- the cloth still counts as farm loot when the tailor loots it.
+
+
+
+
+
+
 do
-  local CLOTH = { [2589] = true, [2592] = true, [4306] = true, [4338] = true, [14047] = true, [14256] = true }
-  function C.SetLeaveCloth(on)
-    C.settings.leaveCloth = on and true or false
-    if not (GetCVar and SetCVar) then return end
-    if on then
-      if C.settings.autoLootWas == nil then C.settings.autoLootWas = GetCVar("autoLootDefault") end
-      pcall(SetCVar, "autoLootDefault", "0")
-      C.Print("Kina now loots for you, leaving cloth for your group's tailor. (The game's Auto Loot is off while this is on.)")
-    else
-      if C.settings.autoLootWas ~= nil then pcall(SetCVar, "autoLootDefault", C.settings.autoLootWas); C.settings.autoLootWas = nil end
-      C.Print("Kina leaves the looting to the game again (your Auto Loot setting is back).")
-    end
+  local LE = {}
+  C.LeaveEnd = LE
+  function LE.On() return not (C.settings and C.settings.endOnLeave == false) end
+  local inside, where
+  local function inDungeon()
+    if not IsInInstance then return false end
+    local i, kind = IsInInstance()
+    return (i and (kind == "party" or kind == "raid")) and true or false
   end
-  local function lootNow()
-    if not (C.settings.leaveCloth and GetNumLootItems and LootSlot) then return end
-    local leave = not C.TradeSkill("Tailoring") and C.Share and C.Share.GroupHasProf and C.Share.GroupHasProf("Tailoring")
-    for i = GetNumLootItems(), 1, -1 do
-      local link = GetLootSlotLink and GetLootSlotLink(i)
-      local id = link and tonumber(link:match("item:(%d+)"))
-      if not (leave and id and CLOTH[id]) then pcall(LootSlot, i) end
-    end
+  function LE.Check()
+    local was, name = inside, where
+    inside = inDungeon()
+    if inside then where = (GetInstanceInfo and GetInstanceInfo()) or where; return end
+    where = nil
+    if not was then return end
+    local s = C.session
+    if not s or s.paused or s.keepAfterLeave or not LE.On() then return end
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
+    s.leftDungeon = true
+    C.Print(string.format("you left |cffffd100%s|r, so the farm is over. (|cff7CFC00/kina continue|r before leaving keeps a farm going.)",
+      name or "the dungeon"))
+    C.StopSession(math.max(s.start or 0, math.min(C.Now(), s.last or C.Now())), "left the dungeon")
   end
-  C.On("LOOT_READY", function() if C.settings.leaveCloth then C.After(0.05, lootNow) end end)
+  C.On("PLAYER_ENTERING_WORLD", function() LE.Check() end)
+  C.On("ZONE_CHANGED_NEW_AREA", function() LE.Check() end)
+  function LE.Continue()
+    local s = C.session
+    if not s then C.Print("no farm is running."); return end
+    s.keepAfterLeave = true
+    C.Print("this farm keeps going when someone leaves the dungeon.")
+  end
 end
 
--- 1.3.1: which farm item a disenchant just used up. Kina counts the farm's looted items
--- in your bags when the cast starts and again when its result arrives; the one that went
--- down by one is the disenchanted item (only items looted in this shared farm count).
+
+
+C.On("PLAYER_LOGIN", function()
+  if not C.After then return end
+  C.After(5, function()
+    local st = C.settings
+    if not st then return end
+    if st.autoLootWas ~= nil and SetCVar then pcall(SetCVar, "autoLootDefault", st.autoLootWas) end
+    st.autoLootWas, st.leaveCloth = nil, nil
+  end)
+end)
+
+
+
+
 do
   local snap
   local function farmIDs(s)
@@ -1699,12 +2261,12 @@ do
   end
 end
 
--- 1.4.6 (Taylor): XP per hour means the GAME's experience, not Kina XP. Every farm counts
--- the character XP you gain while it runs (mob kills, quests turned in, across level-ups),
--- shown as XP/h on the widget and in the Session list, and as "XP/h this week" on You.
+
+
+
 do
   local lastXP, lastMax, lastLvl
-  -- 0.9.21: secret-safe (unit values can be secret in dungeons on Forever)
+
   local function read()
     local xp, mx, lv = C.Plain(UnitXP and UnitXP("player")), C.Plain(UnitXPMax and UnitXPMax("player")), C.Plain(UnitLevel and UnitLevel("player"))
     if type(xp) ~= "number" or type(mx) ~= "number" or type(lv) ~= "number" then return nil end
@@ -1733,19 +2295,5 @@ do
     local secs = (s.stop or C.Now()) - (s.start or C.Now()) - (s.pausedSecs or 0)
     if secs < 120 then return nil end
     return math.floor(s.gameXP * 3600 / secs)
-  end
-  function C.GameXPWeek()
-    local xp, secs = 0, 0
-    local since = C.Now() - 7 * 86400
-    local function add(s)
-      if s and s.gameXP and (s.start or 0) >= since then
-        xp = xp + s.gameXP
-        secs = secs + math.max(0, (s.stop or C.Now()) - (s.start or 0) - (s.pausedSecs or 0))
-      end
-    end
-    for _, s in ipairs(C.db.sessions or {}) do add(s) end
-    add(C.session)
-    if secs < 600 then return nil end
-    return math.floor(xp * 3600 / secs)
   end
 end
